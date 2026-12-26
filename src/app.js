@@ -217,19 +217,35 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     },
 
     // Anyone with the code can see what they are being invited to.
+    // Everything someone needs to decide before joining: the matches, the players and the money.
     'GET /api/invite/:id': async ({ id, user }) => {
-      const league = await db.get(`SELECT l.name, u.username owner, ${AMOUNTS},
+      const league = await db.get(`SELECT l.id, l.name, u.username owner, ${AMOUNTS},
         EXISTS (SELECT 1 FROM members WHERE league_id = l.id AND user_id = ?) joined, COALESCE(i.kind, 'league') kind, COALESCE(i.about, '') about,
         (SELECT format FROM league_rules WHERE league_id = l.id) format,
         (SELECT COUNT(*) FROM members WHERE league_id = l.id) members,
         (SELECT COUNT(*) FROM league_matches WHERE league_id = l.id) matches,
-        (SELECT MIN(m.kickoff) FROM league_matches x JOIN matches m ON m.id = x.match_id WHERE x.league_id = l.id) first,
+        EXISTS (SELECT 1 FROM banned WHERE league_id = l.id AND user_id = ?) banned,
         EXISTS (SELECT 1 FROM paid_leagues WHERE league_id = l.id) ended
-        FROM leagues l JOIN users u ON u.id = l.owner_id LEFT JOIN league_info i ON i.league_id = l.id WHERE l.code = ?`, user?.id ?? 0, id.toUpperCase());
+        FROM leagues l JOIN users u ON u.id = l.owner_id LEFT JOIN league_info i ON i.league_id = l.id WHERE l.code = ?`, user?.id ?? 0, user?.id ?? 0, id.toUpperCase());
       if (!league) throw new Problem('No league has that code. Check it with your friend.', 404);
-      const { first, ended, ...shown } = league;
-      return { data: { ...shown, amounts: JSON.parse(league.amounts), joined: !!league.joined, ended: !!ended,
-        ...(league.kind === 'duel' ? { cancelUntil: first - BET_STOP } : {}) } };
+      const { id: number, ended, banned, ...shown } = league, duel = league.kind === 'duel', taken = duel && league.members > 1;
+      const matches = await matchesOf(number), started = matches[0].kickoff <= clock();
+      const closed = league.joined ? null : ended ? (duel ? 'This bet was called off or is over.' : 'This league is over.')
+        : banned ? 'The owner removed you, so you can\u2019t join this one.'
+          : taken ? 'Someone has already accepted this bet. Ask your friend to start a new one with you.'
+            : isOver(matches) ? 'This league is over.'
+              : started && duel ? 'This challenge has already started, so nobody can accept it now.'
+                : started && league.amounts ? 'The first match has started, so nobody can join this league now.'
+                  : league.members >= MAX_MEMBERS ? 'This league is full.' : null;
+      const secret = duel && closed; // a bet that is taken or over is nobody else's business
+      return { data: { ...shown, amounts: JSON.parse(league.amounts), joined: !!league.joined, ended: !!ended, closed,
+        ...(league.joined ? { id: number } : {}),
+        fixtures: secret ? [] : matches.map((m) => ({ competition: m.competition, home: m.home, away: m.away, kickoff: m.kickoff,
+          status: m.status, homeScore: m.home_score, awayScore: m.away_score })),
+        players: secret ? [] : await db.all(`SELECT u.username, (SELECT COUNT(*) FROM trophies t WHERE t.user_id = u.id
+            AND t.time > ? AND t.source NOT LIKE 'duel:%') trophies
+          FROM members x JOIN users u ON u.id = x.user_id WHERE x.league_id = ? ORDER BY x.joined, u.id`, clock() - BADGE_TIME, number),
+        ...(duel ? { cancelUntil: matches[0].kickoff - BET_STOP } : {}) } };
     },
 
     // The best players this month across the whole site. Anyone can look.
@@ -273,7 +289,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
           (SELECT COUNT(*) FROM members WHERE league_id = l.id) members,
           (SELECT COUNT(DISTINCT user_id) FROM predictions WHERE league_id = l.id AND user_id != l.owner_id) active,
           (SELECT COUNT(*) FROM members WHERE league_id = l.id AND user_id != l.owner_id AND joined > ?) fresh,
-          COUNT(*) matches, MIN(m.kickoff) first,
+          COUNT(*) matches, MIN(m.kickoff) first, MAX(m.kickoff) end,
+          MIN(CASE WHEN m.status = 'SCHEDULED' THEN m.kickoff END) loose,
           MIN(CASE WHEN m.kickoff > ? THEN m.kickoff END) next,
           MAX(CASE WHEN m.status IN ('TIMED','SCHEDULED') THEN m.kickoff END) last
         FROM league_info i JOIN leagues l ON l.id = i.league_id JOIN users u ON u.id = l.owner_id
@@ -288,7 +305,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         ORDER BY mine DESC, score DESC, created DESC, id DESC LIMIT ? OFFSET ?`,
         now - DAY, now + DAY, me, now - 2 * DAY, now, me, me, me, REPORTS_TO_HIDE,
         now, MAX_MEMBERS, DISCOVER_PAGE, skip);
-      return { data: list.map(({ id, mine, score, active, fresh, next, ...l }) => ({ ...l, amounts: JSON.parse(l.amounts), ...(mine ? { mine: true, id } : {}) })) };
+      return { data: list.map(({ id, mine, score, active, fresh, ...l }) => ({ ...l, amounts: JSON.parse(l.amounts), ...(mine ? { mine: true, id } : {}) })) };
     },
 
     'GET /api/matches': async ({ user }) => {

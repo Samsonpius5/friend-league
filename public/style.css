@@ -156,6 +156,14 @@ details .points { margin-top: 18px; }
 a.game { transition: transform .15s; }
 a.game:hover { transform: translateY(-3px); }
 .game .button { margin-top: 6px; }
+.timing { display: flex; align-items: center; gap: 12px; }
+.timing .icon { flex: none; width: 24px; height: 24px; }
+.timing strong, .timing span { display: block; } .timing span { font-size: 15px; opacity: .8; }
+.hero .timing { margin-top: 18px; font-size: 18px; } .hero .timing strong { color: var(--yellow); }
+.fixtures h3 { font-size: 15px; color: var(--soft); margin: 18px 0 0; } .fixtures h3:first-child { margin-top: 0; }
+.fixtures ul { list-style: none; margin: 0; padding: 0; }
+.fixtures li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+.fixtures li:first-child { border-top: 0; } .fixtures .time { font-variant-numeric: tabular-nums; color: var(--soft); } .fixtures li .soft { display: block; font-size: 14px; }
 .kind { font-size: 14px; font-weight: 700; border-radius: 99px; padding: 4px 12px; background: var(--tint); color: var(--link); justify-self: start; }
 .own-tag { font-size: 14px; font-weight: 700; border-radius: 99px; padding: 4px 12px; background: var(--yellow); color: var(--night); }
 .game.mine { outline: 2px solid var(--yellow); }

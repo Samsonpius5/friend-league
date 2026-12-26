@@ -881,3 +881,44 @@ test('last pays first: people tied for last split the payment in their wallets',
     assert.equal(wallets.at(-1).lines[0].kind, last === 1 ? 'stake' : 'back', 'what a loser gets back is not called winnings');
   }
 });
+
+test('people see the matches, players and timing before they join, but a taken bet stays private', async () => {
+  const web = site(), ada = web.player(), tobi = web.player(), kemi = web.player(), visitor = web.player();
+  for (const [x, username] of [[ada, 'Ada'], [tobi, 'Tobi'], [kemi, 'Kemi']]) await x('POST', '/signup', { username, key: 'a'.repeat(64) });
+  const matches = (await ada('GET', '/matches')).data.slice(0, 3);
+  const make = async (options) => {
+    const { id } = (await ada('POST', '/leagues', { name: 'Look', matches: matches.map((m) => m.id), ...options })).data;
+    return { id, code: (await ada('GET', '/leagues/' + id)).data.code };
+  };
+  const see = async (who, code) => (await who('GET', '/invite/' + code)).data;
+  const open = await make({ public: true, format: 'winner', amounts: [1000] }), free = await make({ format: 'fun' });
+
+  const [card] = (await visitor('GET', '/explore')).data, kicks = matches.map((m) => m.kickoff).sort((a, b) => a - b);
+  assert.deepEqual([card.matches, card.first, card.end, card.next], [3, kicks[0], kicks[2], kicks[0]]);
+
+  const page = await see(visitor, open.code);
+  assert.deepEqual(page.fixtures.map((m) => m.kickoff), kicks, 'in order, even for people who are logged out');
+  assert.deepEqual([page.players.map((p) => p.username), page.closed, page.joined, page.id], [['Ada'], null, false, undefined]);
+  assert.ok(!JSON.stringify(page).includes('home":1'), 'no predictions');
+  assert.equal((await tobi('GET', '/wallet')).data.balance, 10000);
+  await see(tobi, open.code);
+  assert.equal((await tobi('GET', '/wallet')).data.balance, 10000, 'looking costs nothing');
+  await tobi('POST', '/join', { code: open.code, amount: 1000 });
+  assert.deepEqual([(await see(tobi, open.code)).id, (await see(kemi, open.code)).players.map((p) => p.username)], [open.id, ['Ada', 'Tobi']]);
+
+  const bet = await make({ kind: 'duel', amounts: [1000] });
+  assert.equal((await see(kemi, bet.code)).fixtures.length, 3);
+  await tobi('POST', '/join', { code: bet.code, amount: 1000 });
+  const taken = await see(kemi, bet.code);
+  assert.match(taken.closed, /already accepted/);
+  assert.deepEqual([taken.fixtures, taken.players], [[], []]);
+
+  await ada('POST', `/leagues/${open.id}/remove`, { username: 'Tobi' });
+  assert.match((await see(tobi, open.code)).closed, /removed you/);
+  web.forward(kicks[0] - Date.UTC(2027, 0, 1) + 1);
+  assert.match((await see(kemi, open.code)).closed, /first match has started/);
+  assert.equal((await kemi('POST', '/join', { code: open.code, amount: 1000 })).status, 400, 'the page and the button agree');
+  assert.equal((await see(kemi, free.code)).closed, null, 'free leagues stay open');
+  await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0");
+  assert.match((await see(kemi, free.code)).closed, /over/);
+});

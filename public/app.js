@@ -73,6 +73,7 @@ const ICONS = {
   add: '<path d="M12 5v14M5 12h14"/>',
   cup: '<path d="M7 4h10v6a5 5 0 0 1-10 0zM7 6H4c0 3 1 5 3.500 5M17 6h3c0 3-1 5-3.500 5M12 15v5M8 20h8"/>',
   wallet: '<path d="M18 8V5.500A1.500 1.500 0 0 0 16.500 4H6a2.500 2.500 0 0 0 0 5h13a1.500 1.500 0 0 1 1.500 1.500v8A1.500 1.500 0 0 1 19 20H6a2.500 2.500 0 0 1-2.500-2.500v-11M20.500 12.500H17a2 2 0 0 0 0 4h3.500"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.500 2"/>',
   person: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1-4 4-6 7.5-6s6.500 2 7.500 6"/>',
 };
 const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -288,11 +289,29 @@ const example = `<div class="example" aria-hidden="true">
     <div class="said"><span>${face('Tobi')}Tobi said 1-0</span><b class="chip p3">+3</b></div>
     <div class="said"><span>${face('Kemi')}Kemi said 0-2</span><b class="chip p0">0</b></div></div></div>`;
 
-const openCard = (l) => `<li class="card game${l.mine ? ' mine' : ''}"><div class="row between"><span class="kind">League</span>${l.mine ? '<span class="own-tag">★ Yours</span>' : ''}
-    <span class="soft">Open until ${when(l.amounts ? l.first : l.last)}</span></div>
+// How long until something: "45 minutes", "5 hours", "1 day 4 hours", "6 days".
+function until(time) {
+  const minutes = Math.ceil((time - Date.now()) / 60_000), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
+  return minutes < 60 ? plural(minutes, 'minute') : hours < 24 ? plural(hours, 'hour')
+    : plural(days, 'day') + (days < 3 && hours % 24 ? ` ${plural(hours % 24, 'hour')}` : '');
+}
+const dayOf = (time) => new Date(time).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+// l.first is the first kick-off, l.end the last one, l.next the next one, and l.loose the first one without a set time.
+const startText = (l) => (l.first > Date.now() ? (noTime({ status: l.loose === l.first ? 'SCHEDULED' : '', kickoff: l.first }) ? `Starts ${dayOf(l.first)}, time not set yet` : `First match starts in ${until(l.first)}`)
+  : l.next > Date.now() ? `Already started. Next match in ${until(l.next)}` : 'Already started');
+function timing(l) {
+  const midnight = (time) => new Date(time).setHours(0, 0, 0, 0);
+  const days = Math.round((midnight(l.end) - midnight(l.first)) / 86_400_000) + 1;
+  return `<div class="timing">${icon('clock')}<div><strong data-start="${safe(JSON.stringify({ first: l.first, next: l.next, loose: l.loose }))}">${startText(l)}</strong>
+    <span>${days === 1 ? `${dayOf(l.first)}, 1 day` : `${dayOf(l.first)} to ${dayOf(l.end)}, ${days} days`}</span></div></div>`;
+}
+// Keeps the countdowns right while a page stays open.
+setInterval(() => document.querySelectorAll('[data-start]').forEach((x) => { x.textContent = startText(JSON.parse(x.dataset.start)); }), 20_000);
+
+const openCard = (l) => `<li class="card game${l.mine ? ' mine' : ''}"><div class="row between"><span class="kind">League</span>${l.mine ? '<span class="own-tag">★ Yours</span>' : ''}</div>
   <h3>${safe(l.name)}</h3>${l.about ? `<p>${safe(l.about)}</p>` : ''}
-  ${facts(l)}<p class="soft with-face">${face(l.owner)}${safe(l.owner)}</p>
-  <a class="button quiet" href="#/${l.mine ? `league/${l.id}` : `join/${safe(l.code)}`}">${l.mine ? 'Open league' : 'Join league'}</a>
+  ${timing(l)}${facts(l)}<p class="soft with-face">${face(l.owner)}${safe(l.owner)}</p>
+  <a class="button quiet" href="#/${l.mine ? `league/${l.id}` : `join/${safe(l.code)}`}">${l.mine ? 'Open league' : 'See matches'}</a>
   ${me && !l.mine ? `<button class="plain" data-report="${safe(l.code)}" data-name="${safe(l.name)}">Report</button>` : ''}</li>`;
 
 async function landing() {
@@ -311,7 +330,7 @@ const PAGE = 12; // the same number as DISCOVER_PAGE in src/app.js
 async function explore() {
   const first = await api('/explore');
   return () => {
-    page.innerHTML = hero('Discover', 'Public leagues anyone can join. Pick one and jump in.')
+    page.innerHTML = hero('Discover', 'Public leagues anyone can join. Look inside before you decide.')
       + `<div class="wide"><div class="wrap stack">${first.length ? `<ul class="cards" id="open"></ul><p id="more" class="soft" role="status"></p><button class="quiet" id="again" hidden>Try again</button>`
         : `<div class="card empty"><h2>Nothing is open right now</h2><p>Be the first: create a league and make it public.</p>
           <a class="button" href="#/new/league">Create a league</a></div>`}</div></div>`;
@@ -363,7 +382,7 @@ async function enter() {
   ({ runsSite } = await api('/me'));
   const code = savedInvite();
   saveInvite('');
-  if (code) await join(code); else go('/');
+  go(code ? '/join/' + code : '/');
 }
 
 const inviteCard = (l) => `<div class="card invited"><span class="kind ${l.kind}">${isDuel(l) ? 'One-on-one' : 'League'}</span>
@@ -459,15 +478,39 @@ async function myAccount() {
   };
 }
 
-async function join(code) {
-  const invite = await api('/invite/' + encodeURIComponent(code));
-  if (invite.ended && !invite.joined) throw new Error(isDuel(invite) ? 'This bet was called off or is over.' : 'This league is over.');
-  if (isDuel(invite) && !invite.joined && invite.members > 1) throw new Error('Someone has already accepted this bet. Ask your friend to start a new one with you.');
-  if (invite.amounts && !invite.joined && !await ask(isDuel(invite) ? `Bet with ${invite.owner}?` : `Join ${invite.name}?`, isDuel(invite) ? `${deal(invite)} You both predict the score, and more points wins. ${ties('duel')} ${Date.now() < invite.cancelUntil ? 'You can take your money back until 30 minutes before the first match.' : 'The first match starts in less than 30 minutes, so you can’t take your money back after this.'} ${pay.demo} 18+ only.` : `${deal(invite)} ${terms(invite.format)}`, isDuel(invite) ? 'Yes, I’m in' : 'I agree, join', '', isDuel(invite) ? 'No' : 'Go back')) return go('/');
-  if (!invite.joined && !await afford(invite.amounts?.[0])) return go('/');
-  const { id } = await api('/join', { code, amount: invite.amounts?.[0] });
-  notice('You’re in. Now predict your scores.');
-  go('/league/' + id);
+// What people see before they join: the matches, the players and the money. Links, codes and Discover all open this.
+async function look(code) {
+  const l = await api('/invite/' + encodeURIComponent(code)), duel = isDuel(l), amount = l.amounts?.[0];
+  if (l.joined && me) return () => location.replace('#/league/' + l.id); // so Back doesn’t bounce here again
+  if (duel && l.closed) throw new Error(l.closed);
+  const upcoming = l.fixtures.filter((m) => m.kickoff > Date.now());
+  const time = { first: l.fixtures[0].kickoff, end: l.fixtures.at(-1).kickoff, next: upcoming[0]?.kickoff, loose: l.fixtures.find((m) => m.status === 'SCHEDULED')?.kickoff };
+  const days = Map.groupBy ? Map.groupBy(l.fixtures, (m) => dayOf(m.kickoff)) : l.fixtures.reduce((all, m) => all.set(dayOf(m.kickoff), [...all.get(dayOf(m.kickoff)) ?? [], m]), new Map());
+  const middle = (m) => (m.homeScore !== null && m.awayScore !== null ? `${m.homeScore}-${m.awayScore}` : 'v');
+  const clock = (m) => LABELS[m.status] ?? (noTime(m) ? 'Time not set yet' : new Date(m.kickoff).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
+  return () => {
+    page.innerHTML = hero(duel ? `${safe(l.owner)} wants to bet with you` : safe(l.name), [duel ? safe(l.name) : `Started by ${safe(l.owner)}`, l.about && safe(l.about), deal({ ...l, about: '' })].filter(Boolean).join('<br>'), timing(time))
+      + `<div class="wide"><div class="wrap split league matches-first">
+        <aside class="stack">
+          <section class="card stack"><h2>${duel ? 'Who you’re betting with' : plural(l.members, 'player')}</h2><p class="names">${l.players.map((p) => (me ? playerLink(p) : `<span class="with-face">${face(p.username)}${safe(p.username)}</span>`)).join('')}</p></section>
+          ${money({ ...l, table: duel ? [...l.players, {}] : l.players, over: false, staked: false })}
+          ${duel ? `<section class="card"><p>You both predict the score, and more points wins. ${Date.now() < l.cancelUntil ? 'You can take your money back until 30 minutes before the first match.' : 'The first match starts in less than 30 minutes, so you can’t take your money back after this.'}</p></section>` : ''}
+          <details class="card"><summary>How points work</summary>${points}</details></aside>
+        <section class="stack"><h2>${plural(l.matches, 'match')}</h2>
+          <div class="card fixtures">${[...days].map(([day, list]) => `<h3>${day}</h3><ul>${list.map((m) => `<li><span class="time">${clock(m)}</span>
+            <span><strong>${safe(m.home)} ${middle(m)} ${safe(m.away)}</strong><span class="soft">${safe(m.competition)}</span></span></li>`).join('')}</ul>`).join('')}</div></section></div>
+        <div class="bar row wrap">${l.closed ? `<span>${safe(l.closed)}</span><a class="button quiet" href="#/explore">See other leagues</a>`
+            : `<span class="soft">${amount ? duel ? `${naira(amount)}, play money, 18+` : `${naira(amount)} from your wallet. Play money only, 18+.` : 'Free to join'}</span>
+            ${duel ? '<a class="button quiet" href="#/">No</a>' : ''}<button id="in">${duel ? 'Yes, I’m in' : 'Join league'}</button>`}</div></div>`;
+    if (l.closed) return;
+    $('#in').onclick = (e) => attempt(e.target, async () => {
+      if (!me) { saveInvite(code); return go('/signup'); }
+      if (!await afford(amount)) return;
+      const { id } = await api('/join', { code, amount });
+      notice('You’re in. Now predict your scores.');
+      go('/league/' + id);
+    });
+  };
 }
 
 async function home() {
@@ -492,7 +535,11 @@ async function home() {
         ${list('Your one-on-ones', 'duel', 'No challenges yet. Pick a match and bet with a friend you know.')}
         ${about}${scoring}</div></div>`;
     if ($('#remind-on')) $('#remind-on').onclick = (e) => attempt(e.target, async () => { await remindersOn(); $('#remind-card').remove(); });
-    onSubmit('#join', (form) => join(form.code.trim()));
+    onSubmit('#join', async (form) => {
+      const code = form.code.trim();
+      await api('/invite/' + encodeURIComponent(code)); // a wrong code says so here, without leaving the page
+      go('/join/' + encodeURIComponent(code));
+    });
   };
 }
 
@@ -839,11 +886,7 @@ async function show() {
   try {
     let draw;
     if (name === 'join' && id) {
-      const invite = await api('/invite/' + encodeURIComponent(id));
-      if (mine !== visit) return;
-      if (me) return await join(id);
-      saveInvite(id);
-      draw = () => account(true, invite);
+      draw = await look(decodeURIComponent(id));
     } else if (name === 'explore') draw = await explore();
     else if (name === 'top') draw = await topList();
     else if (name === 'signin-failed') throw new Error('Signing in didn’t finish. Try again, or use a username and password.');

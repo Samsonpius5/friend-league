@@ -71,6 +71,10 @@ To download a backup of the online players and leagues: `npx wrangler d1 export 
 - **Top players** adds up everyone's points for the month. Each match counts once per player, using their first prediction.
 - The best three of the month get a trophy too, once at least 10 players have scored points that month.
 
+## Looking before joining
+
+Discover cards, invite links and codes all open the same page (`look` in `public/app.js`). It shows the matches, the players, the money and when it starts. Nobody is in, and nothing leaves a wallet, until they press the button there. A one-on-one that is taken or over shows nothing to anyone else.
+
 ## How Discover is ordered
 
 Your own public leagues come first, marked "Yours". The rest are ordered by activity: players who have predicted, people who joined in the last two days, brand-new leagues, and leagues whose next match is within a day. Clicks are not counted. The scoring is in `GET /api/explore` in `src/app.js`.
