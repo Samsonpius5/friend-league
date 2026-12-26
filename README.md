@@ -77,12 +77,20 @@ Your own public leagues come first, marked "Yours". The rest are ordered by acti
 
 ## Amounts in the rules
 
-- Every league rule except "Just for fun" shows what each person puts in. **This is a demo.** The page describes the plan (players pay in, the site holds the money and pays the winners), but there is no wallet and no payment yet, and every amount says so. The words are in `pay` in `public/words.js`. Keep the demo line until real payments work.
+- Every league rule except "Just for fun" shows what each person puts in. **It is play money.** The words are in `pay` in `public/words.js`. Keep the "play money" line until real payments work.
 - The page shows the total and who gets what. Change the rules and percentages in `public/words.js`. Where places are shared out, players who tie split them equally.
 - In "Last pays first" and "Bottom two pay the top two", everyone else gets their money back. If the places are tied, that money goes back too.
 - Every rule except "Just for fun" needs an amount, in public and private leagues. Leagues made before this rule existed can still have none, and show "Free".
 - People see the amount and must agree before they join. It can't change once a second person is in, and nobody can join, leave or be removed after the first match starts.
 - The highest amount allowed is `MAX_AMOUNT` in `src/app.js`.
+
+## The play-money wallet
+
+- Everyone starts with ₦10,000 of play money and can add more for free. Nothing is real, and no bank details are asked for.
+- Creating or joining a league with an amount takes the stake from the wallet. Leaving before the first match gives it back.
+- When every match is over, the winners are paid within a minute or so, once per league. With "Write my own" rules the site can't tell who won, so everyone gets their stake back.
+- Leagues made before the wallet existed don't use it.
+- Every movement is a line in the `wallet` table, and lines are never edited. The code is in `src/wallet.js`.
 
 ## Reminders
 

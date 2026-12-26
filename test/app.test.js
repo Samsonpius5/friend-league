@@ -8,6 +8,8 @@ import { tick } from '../src/tick.js';
 import { rank, score, SCORE_SQL } from '../src/scoring.js';
 import { giveTrophies } from '../src/trophies.js';
 import { createSignIn } from '../src/signin.js';
+import { payouts } from '../public/words.js';
+import { payWinners } from '../src/wallet.js';
 
 const s = (a, b, c, d) => score({ home: a, away: b }, { home: c, away: d });
 
@@ -632,4 +634,96 @@ test('a league with an amount leaves Discover when its first match starts', asyn
   assert.deepEqual(await names(), ['Fun', 'Paid']);
   forward(Math.min(...matches.map((m) => m.kickoff)) - Date.UTC(2027, 0, 1));
   assert.deepEqual(await names(), ['Fun'], 'nobody can join the paid one now, so it is not offered');
+});
+
+test('play money: stakes leave the wallet, winners are paid once, and nothing appears or disappears', async () => {
+  const web = site(), names = ['Ada', 'Tobi', 'Kemi', 'Emeka'], p = {};
+  for (const n of names) { p[n] = web.player(); await p[n]('POST', '/signup', { username: n, key: 'a'.repeat(64) }); }
+  const matches = (await p.Ada('GET', '/matches')).data;
+  const money = async (n) => (await p[n]('GET', '/wallet')).data;
+  const all = async () => Promise.all(names.map(async (n) => (await money(n)).balance));
+  const make = async (extra, i = 0) => {
+    const r = await p.Ada('POST', '/leagues', { name: 'Money', matches: [matches[i].id], about: 'x', ...extra });
+    return r.status === 200 ? { id: r.data.id, code: (await p.Ada('GET', '/leagues/' + r.data.id)).data.code } : r;
+  };
+  assert.deepEqual(await all(), [10000, 10000, 10000, 10000]);
+  assert.equal((await make({ format: 'winner', amounts: [10001] })).status, 400, 'cannot stake more than you have');
+  assert.equal((await p.Ada('GET', '/leagues')).data.length, 0, 'and no half-made league is left behind');
+
+  const one = await make({ format: 'split2', amounts: [4000] });
+  assert.deepEqual([(await money('Ada')).balance, (await money('Ada')).playing], [6000, 4000]);
+  assert.equal((await p.Tobi('POST', '/join', { code: one.code, amount: 3000 })).status, 400, 'the amount they agreed to must match');
+  for (const n of ['Tobi', 'Kemi', 'Emeka']) await p[n]('POST', '/join', { code: one.code, amount: 4000 });
+  await p.Tobi('POST', '/join', { code: one.code });
+  assert.deepEqual(await all(), [6000, 6000, 6000, 6000], 'joining twice takes it once');
+  await p.Emeka('POST', `/leagues/${one.id}/remove`, { username: 'Emeka' });
+  assert.equal((await money('Emeka')).balance, 10000, 'leaving gives it back');
+  await p.Emeka('POST', '/join', { code: one.code });
+  await p.Ada('POST', `/leagues/${one.id}/remove`, { username: 'Emeka' });
+  assert.equal((await money('Emeka')).balance, 10000, 'and so does being removed');
+
+  await p.Emeka('POST', '/wallet/withdraw', { amount: 9000 });
+  assert.equal((await p.Emeka('POST', '/wallet/withdraw', { amount: 1001 })).status, 400);
+  for (const amount of [0, -5, 1.5, '5', null, 10_000_001]) for (const way of ['add', 'withdraw']) {
+    assert.equal((await p.Emeka('POST', '/wallet/' + way, { amount })).status, 400, `${way} ${amount}`);
+  }
+  await p.Ada('POST', `/leagues/${one.id}/allow`, { username: 'Emeka' });
+  assert.equal((await p.Emeka('POST', '/join', { code: one.code })).status, 400);
+  assert.equal((await p.Emeka('GET', '/leagues/' + one.id)).status, 404, 'too little money means not in the league');
+
+  for (const [n, home] of [['Ada', 2], ['Tobi', 3]]) await p[n]('POST', `/leagues/${one.id}/predictions`, { predictions: [{ match: matches[0].id, home, away: 0 }] });
+  await payWinners(web.db);
+  assert.equal((await money('Ada')).balance, 6000, 'nothing is paid before the end');
+  await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0 WHERE id = ?", matches[0].id);
+  await payWinners(web.db); await payWinners(web.db);
+  assert.deepEqual(await all(), [6000 + 7200, 6000 + 4800, 6000, 1000], '60% and 40% of 12,000, paid once');
+  assert.equal((await p.Ada('GET', '/leagues/' + one.id)).data.paid, true);
+  assert.equal((await money('Ada')).playing, 0);
+
+  // Own rules can't be judged, and a rule with too few players can't be used: both give the stakes back.
+  for (const format of ['own', 'split3']) {
+    const before = await all(), i = format === 'own' ? 1 : 2, l = await make({ format, amounts: [500] }, i);
+    await p.Tobi('POST', '/join', { code: l.code });
+    await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0 WHERE id = ?", matches[i].id);
+    await payWinners(web.db);
+    assert.deepEqual(await all(), before, format);
+  }
+
+  // Changing the amount while alone swaps the stake. "Just for fun" returns it.
+  const four = await make({ format: 'winner', amounts: [1000] }, 3), start = (await money('Ada')).balance;
+  const rules = (format, amounts) => p.Ada('POST', `/leagues/${four.id}/rules`, { format, amounts, about: 'x' });
+  await rules('winner', [3000]);
+  assert.equal((await money('Ada')).balance, start - 2000);
+  assert.equal((await rules('winner', [900000])).status, 400);
+  assert.equal((await money('Ada')).balance, start - 2000, 'a refused change moves nothing');
+  await rules('fun');
+  assert.equal((await money('Ada')).balance, start + 1000);
+
+  // Leagues from before the wallet: nobody is charged and nobody is paid.
+  const old = await make({ format: 'winner', amounts: [1000] }, 4);
+  await web.db.run('DELETE FROM wallet WHERE league_id = ?', old.id);
+  const before = await all();
+  await p.Tobi('POST', '/join', { code: old.code });
+  await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0 WHERE id = ?", matches[4].id);
+  await payWinners(web.db);
+  assert.deepEqual(await all(), before);
+  assert.equal((await web.player()('GET', '/wallet')).status, 401);
+});
+
+test('every rule pays exactly what the league page shows, with ties and people who never predicted', async () => {
+  for (const format of ['winner', 'split2', 'split3', 'top3', 'lastfirst', 'pairs']) for (const guesses of [[[2, 0], [3, 1], [1, 0], [0, 1], null], [[2, 0], [2, 0], null, null], [[2, 0], [0, 1]]]) {
+    const web = site(), people = guesses.map(() => web.player());
+    for (const [i, x] of people.entries()) await x('POST', '/signup', { username: 'Player' + i, key: 'a'.repeat(64) });
+    const match = (await people[0]('GET', '/matches')).data[0].id;
+    const { id } = (await people[0]('POST', '/leagues', { name: 'Same', format, amounts: [1000], matches: [match] })).data;
+    const { code } = (await people[0]('GET', '/leagues/' + id)).data;
+    for (const x of people.slice(1)) await x('POST', '/join', { code });
+    for (const [i, x] of people.entries()) if (guesses[i]) await x('POST', `/leagues/${id}/predictions`, { predictions: [{ match, home: guesses[i][0], away: guesses[i][1] }] });
+    await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0 WHERE id = ?", match);
+    await payWinners(web.db);
+    const { table } = (await people[0]('GET', '/leagues/' + id)).data;
+    const shown = Object.fromEntries(payouts(format, table, 1000).map((g) => [g.username, 9000 + g.gets]));
+    const real = Object.fromEntries(await Promise.all(people.map(async (x, i) => ['Player' + i, (await x('GET', '/wallet')).data.balance])));
+    assert.deepEqual(real, shown, `${format} with ${guesses.length}`);
+  }
 });

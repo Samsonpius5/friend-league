@@ -122,13 +122,14 @@ async function shareCard(data) {
 
 // The ready-made rules, with "Write my own" at the end. now: the text already chosen, if any.
 const naira = (n) => '₦' + n.toLocaleString('en-NG');
-const price = (l) => (l.amounts?.[0] ? `Each person puts in ${naira(l.amounts[0])} (demo, no real money yet).` : '');
+const price = (l) => (l.amounts?.[0] ? `Each person puts in ${naira(l.amounts[0])} in play money.` : '');
 // The price and the rule, for people who have not joined yet.
 const deal = (l) => [price(l), rules.league.find((x) => x.format === l.format)?.text ?? l.about].filter(Boolean).join(' ');
 // What people want to know before they tap: how many are in, what it costs and how many matches.
 const facts = (l) => `<ul class="facts">${isDuel(l) ? '' : `<li><strong>${l.members}</strong> ${l.members === 1 ? 'player' : 'players'}</li>
-  <li>${l.amounts?.[0] ? `<strong>${naira(l.amounts[0])}</strong> each (demo)` : '<strong>Free</strong>'}</li>`}<li><strong>${l.matches}</strong> ${l.matches === 1 ? 'match' : 'matches'}</li></ul>`;
+  <li>${l.amounts?.[0] ? `<strong>${naira(l.amounts[0])}</strong> each (play money)` : '<strong>Free</strong>'}</li>`}<li><strong>${l.matches}</strong> ${l.matches === 1 ? 'match' : 'matches'}</li></ul>`;
 const PAY = `${pay.how} ${pay.demo} 18+ only.`;
+const terms = (format) => (format === 'own' ? `${pay.own} ` : '') + PAY;
 
 function ruleChoices(kind, now = '', format = null, amounts = null) {
   const list = rules[kind].map((r) => ({ ...r, about: `${r.title}. ${r.text}` }));
@@ -136,10 +137,10 @@ function ruleChoices(kind, now = '', format = null, amounts = null) {
   const picked = found >= 0 ? found : now ? list.length : 0;
   const choice = (i, title, text) => `<label class="pick${i === list.length ? ' write' : ''}"><input type="radio" name="rule" value="${i}"${i === picked ? ' checked' : ''}><span>${title}<span class="soft">${text}</span></span></label>`;
   const box = (i) => `<div class="amounts stack"><label>Each person puts in (₦)<input inputmode="numeric" data-amount="${i}" maxlength="9" autocomplete="off" placeholder="For example 1000" value="${i === picked && amounts?.[0] ? amounts[0] : ''}"></label>
-    <p class="soft">${PAY}</p></div>`;
+    <p class="soft">${terms(i === list.length ? 'own' : '')}</p></div>`;
   return `<div class="stack rules">${list.map((r, i) => choice(i, r.title, r.text) + (r.amount ? box(i) : '')).join('')}${choice(list.length, 'Write my own', 'Up to 300 characters')}
     <label class="own">Your rules<textarea name="own" maxlength="300" rows="3">${found >= 0 ? '' : safe(now)}</textarea>
-      <span class="soft">No real money is taken or paid yet.</span></label>${kind === 'league' ? box(list.length) : ''}</div>`;
+      <span class="soft">No real money is taken or paid.</span></label>${kind === 'league' ? box(list.length) : ''}</div>`;
 }
 function readRule(kind) {
   const i = Number($('[name=rule]:checked').value);
@@ -151,6 +152,16 @@ function readRule(kind) {
   if (!Number(text) && /^\d*$/.test(text)) { box.focus(); throw new Error('Type how much each person puts in, or choose “Just for fun”.'); }
   if (!/^\d+$/.test(text)) { box.focus(); throw new Error('Write the amount as a whole number, like 1000.'); }
   return { about, format: rule?.format ?? 'own', amounts: [Number(text)] };
+}
+
+// Checks the wallet before someone puts play money in, and offers to add what is missing.
+async function afford(amount, already = 0) {
+  if (!amount) return true;
+  const { balance } = await api('/wallet'), missing = amount - already - balance;
+  if (missing <= 0) return true;
+  if (!await ask('Not enough play money', `You have ${naira(balance)} and need ${naira(amount - already)}. Add ${naira(missing)} more? It’s free, because it isn’t real money.`, `Add ${naira(missing)}`)) return false;
+  await api('/wallet/add', { amount: missing });
+  return true;
 }
 
 // Reminders use the notifications built into the phone or browser.
@@ -203,7 +214,7 @@ function treats(data) {
 function money(data) {
   const shares = sharesOf(data.format), players = data.table.length, amount = data.amounts?.[0] ?? 0;
   const line = (who, text) => `<li>${data.over && who.username ? face(who.username) : ''}<span><strong>${safe(who.username ?? who)}</strong> ${text}</span></li>`;
-  const card = (title, lines, note) => `<section class="card stack treats"><div class="row between"><h2>${title}</h2>${amount ? '<span class="demo">Demo</span>' : ''}</div>
+  const card = (title, lines, note) => `<section class="card stack treats"><div class="row between"><h2>${title}</h2>${amount ? '<span class="demo">Play money</span>' : ''}</div>
     ${amount ? `<p>${plural(players, 'player')} × ${naira(amount)} = <strong>${naira(amount * players)}</strong></p>` : ''}
     ${lines.length ? `<ul>${lines.join('')}</ul>` : ''}<p>${note}</p>${amount ? `<p>${pay.demo}</p>` : ''}</section>`;
   if (!amount) {
@@ -211,21 +222,23 @@ function money(data) {
       ? card('Who gets what', shareOut(shares, data.table).map((p) => line(p, `gets ${Number(p.percent.toFixed(1))}%`)), 'Ties share equally.') : '';
   }
   const before = pay.how;
+  const after = !data.staked ? 'This league started before wallets, so no play money moved.'
+    : data.paid ? 'Paid into their wallets.' : 'Going into their wallets in the next few minutes.';
   const least = Math.max(shares?.length ?? 0, payersIn(data.format, players) ? 2 : 0);
-  if (players < least) return card('Who gets what', [], `This rule needs at least ${least} players. ${data.over ? 'Everyone gets their money back.' : before}`);
+  if (players < least) return card('Who gets what', [], `This rule needs at least ${least} players. ${data.over ? `Everyone gets their money back. ${data.staked ? '' : after}` : before}`);
   const pairs = payersIn(data.format, players);
-  if (!shares && !pairs) return card('The money', [], data.over ? 'The winners would be paid by the rules above.' : before);
+  if (!shares && !pairs) return card('The money', [], `${pay.own}${data.over ? '' : ` ${before}`}`);
   if (!data.over) {
     return card('Who gets what', shares ? shares.map((percent, i) => line(PLACES[i + 1], `gets ${naira(Math.floor(amount * players * percent / 100 + 1e-6))}`))
       : [...['First', 'Second'].slice(0, pairs).map((x) => line(x, `gets ${naira(amount * 2)}`)), line(pairs > 1 ? 'The last two' : 'Last', 'get nothing'.replace('get', pairs > 1 ? 'get' : 'gets')),
         line('Everyone else', `gets ${naira(amount)} back`)], before);
   }
   const got = payouts(data.format, data.table, amount);
-  if (shares) return card('Who gets what', got.filter((p) => p.gets).map((p) => line(p, `gets ${naira(p.gets)}`)), 'This is what we would pay out. Ties share equally.');
+  if (shares) return card('Who gets what', got.filter((p) => p.gets).map((p) => line(p, `gets ${naira(p.gets)}`)), `${after} Ties share equally.`);
   const up = got.filter((p) => p.gets > amount), down = got.filter((p) => p.gets < amount);
   return card('Who gets what', [...up.map((p) => line(p, `gets ${naira(p.gets)}`)), ...down.map((p) => line(p, `loses ${naira(amount)}`)),
     ...(got.length > up.length + down.length ? [line(up.length ? 'Everyone else' : 'Everyone', `gets ${naira(amount)} back`)] : [])],
-    up.length < pairs ? `${up.length ? 'The other places are' : 'It’s'} tied, so that money goes back. Play again to settle it.` : 'This is what we would pay out.');
+    up.length < pairs ? `${up.length ? 'The other places are' : 'It’s'} tied, so that money goes back. ${after}` : after);
 }
 
 // "Sunday Ballers" becomes "Sunday Ballers, round 2", then round 3.
@@ -428,6 +441,7 @@ async function myAccount() {
           <button class="quiet">Make a new code</button></form></section>
       <section class="card stack">${signIn.length ? `<h2>Quick log in</h2>${signIn.map((n) => data.connected.includes(n)
           ? `<p class="with-face">${LOGOS[n]}${NAMES[n]} is connected</p>` : `<a class="button quiet" href="/api/auth/${n}">${LOGOS[n]}Connect ${NAMES[n]}</a>`).join('')}` : ''}
+        <h2>Wallet</h2><a class="button quiet" href="#/wallet">Open my wallet</a>
         <h2>Trophies</h2><a class="button quiet" href="#/player/${safe(me)}">See my profile</a>
         ${runsSite ? '<h2>Your site</h2><a class="button quiet" href="#/reports">See reports</a>' : ''}
         <h2>Leave this device</h2><button class="quiet" id="logout">Log out</button></section></div></div>`;
@@ -442,14 +456,15 @@ async function myAccount() {
 
 async function join(code) {
   const invite = await api('/invite/' + encodeURIComponent(code));
-  if (invite.amounts && !invite.joined && !await ask(`Join ${invite.name}?`, `${deal(invite)} ${PAY}`, 'I agree, join')) return go('/');
-  const { id } = await api('/join', { code });
+  if (invite.amounts && !invite.joined && !await ask(`Join ${invite.name}?`, `${deal(invite)} ${terms(invite.format)}`, 'I agree, join')) return go('/');
+  if (!invite.joined && !await afford(invite.amounts?.[0])) return go('/');
+  const { id } = await api('/join', { code, amount: invite.amounts?.[0] });
   notice('You’re in. Now predict your scores.');
   go('/league/' + id);
 }
 
 async function home() {
-  const games = await api('/leagues');
+  const [games, wallet] = await Promise.all([api('/leagues'), api('/wallet')]);
   return () => {
     const todo = games.reduce((n, g) => n + g.todo, 0);
     const row = (g) => `<li><a class="card game" href="#/league/${g.id}"><div class="row between">
@@ -464,12 +479,40 @@ async function home() {
         `<div class="row"><a class="button" href="#/new/league">Create a league</a><a class="button ghost" href="#/new/duel">Challenge a friend</a></div>`)
       + `<div class="wide"><div class="wrap blocks">
         <form id="join" class="card joinbar"><label>Got an invite code?<input class="code" name="code" maxlength="6" autocomplete="off" placeholder="ABC123" required></label><button>Join</button></form>
+        <a class="card row between purse" href="#/wallet"><span>Your wallet<span class="soft">Play money</span></span><strong>${naira(wallet.balance)}</strong></a>
         ${games.length && canRemind && Notification.permission === 'default' ? '<section class="card row between" id="remind-card"><p><strong>Never miss a kick-off.</strong> Get a reminder before matches you haven’t predicted.</p><button id="remind-on">Turn on reminders</button></section>' : ''}
         ${list('Your leagues', 'league', 'No leagues yet. Create one, or find a public one on Discover.')}
         ${list('Your one-on-ones', 'duel', 'No challenges yet. Pick a match and call somebody out.')}
         ${about}${scoring}</div></div>`;
     if ($('#remind-on')) $('#remind-on').onclick = (e) => attempt(e.target, async () => { await remindersOn(); $('#remind-card').remove(); });
     onSubmit('#join', (form) => join(form.code.trim()));
+  };
+}
+
+// Play money only. When real payments exist, "add" and "withdraw" are the two places to connect them.
+async function myWallet() {
+  const { balance, playing, lines } = await api('/wallet');
+  const WHAT = { add: 'Added', withdraw: 'Practice withdrawal', stake: 'Stake', back: 'Stake returned', win: 'Winnings' };
+  const line = (l) => `<li><span>${WHAT[l.kind]}<span class="soft">${l.name ? (l.league ? `<a href="#/league/${l.league}">${safe(l.name)}</a>, ` : `${safe(l.name)}, `) : ''}${when(l.time)}</span></span>
+    <b${l.amount > 0 ? ' class="in"' : ''}>${l.amount > 0 ? '+' : '−'}${naira(Math.abs(l.amount))}</b></li>`;
+  const form = (id, title, text, button) => `<form id="${id}" class="card stack"><h2>${title}</h2><p>${text}</p>
+    <label>Amount (₦)<input name="amount" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="For example 1000" required></label><button${id === 'add' ? '' : ' class="quiet"'}>${button}</button></form>`;
+  return () => {
+    page.innerHTML = hero('Your wallet', 'Play money only. None of it is real.', `<p class="balance">${naira(balance)}</p>${playing > 0 ? `<p>${naira(playing)} more is in leagues that aren’t over yet.</p>` : ''}`)
+      + `<div class="wide"><div class="wrap split"><div class="stack">
+        ${form('add', 'Add play money', 'It’s free, and it appears straight away.', 'Add')}
+        ${form('withdraw', 'Practise a withdrawal', 'This takes play money out of your wallet. Nothing is sent to a bank, and we never ask for your bank details.', 'Withdraw')}</div>
+      <section class="card stack"><h2>What happened</h2>${lines.length ? `<ul class="lines">${lines.map(line).join('')}</ul>` : ''}
+        <p class="soft">${lines.length < 50 ? 'Everyone starts with ₦10,000 of play money.' : 'Showing the latest 50.'}</p></section></div></div>`;
+    for (const [id, done] of [['add', 'added to your wallet.'], ['withdraw', 'taken out. This was practice, so nothing was sent.']]) {
+      onSubmit('#' + id, async (f) => {
+        const text = f.amount.replace(/[₦,\s]/g, '');
+        if (!/^\d+$/.test(text) || !Number(text)) throw new Error('Write the amount as a whole number, like 1000.');
+        await api('/wallet/' + id, { amount: Number(text) });
+        await show();
+        notice(`${naira(Number(text))} ${done}`);
+      });
+    }
   };
 }
 
@@ -601,8 +644,13 @@ async function create(kind, old) {
     </form></div>`;
     const picked = new Set();
     if (matches.length) matchPicker($('#picker'), matches, picked, () => { $('#count').textContent = plural(picked.size, 'match') + ' picked'; });
-    onSubmit('#new', async (form) => go('/league/' + (await api('/leagues', {
-      kind, rematch: last?.id, name: form.name, ...readRule(kind), public: form.who === 'public', matches: [...picked] })).id));
+    onSubmit('#new', async (form) => {
+      const rule = readRule(kind);
+      if (!picked.size) throw new Error('Pick at least one match.');
+      if (!await afford(rule.amounts?.[0])) return;
+      go('/league/' + (await api('/leagues', {
+        kind, rematch: last?.id, name: form.name, ...rule, public: form.who === 'public', matches: [...picked] })).id);
+    });
   };
 }
 
@@ -685,7 +733,9 @@ async function league(id) {
     const click = (selector, action) => document.querySelectorAll(selector).forEach((b) => { b.onclick = () => attempt(b, () => action(b)); });
     click('#rules', async () => {
       if (!await ask('Change the rules', 'You can do this until the first match starts.', 'Save', ruleChoices(data.kind, data.about, data.format, data.amounts))) return;
-      await api(`/leagues/${data.id}/rules`, readRule(data.kind));
+      const rule = readRule(data.kind);
+      if (!await afford(rule.amounts?.[0], data.staked ? data.amounts?.[0] : 0)) return;
+      await api(`/leagues/${data.id}/rules`, rule);
       await show();
       notice('Rules saved.');
     });
@@ -695,7 +745,7 @@ async function league(id) {
     click('[data-player]', (b) => report(data.code, b.dataset.player, b.dataset.player));
     click('[data-remove]', async (b) => {
       const username = b.dataset.remove;
-      if (!await ask(`Remove ${username}?`, 'They leave the table and can’t rejoin unless you let them back in.', 'Remove')) return;
+      if (!await ask(`Remove ${username}?`, `They leave the table and can’t rejoin unless you let them back in.${data.staked && data.amounts ? ' Their stake goes back to their wallet.' : ''}`, 'Remove')) return;
       await api(`/leagues/${data.id}/remove`, { username });
       await show();
       notice(`${username} was removed.`);
@@ -706,7 +756,7 @@ async function league(id) {
       notice(`${b.dataset.allow} can join again with the invite.`);
     });
     click('#leave', async () => {
-      if (!await ask(`Leave ${data.name}?`, 'You can come back with the invite. Your saved scores stay.', 'Leave')) return;
+      if (!await ask(`Leave ${data.name}?`, `You can come back with the invite. Your saved scores stay.${data.staked && data.amounts ? ' Your stake goes back to your wallet.' : ''}`, 'Leave')) return;
       await api(`/leagues/${data.id}/remove`, { username: me });
       go('/');
     });
@@ -780,11 +830,11 @@ async function show() {
     else if (name === 'signin-used') throw new Error('That account is already connected to another player.');
     else if (me) {
       if (savedInvite()) return await enter();
-      draw = await (name === 'league' ? league(id) : name === 'account' ? myAccount() : name === 'reports' ? reports() : name === 'player' && id ? player(id)
+      draw = await (name === 'league' ? league(id) : name === 'account' ? myAccount() : name === 'wallet' ? myWallet() : name === 'reports' ? reports() : name === 'player' && id ? player(id)
         : name === 'new' ? (id ? create(id, extra) : choose) : home());
     } else if (name === 'username') draw = pickUsername;
     else if (name === 'forgot') draw = forgot;
-    else if (name === 'login' || name === 'signup' || ['new', 'league', 'account', 'reports', 'player'].includes(name)) {
+    else if (name === 'login' || name === 'signup' || ['new', 'league', 'account', 'wallet', 'reports', 'player'].includes(name)) {
       const invite = savedInvite();
       const details = invite && await api('/invite/' + encodeURIComponent(invite)).catch(() => null);
       draw = () => account(name === 'signup' || name === 'new', details);

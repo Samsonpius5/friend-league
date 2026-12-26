@@ -178,3 +178,19 @@ CREATE TABLE IF NOT EXISTS league_amounts (
   first INTEGER NOT NULL,            -- what each person puts in
   second INTEGER NOT NULL            -- not used any more, always 0
 );
+
+-- The play-money wallet. One line for every movement: 'add', 'withdraw', 'stake', 'back' or 'win'.
+-- Lines are never changed or deleted. Money going out is negative.
+CREATE TABLE IF NOT EXISTS wallet (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  league_id INTEGER REFERENCES leagues(id),
+  kind TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  time INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS wallet_user ON wallet(user_id, league_id);
+CREATE INDEX IF NOT EXISTS wallet_league ON wallet(league_id);
+
+-- Leagues whose winners were paid, so nobody is paid twice.
+CREATE TABLE IF NOT EXISTS paid_leagues (league_id INTEGER PRIMARY KEY REFERENCES leagues(id));

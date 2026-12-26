@@ -1,7 +1,8 @@
-// The job that runs every minute: fetch scores, send reminders and give out trophies.
+// The job that runs every minute: fetch scores, send reminders, pay winners in play money and give out trophies.
 import { matchesOn, syncGermanCup, syncLater, syncMatches } from './matches.js';
 import { sendReminders } from './push.js';
 import { giveTrophies } from './trophies.js';
+import { payWinners } from './wallet.js';
 
 // Scores are fetched every minute while matches are being played, and every 5 minutes otherwise.
 // The quiet minutes in between are used to load the rest of the season, bit by bit.
@@ -15,6 +16,7 @@ export async function tick(db, key, minute, now = Date.now(), get = fetch) {
     } catch (error) { console.error('Could not update matches:', error.message); }
   }
   await sendReminders(db, now, get);
+  try { await payWinners(db, now); } catch (error) { console.error('Could not pay the winners:', error.message); }
   if (minute % 5 === 0) await giveTrophies(db, now);
   return updated;
 }

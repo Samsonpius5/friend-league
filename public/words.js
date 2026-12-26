@@ -14,7 +14,7 @@ export const about = `<section class="block"><h2>Two ways to play</h2>
   </div></section>
 <section class="block"><h2>How it works</h2>
   <ol class="steps">
-    <li><h3>Pick the matches</h3><p>Choose real games from the next 7 days.</p></li>
+    <li><h3>Pick the matches</h3><p>Choose a country, then real games from the top leagues, even months ahead.</p></li>
     <li><h3>Send the link</h3><p>Share it on WhatsApp, or make it public so anyone can join.</p></li>
     <li><h3>Predict the scores</h3><p>You can change a score until 30 minutes before kick-off. Nobody sees yours until the match starts.</p></li>
   </ol></section>`;
@@ -42,11 +42,12 @@ export const rules = {
   ],
 };
 
-// What people read wherever there is an amount. The site has no payments yet, so keep the demo line
+// What people read wherever there is an amount. The wallet only holds play money, so keep the demo line
 // until real payments work: without it people would think they had paid, or were owed money.
 export const pay = {
-  how: 'How it will work: everyone pays in, we hold the money, and we pay the winners when the results are in.',
-  demo: 'Demo only: no real money is taken or paid yet.',
+  how: 'Your stake leaves your wallet when you join. When the results are in, the site pays the winners.',
+  demo: 'Play money only: no real money is taken or paid.',
+  own: 'The site can\u2019t tell who wins with your own rules, so everyone gets their stake back at the end.',
 };
 
 export const sharesOf = (format) => rules.league.find((r) => r.format === format)?.shares;
@@ -86,4 +87,4 @@ export const points = `<ul class="points">
   <li><b class="p0">0</b><div>Wrong result<span>You said 0-1, it ended 2-0</span></div></li></ul>`;
 
 export const footer = `<div class="wrap"><p><strong>Friend League</strong> is a free football prediction game for friends.
-  No money is taken or paid out.</p><p>Match data from football-data.org, and OpenLigaDB for the German cup. Scores can arrive a little late.</p></div>`;
+  Wallets hold play money only: no real money is taken or paid out.</p><p>Match data from football-data.org, and OpenLigaDB for the German cup. Scores can arrive a little late.</p></div>`;

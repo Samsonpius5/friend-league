@@ -5,6 +5,7 @@ import { isPushAddress, pushKey, sendPush } from './push.js';
 import { rank, score } from './scoring.js';
 import { monthOf, topPlayers } from './trophies.js';
 import { createSignIn } from './signin.js';
+import { balanceOf, giveBack, isShort, MAX_BALANCE, payWinners, stake, stateOf, withdraw } from './wallet.js';
 
 const MAX_MATCHES = 30;
 const MAX_MEMBERS = 100;
@@ -82,6 +83,13 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     await db.run(`INSERT INTO recovery VALUES (?, ?)
       ON CONFLICT(user_id) DO UPDATE SET code_hash = excluded.code_hash`, userId, await hashToken(code));
     return code.match(/.{4}/g).join('-');
+  }
+  // Saves a list that takes play money out of someone's wallet. Nothing is saved if they don't have enough.
+  async function spend(user, list) {
+    try { return await db.batch(list); } catch (error) {
+      if (!isShort(error)) throw error;
+      throw new Problem(`You only have \u20A6${(await balanceOf(db, user.id)).toLocaleString('en-NG')} play money. Add more in your wallet first.`);
+    }
   }
   const backAddress = (request, name) => `${new URL(request.url).origin}/api/auth/${name}/back`;
 
@@ -324,12 +332,12 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       }
       let code;
       do code = newCode(); while (await db.get('SELECT 1 FROM leagues WHERE code = ?', code));
-      const [{ id }] = await db.batch([
+      const [{ id }] = await spend(user, [
         ['INSERT INTO leagues (name, code, owner_id, created) VALUES (?, ?, ?, ?)', name, code, user.id, clock()],
         [`INSERT INTO members SELECT id, owner_id, created FROM leagues WHERE code = ?`, code],
         ['INSERT INTO league_info SELECT id, ?, ?, ? FROM leagues WHERE code = ?', kind, body.public === true ? 1 : 0, about, code],
         ...(format ? [['INSERT INTO league_rules SELECT id, ? FROM leagues WHERE code = ?', format, code]] : []),
-        ...(amounts ? [['INSERT INTO league_amounts SELECT id, ?, ? FROM leagues WHERE code = ?', ...amounts, code]] : []),
+        ...(amounts ? [['INSERT INTO league_amounts SELECT id, ?, ? FROM leagues WHERE code = ?', ...amounts, code], stake(user.id, code, amounts[0], clock())] : []),
         // With an amount, everyone has to agree again by joining, so nobody is added for them.
         ...(old && !amounts ? [
           [`INSERT INTO members SELECT l.id, o.user_id, l.created FROM members o JOIN leagues l ON l.code = ?
@@ -345,8 +353,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
 
     'POST /api/join': async ({ user, body }) => {
       needs(user);
-      const league = await db.get(`SELECT l.id, i.kind FROM leagues l LEFT JOIN league_info i ON i.league_id = l.id
-        WHERE l.code = ?`, String(body.code ?? '').trim().toUpperCase());
+      const league = await db.get(`SELECT l.id, l.code, i.kind, (SELECT first FROM league_amounts WHERE league_id = l.id) amount
+        FROM leagues l LEFT JOIN league_info i ON i.league_id = l.id WHERE l.code = ?`, String(body.code ?? '').trim().toUpperCase());
       if (!league) throw new Problem('No league has that code. Check it with your friend.', 404);
       if (await isMember(league.id, user)) return { data: { id: league.id } };
       if (await db.get('SELECT 1 FROM banned WHERE league_id = ? AND user_id = ?', league.id, user.id)) {
@@ -361,9 +369,17 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         JOIN matches m ON m.id = x.match_id WHERE a.league_id = ? AND m.kickoff <= ?`, league.id, clock())) {
         throw new Problem('The first match has started, so nobody can join this league now.');
       }
-      await db.run(`INSERT INTO members SELECT ?, ?, ? WHERE
-        (SELECT COUNT(*) FROM members WHERE league_id = ?) < ? ON CONFLICT DO NOTHING`,
-        league.id, user.id, clock(), league.id, duel ? 2 : MAX_MEMBERS);
+      const { staked, paid } = await stateOf(db, league.id);
+      if (paid) throw new Problem('This league is over.');
+      if (body.amount !== undefined && body.amount !== league.amount) {
+        throw new Problem('The amount for this league has changed. Open the invite again to see it.');
+      }
+      await spend(user, [
+        [`INSERT INTO members SELECT ?, ?, ? WHERE
+          (SELECT COUNT(*) FROM members WHERE league_id = ?) < ? ON CONFLICT DO NOTHING`,
+          league.id, user.id, clock(), league.id, duel ? 2 : MAX_MEMBERS],
+        ...(staked && league.amount ? [stake(user.id, league.code, league.amount, clock())] : []),
+      ]);
       if (!await isMember(league.id, user)) throw new Problem(duel ? 'Someone has already accepted this challenge.' : 'This league is full.');
       return { data: { id: league.id } };
     },
@@ -421,9 +437,13 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       if (n > 1 && (league.amounts || amounts)) {
         throw new Problem('Someone has joined already, so rules with an amount can\u2019t change now.');
       }
-      await db.batch([
+      const { staked, paid } = await stateOf(db, league.id);
+      if (paid) throw new Problem('This league is over.');
+      const same = staked && JSON.parse(league.amounts)?.[0] === amounts?.[0];
+      await spend(user, [
         ['DELETE FROM league_amounts WHERE league_id = ?', league.id],
         ...(amounts ? [['INSERT INTO league_amounts VALUES (?, ?, ?)', league.id, ...amounts]] : []),
+        ...(same ? [] : [giveBack(user.id, league.id, clock()), ...(amounts ? [stake(user.id, league.code, amounts[0], clock())] : [])]),
         [`INSERT INTO league_info (league_id, kind, about) VALUES (?, 'league', ?)
           ON CONFLICT(league_id) DO UPDATE SET about = excluded.about`, league.id, about],
         ...(league.kind === 'league' && FORMATS.includes(body.format) ? [[`INSERT INTO league_rules VALUES (?, ?)
@@ -431,6 +451,29 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
           : [['DELETE FROM league_rules WHERE league_id = ?', league.id]]),
       ]);
       return { data: {} };
+    },
+
+    // The play-money wallet. "playing" is what is inside leagues that aren't over yet.
+    'GET /api/wallet': async ({ user }) => {
+      needs(user);
+      const { playing } = await db.get(`SELECT COALESCE(-SUM(amount), 0) playing FROM wallet w WHERE user_id = ? AND league_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM paid_leagues WHERE league_id = w.league_id)`, user.id);
+      const lines = await db.all(`SELECT w.kind, w.amount, w.time, l.name,
+        (SELECT x.league_id FROM members x WHERE x.league_id = w.league_id AND x.user_id = w.user_id) league
+        FROM wallet w LEFT JOIN leagues l ON l.id = w.league_id WHERE w.user_id = ? ORDER BY w.id DESC LIMIT 50`, user.id);
+      return { data: { balance: await balanceOf(db, user.id), playing, lines } };
+    },
+    'POST /api/wallet/:id': async ({ user, id, body }) => {
+      needs(user);
+      const n = body.amount;
+      if (!['add', 'withdraw'].includes(id)) throw new Problem('Not found.', 404);
+      if (!Number.isInteger(n) || n < 1 || n > MAX_BALANCE) throw new Problem('Write the amount as a whole number, like 1000.');
+      if (id === 'withdraw') await spend(user, [withdraw(user.id, n, clock())]);
+      else {
+        if (await balanceOf(db, user.id) + n > MAX_BALANCE) throw new Problem('That\u2019s too much. The most you can hold is \u20A610,000,000.');
+        await db.run("INSERT INTO wallet (user_id, league_id, kind, amount, time) VALUES (?, NULL, 'add', ?, ?)", user.id, n, clock());
+      }
+      return { data: { balance: await balanceOf(db, user.id) } };
     },
 
     // Reminders: the device asks for our key, then gives us the address to send to.
@@ -477,8 +520,10 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       if ((league.kind === 'duel' || league.amounts) && (await matchesOf(league.id)).some((m) => m.kickoff <= clock())) {
         throw new Problem('The first match has started, so everyone stays in.');
       }
+      if ((await stateOf(db, league.id)).paid) throw new Problem('This league is over, so everyone stays in.');
       await db.batch([
         ['DELETE FROM members WHERE league_id = ? AND user_id = ?', league.id, player.id],
+        giveBack(player.id, league.id, clock()),
         ...(leaving ? [] : [['INSERT INTO banned VALUES (?, ?) ON CONFLICT DO NOTHING', league.id, player.id]]),
       ]);
       return { data: {} };
@@ -541,6 +586,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         WHERE x.league_id = ? AND m.sample = 1 AND m.status = 'TIMED'`, league.id);
       await db.batch(list.map((m) => [`UPDATE matches SET status = 'FINISHED', home_score = ?, away_score = ?
         WHERE id = ?`, randomGoals(), randomGoals(), m.id]));
+      await payWinners(db, clock());
       return { data: { played: list.length } };
     },
   };
@@ -593,7 +639,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     return {
       id: league.id, name: league.name, code: league.code, owner: league.owner_id === user.id,
       kind: league.kind, public: !!league.public, about: league.about, format: league.format, amounts: JSON.parse(league.amounts),
-      over: isOver(matches),
+      over: isOver(matches), ...await stateOf(db, league.id),
       removed: league.owner_id !== user.id ? [] : (await db.all(`SELECT u.username FROM banned b
         JOIN users u ON u.id = b.user_id WHERE b.league_id = ?`, league.id)).map((r) => r.username),
       table: rank([...players.values()]),
