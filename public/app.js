@@ -128,7 +128,7 @@ function ruleChoices(kind, now = '', format = null, amounts = null) {
   const picked = found >= 0 ? found : now ? list.length : 0;
   const choice = (i, title, text) => `<label class="pick${i === list.length ? ' write' : ''}"><input type="radio" name="rule" value="${i}"${i === picked ? ' checked' : ''}><span>${title}<span class="soft">${text}</span></span></label>`;
   const boxes = (r) => (!r.amounts ? '' : `<div class="amounts stack">${r.amounts.map((label, i) => `<label>${label} (₦)<input inputmode="numeric" data-amount="${i}" maxlength="9" autocomplete="off" placeholder="Leave empty for no amount" value="${r.format === format && amounts?.[i] ? amounts[i] : ''}"></label>`).join('')}
-    <p class="soft">${SETTLE}</p></div>`);
+    <p class="soft">For private leagues only. ${SETTLE}</p></div>`);
   return `<div class="stack rules">${list.map((r, i) => choice(i, r.title, r.text) + boxes(r)).join('')}${choice(list.length, 'Write my own', 'Up to 300 characters')}
     <label class="own">Your rules<textarea name="own" maxlength="300" rows="3">${found >= 0 ? '' : safe(now)}</textarea>
       <span class="soft">This site doesn’t collect, hold or pay money.</span></label></div>`;

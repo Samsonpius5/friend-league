@@ -490,3 +490,17 @@ test('amounts are agreed before joining and cannot move afterwards', async () =>
   assert.equal(await again([1000]), 1, 'with an amount, players must agree again');
   assert.equal(await again(null), 2);
 });
+
+test('amounts are for private leagues only', async () => {
+  const { ada, matches } = await twoPlayers();
+  const make = (options) => ada('POST', '/leagues', { name: 'Naira', matches: [matches[0].id], format: 'lastfirst', ...options });
+  assert.equal((await make({ public: true, amounts: [1000] })).status, 400);
+  const open = (await make({ public: true })).data.id;
+  assert.equal((await ada('POST', `/leagues/${open}/rules`, { format: 'lastfirst', about: 'x', amounts: [1000] })).status, 400);
+  assert.equal((await ada('GET', '/leagues/' + open)).data.amounts, null);
+  const closed = (await make({ amounts: [1000] })).data.id;
+  assert.equal((await ada('POST', `/leagues/${closed}/public`, { public: true })).status, 400);
+  assert.equal((await ada('GET', '/leagues/' + closed)).data.public, false);
+  await ada('POST', `/leagues/${closed}/rules`, { format: 'lastfirst', about: 'x', amounts: null });
+  assert.equal((await ada('POST', `/leagues/${closed}/public`, { public: true })).status, 200, 'fine without an amount');
+});

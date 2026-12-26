@@ -36,6 +36,7 @@ function readAmounts(format, amounts) {
   }
   return list.some(Boolean) ? list : null;
 }
+const PRIVATE_ONLY = 'Amounts are for private leagues only. Make the league private, or clear the amounts.';
 const AMOUNTS = '(SELECT json_array(first, second) FROM league_amounts WHERE league_id = l.id) amounts';
 
 export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn(), siteOwner = '', get = fetch }) {
@@ -292,6 +293,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const about = String(body.about ?? '').trim().slice(0, ABOUT_LENGTH);
       const format = kind === 'league' && FORMATS.includes(body.format) ? body.format : null;
       const amounts = readAmounts(format, body.amounts);
+      if (amounts && body.public === true) throw new Problem(PRIVATE_ONLY);
       const ids = [...new Set(Array.isArray(body.matches) ? body.matches.map(String) : [])];
       if (name.length < 2) throw new Problem(`Give your ${kind === 'duel' ? 'challenge' : 'league'} a name.`);
       if (!ids.length) throw new Problem('Pick at least one match.');
@@ -370,6 +372,9 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const league = await findLeague(id, user);
       if (league.owner_id !== user.id) throw new Problem('Only the person who made this can do that.', 403);
       const on = body.public === true ? 1 : 0;
+      if (on && await db.get('SELECT 1 FROM league_amounts WHERE league_id = ?', league.id)) {
+        throw new Problem('This league has an amount in its rules, so it has to stay private.');
+      }
       if (on && await db.get('SELECT 1 FROM hidden_leagues WHERE league_id = ?', league.id)) {
         throw new Problem('The site owner has kept this one off Discover.', 403);
       }
@@ -388,6 +393,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       }
       const about = String(body.about ?? '').trim().slice(0, ABOUT_LENGTH);
       const amounts = readAmounts(body.format, body.amounts);
+      if (amounts && league.public) throw new Problem(PRIVATE_ONLY);
       const { n } = await db.get('SELECT COUNT(*) n FROM members WHERE league_id = ?', league.id);
       if (n > 1 && (league.amounts || amounts)) {
         throw new Problem('Someone has joined already, so rules with an amount can\u2019t change now.');

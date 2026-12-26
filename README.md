@@ -70,6 +70,7 @@ To download a backup of the online players and leagues: `npx wrangler d1 export 
 ## Amounts in the rules
 
 - "Last treats first" and "Bottom two treat the top two" can show a naira amount. It is only a description: the site never collects, holds or pays money, and players settle it themselves.
+- Amounts work in private leagues only. A league with an amount can't be made public.
 - People see the amount and must agree before they join. It can't change once a second person is in, and nobody can leave or be removed after the first match starts.
 - The highest amount allowed is `MAX_AMOUNT` in `src/app.js`.
 
