@@ -2,7 +2,7 @@
 // Every movement is a new line in the wallet table, and lines are never changed or deleted.
 // A player's balance is START plus all their lines.
 import { COUNTS_SQL, rank, SCORE_SQL } from './scoring.js';
-import { payouts } from '../public/words.js';
+import { payouts, sharesOf } from '../public/words.js';
 
 export const START = 10_000;           // what everyone begins with
 export const MAX_BALANCE = 10_000_000; // nobody can add more than this
@@ -69,7 +69,7 @@ export async function payWinners(db, now = Date.now()) {
     const fair = stakes.size === table.length && table.every((p) => stakes.get(p.id) === l.amount);
     const gets = fair ? payouts(l.format, table, l.amount).map((g) => [table.find((p) => p.username === g.username).id, g.gets])
       : [...stakes].filter(([, n]) => n > 0);
-    const lines = gets.filter(([, n]) => n > 0).map(([id, n]) => [id, l.id, fair && n !== l.amount ? 'win' : 'back', n, now]);
+    const lines = gets.filter(([, n]) => n > 0).map(([id, n]) => [id, l.id, fair && (n > l.amount || (n < l.amount && sharesOf(l.format))) ? 'win' : 'back', n, now]);
     await db.batch([
       ['INSERT INTO paid_leagues VALUES (?)', l.id],
       [`INSERT INTO wallet (user_id, league_id, kind, amount, time)

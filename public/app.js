@@ -253,9 +253,9 @@ function money(data) {
   const got = payouts(data.format, data.table, amount);
   if (shares) return card('Who gets what', got.filter((p) => p.gets).map((p) => line(p, `gets ${naira(p.gets)}`)), `${after} Ties share equally.`);
   const up = got.filter((p) => p.gets > amount), down = got.filter((p) => p.gets < amount);
-  return card('Who gets what', [...up.map((p) => line(p, `gets ${naira(p.gets)}`)), ...down.map((p) => line(p, `loses ${naira(amount)}`)),
+  return card('Who gets what', [...up.map((p) => line(p, `gets ${naira(p.gets)}`)), ...down.map((p) => line(p, `loses ${naira(amount - p.gets)}`)),
     ...(got.length > up.length + down.length ? [line(up.length ? 'Everyone else' : 'Everyone', `gets ${naira(amount)} back`)] : [])],
-    up.length < pairs ? `${up.length ? 'The other places are' : 'It’s'} tied, so that money goes back. ${after}` : after);
+    `${up.length ? '' : 'Everyone is level, so nobody pays. '}${after}${up.length ? ' Ties share equally.' : ''}`);
 }
 
 // "Sunday Ballers" becomes "Sunday Ballers, round 2", then round 3.

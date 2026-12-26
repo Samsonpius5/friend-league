@@ -45,7 +45,7 @@ export const payersIn = (format, players) => ({ lastfirst: 1, pairs: players >= 
 const TIE = 'Same points? More exact scores wins, then more right goal differences, then more right winners.';
 export const ties = (format) => `${TIE}${format === 'duel' ? ' If all of that is equal, you both get your money back.'
   : sharesOf(format) ? ' If all of that is equal, they share the money equally.'
-    : payersIn(format, 4) ? ' If all of that is equal, that money goes back.' : ''}`;
+    : payersIn(format, 4) ? ' If all of that is equal, they share it: people tied for last split what last pays, and people tied for first split what first gets.' : ''}`;
 // What put a above b, for the result of a one-on-one.
 export const edge = (a, b) => (a.points !== b.points ? '' : a.exact !== b.exact ? 'more exact scores'
   : a.difference !== b.difference ? 'more right goal differences' : 'more right winners');
@@ -76,12 +76,14 @@ export function payouts(format, table, amount) {
     return table.map((p) => ({ username: p.username,
       gets: Math.floor(amount * table.length * (got.find((g) => g.username === p.username)?.percent ?? 0) / 100 + 1e-6) }));
   }
-  const list = table.map((p) => ({ username: p.username, gets: amount }));
-  const alone = (p) => table.filter((x) => x.position === p.position).length === 1;
-  for (let i = 0; table.length > 1 && i < payersIn(format, table.length); i++) {
-    if (alone(table[i]) && alone(table.at(-1 - i))) { list[i].gets += amount; list.at(-1 - i).gets -= amount; }
-  }
-  return list;
+  // The last places each pay one amount and the first places each receive one. Players who tie split what their places
+  // pay or receive, so two people tied for last pay half each. If everyone ties, nobody pays.
+  const pairs = table.length > 1 ? payersIn(format, table.length) : 0;
+  const place = (i) => (i < pairs ? 1 : 0) - (i >= table.length - pairs ? 1 : 0);
+  return table.map((p) => {
+    const tied = table.map((x, i) => (x.position === p.position ? place(i) : null)).filter((x) => x !== null);
+    return { username: p.username, gets: Math.floor(amount + amount * tied.reduce((a, b) => a + b, 0) / tied.length + 1e-6) };
+  });
 }
 
 export const points = `<ul class="points">

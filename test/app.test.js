@@ -650,7 +650,14 @@ test('every rule but "just for fun" pays out exactly what went in', async () => 
   assert.deepEqual(get('split3', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]).slice(0, 4), [6000, 3000, 1000, 0]);
   assert.deepEqual(get('top3', [1, 2, 3]), [1000, 1000, 1000]);
   assert.deepEqual(get('lastfirst', [1, 2, 3, 4]), [2000, 1000, 1000, 0]);
-  assert.deepEqual(get('lastfirst', [1, 2, 3, 3]), [1000, 1000, 1000, 1000], 'a tie for last sends the money back');
+  assert.deepEqual(get('lastfirst', [1, 2, 3, 3]), [2000, 1000, 500, 500], 'two tied for last pay half each');
+  assert.deepEqual(get('lastfirst', [1, 2, 3, 3, 3], 3000), [6000, 3000, 2000, 2000, 2000], 'three pay a third each');
+  assert.deepEqual(get('lastfirst', [1, 2, 3, 3, 3, 3]), [2000, 1000, 750, 750, 750, 750], 'four pay a quarter each');
+  assert.deepEqual(get('lastfirst', [1, 1, 3, 4]), [1500, 1500, 1000, 0], 'two tied for first share it');
+  assert.deepEqual(get('lastfirst', [1, 1, 3, 3]), [1500, 1500, 500, 500]);
+  assert.deepEqual(get('lastfirst', [1, 1, 1, 1]), [1000, 1000, 1000, 1000], 'everyone level, so nobody pays');
+  assert.deepEqual(get('pairs', [1, 2, 3, 4, 4]), [2000, 2000, 1000, 0, 0]);
+  assert.deepEqual(get('pairs', [1, 2, 3, 3, 3], 3000), [6000, 6000, 1000, 1000, 1000], 'three share what two places pay');
   assert.deepEqual(get('pairs', [1, 2, 3, 4, 5]), [2000, 2000, 1000, 0, 0]);
   assert.deepEqual(get('pairs', [1, 2, 3]), [2000, 1000, 0], 'too few people for two pairs');
   assert.deepEqual(get('split3', [1, 2]), [1000, 1000], 'too few people, so the money goes back');
@@ -854,4 +861,23 @@ test('either person can call off a bet until 30 minutes before kick-off, and bot
   await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0 WHERE id = ?", match.id);
   await payWinners(web.db); await giveTrophies(web.db, match.kickoff + 3 * 3_600_000);
   assert.deepEqual(await money(), [10000, 10000, 10000], 'called-off bets are never paid again');
+});
+
+test('last pays first: people tied for last split the payment in their wallets', async () => {
+  for (const last of [1, 2, 3, 4]) {
+    const web = site(), people = Array.from({ length: last + 2 }, () => web.player());
+    for (const [i, x] of people.entries()) await x('POST', '/signup', { username: 'Player' + i, key: 'a'.repeat(64) });
+    const match = (await people[0]('GET', '/matches')).data[0].id;
+    const { id } = (await people[0]('POST', '/leagues', { name: 'Last pays', format: 'lastfirst', amounts: [1200], matches: [match] })).data;
+    const { code } = (await people[0]('GET', '/leagues/' + id)).data;
+    for (const x of people.slice(1)) await x('POST', '/join', { code });
+    const say = [[2, 0], [3, 1], ...Array(last).fill([0, 1])];
+    for (const [i, x] of people.entries()) await x('POST', `/leagues/${id}/predictions`, { predictions: [{ match, home: say[i][0], away: say[i][1] }] });
+    await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0 WHERE id = ?", match);
+    await payWinners(web.db);
+    const wallets = await Promise.all(people.map(async (x) => (await x('GET', '/wallet')).data));
+    assert.deepEqual(wallets.map((w) => w.balance), [11200, 10000, ...Array(last).fill(10000 - 1200 / last)], last + ' tied for last');
+    assert.equal(wallets[0].lines[0].kind, 'win');
+    assert.equal(wallets.at(-1).lines[0].kind, last === 1 ? 'stake' : 'back', 'what a loser gets back is not called winnings');
+  }
 });
