@@ -462,3 +462,31 @@ test('trophies and the monthly list', async () => {
   assert.equal((await again('GET', '/leagues/' + five)).data.table[0].trophies, 0, 'the badge fades after 30 days');
   assert.equal((await again('GET', '/players/Ada')).data.first, 3, 'the trophy does not');
 });
+
+test('amounts are agreed before joining and cannot move afterwards', async () => {
+  const { ada, tobi, player, matches, forward, db } = await twoPlayers();
+  const make = (options) => ada('POST', '/leagues', { name: 'Naira', matches: [matches[0].id], ...options });
+  assert.equal((await make({ format: 'pairs', amounts: [-5, 0] })).status, 400);
+  assert.equal((await make({ format: 'pairs', amounts: [1.5, 0] })).status, 400);
+  assert.equal((await make({ format: 'pairs', amounts: [2_000_000, 0] })).status, 400);
+  const see = async (who, id) => (await who('GET', '/leagues/' + id)).data;
+  const fun = await see(ada, (await make({ format: 'fun', amounts: [500, 0] })).data.id);
+  assert.equal(fun.amounts, null, 'other rules have no amounts');
+  const { id } = (await make({ format: 'lastfirst', amounts: [1000, 500] })).data;
+  const { code, amounts } = await see(ada, id);
+  assert.deepEqual(amounts, [1000, 0]);
+  assert.deepEqual((await player()('GET', '/invite/' + code)).data.amounts, [1000, 0], 'people see it before joining');
+  const change = (list) => ada('POST', `/leagues/${id}/rules`, { format: 'pairs', about: 'x', amounts: list });
+  assert.equal((await change([2000, 1000])).status, 200, 'fine while alone');
+  await tobi('POST', '/join', { code });
+  assert.equal((await change([50000, 1000])).status, 400);
+  assert.equal((await change(null)).status, 400);
+  assert.deepEqual((await see(tobi, id)).amounts, [2000, 1000]);
+  forward(matches[0].kickoff - Date.UTC(2027, 0, 1));
+  assert.equal((await tobi('POST', `/leagues/${id}/remove`, { username: 'Tobi' })).status, 400, 'nobody leaves once it starts');
+  assert.equal((await ada('POST', `/leagues/${id}/remove`, { username: 'Tobi' })).status, 400);
+  await db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0 WHERE id = ?", matches[0].id);
+  const again = async (list) => (await see(ada, (await make({ rematch: id, format: 'lastfirst', matches: [matches[1].id], amounts: list })).data.id)).table.length;
+  assert.equal(await again([1000]), 1, 'with an amount, players must agree again');
+  assert.equal(await again(null), 2);
+});

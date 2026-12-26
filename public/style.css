@@ -101,6 +101,8 @@ fieldset .pick, .rules .pick { padding: 12px 14px; border-radius: 15px; border: 
 .rules { gap: 10px; }
 .rules:not(:has(.write :checked)) .own { display: none; }
 textarea { resize: vertical; }
+.amounts { display: none; padding: 4px 14px 12px; }
+.pick:has(:checked) + .amounts { display: grid; }
 dialog .rules { max-height: 50vh; overflow-y: auto; padding: 2px; }
 .card.row p { flex: 1 1 240px; }
 .switch { display: flex; justify-content: space-between; align-items: center; gap: 16px; cursor: pointer; }

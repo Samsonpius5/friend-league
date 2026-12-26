@@ -171,3 +171,10 @@ CREATE INDEX IF NOT EXISTS predictions_match ON predictions(match_id);
 -- What has already been added up, so nothing is counted twice.
 CREATE TABLE IF NOT EXISTS counted_matches (match_id TEXT PRIMARY KEY REFERENCES matches(id));
 CREATE TABLE IF NOT EXISTS settled_leagues (league_id INTEGER PRIMARY KEY REFERENCES leagues(id));
+
+-- Naira amounts shown in a league's rules. Only words on a page: the site never collects or pays money.
+CREATE TABLE IF NOT EXISTS league_amounts (
+  league_id INTEGER PRIMARY KEY REFERENCES leagues(id),
+  first INTEGER NOT NULL,            -- what last place gives first place
+  second INTEGER NOT NULL            -- what second-last gives second place, or 0
+);

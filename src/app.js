@@ -23,8 +23,20 @@ const REASONS = ['Offensive words', 'Asking for money', 'Spam or scam', 'Cheatin
 const FORMATS = ['winner', 'top3', 'fun', 'lastfirst', 'pairs']; // see rules in public/words.js
 const BADGE_TIME = 30 * 86_400_000; // how long a trophy shows beside a player's name
 const ABOUT_LENGTH = 300;
+const MAX_AMOUNT = 1_000_000;
 const REPORTS_TO_HIDE = 3; // this many people reporting a league takes it off Discover until the site owner looks
 const NO_PASSWORD = 'none$none'; // for people who only use Google or Facebook
+
+// Reads the amounts for the two "treats" rules. Gives null when there are none.
+function readAmounts(format, amounts) {
+  if (!['lastfirst', 'pairs'].includes(format) || !Array.isArray(amounts)) return null;
+  const list = [amounts[0] ?? 0, format === 'pairs' ? amounts[1] ?? 0 : 0];
+  if (!list.every((n) => Number.isInteger(n) && n >= 0 && n <= MAX_AMOUNT)) {
+    throw new Problem('Amounts must be whole numbers up to \u20A61,000,000.');
+  }
+  return list.some(Boolean) ? list : null;
+}
+const AMOUNTS = '(SELECT json_array(first, second) FROM league_amounts WHERE league_id = l.id) amounts';
 
 export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn(), siteOwner = '', get = fetch }) {
   const runsSite = (user) => !!user && !!siteOwner && user.username.toLowerCase() === siteOwner.trim().toLowerCase();
@@ -189,14 +201,15 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     },
 
     // Anyone with the code can see what they are being invited to.
-    'GET /api/invite/:id': async ({ id }) => {
-      const league = await db.get(`SELECT l.name, u.username owner, COALESCE(i.kind, 'league') kind, COALESCE(i.about, '') about,
+    'GET /api/invite/:id': async ({ id, user }) => {
+      const league = await db.get(`SELECT l.name, u.username owner, ${AMOUNTS},
+        EXISTS (SELECT 1 FROM members WHERE league_id = l.id AND user_id = ?) joined, COALESCE(i.kind, 'league') kind, COALESCE(i.about, '') about,
         (SELECT format FROM league_rules WHERE league_id = l.id) format,
         (SELECT COUNT(*) FROM members WHERE league_id = l.id) members,
         (SELECT COUNT(*) FROM league_matches WHERE league_id = l.id) matches
-        FROM leagues l JOIN users u ON u.id = l.owner_id LEFT JOIN league_info i ON i.league_id = l.id WHERE l.code = ?`, id.toUpperCase());
+        FROM leagues l JOIN users u ON u.id = l.owner_id LEFT JOIN league_info i ON i.league_id = l.id WHERE l.code = ?`, user?.id ?? 0, id.toUpperCase());
       if (!league) throw new Problem('No league has that code. Check it with your friend.', 404);
-      return { data: league };
+      return { data: { ...league, amounts: JSON.parse(league.amounts), joined: !!league.joined } };
     },
 
     // The best players this month across the whole site. Anyone can look.
@@ -278,6 +291,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       if (old && !isOver(await matchesOf(old.id))) throw new Problem('Finish this one before starting a rematch.');
       const about = String(body.about ?? '').trim().slice(0, ABOUT_LENGTH);
       const format = kind === 'league' && FORMATS.includes(body.format) ? body.format : null;
+      const amounts = readAmounts(format, body.amounts);
       const ids = [...new Set(Array.isArray(body.matches) ? body.matches.map(String) : [])];
       if (name.length < 2) throw new Problem(`Give your ${kind === 'duel' ? 'challenge' : 'league'} a name.`);
       if (!ids.length) throw new Problem('Pick at least one match.');
@@ -293,9 +307,13 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         [`INSERT INTO members SELECT id, owner_id, created FROM leagues WHERE code = ?`, code],
         ['INSERT INTO league_info SELECT id, ?, ?, ? FROM leagues WHERE code = ?', kind, body.public === true ? 1 : 0, about, code],
         ...(format ? [['INSERT INTO league_rules SELECT id, ? FROM leagues WHERE code = ?', format, code]] : []),
-        ...(old ? [
+        ...(amounts ? [['INSERT INTO league_amounts SELECT id, ?, ? FROM leagues WHERE code = ?', ...amounts, code]] : []),
+        // With an amount, everyone has to agree again by joining, so nobody is added for them.
+        ...(old && !amounts ? [
           [`INSERT INTO members SELECT l.id, o.user_id, l.created FROM members o JOIN leagues l ON l.code = ?
             WHERE o.league_id = ? ON CONFLICT DO NOTHING`, code, old.id],
+        ] : []),
+        ...(old ? [
           ['INSERT INTO banned SELECT l.id, b.user_id FROM banned b JOIN leagues l ON l.code = ? WHERE b.league_id = ?', code, old.id],
         ] : []),
         ...ids.map((m) => ['INSERT INTO league_matches SELECT id, ? FROM leagues WHERE code = ?', m, code]),
@@ -369,7 +387,14 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         throw new Problem('The first match has started, so the rules can\u2019t change now.');
       }
       const about = String(body.about ?? '').trim().slice(0, ABOUT_LENGTH);
+      const amounts = readAmounts(body.format, body.amounts);
+      const { n } = await db.get('SELECT COUNT(*) n FROM members WHERE league_id = ?', league.id);
+      if (n > 1 && (league.amounts || amounts)) {
+        throw new Problem('Someone has joined already, so rules with an amount can\u2019t change now.');
+      }
       await db.batch([
+        ['DELETE FROM league_amounts WHERE league_id = ?', league.id],
+        ...(amounts ? [['INSERT INTO league_amounts VALUES (?, ?, ?)', league.id, ...amounts]] : []),
         [`INSERT INTO league_info (league_id, kind, about) VALUES (?, 'league', ?)
           ON CONFLICT(league_id) DO UPDATE SET about = excluded.about`, league.id, about],
         ...(league.kind === 'league' && FORMATS.includes(body.format) ? [[`INSERT INTO league_rules VALUES (?, ?)
@@ -420,8 +445,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const leaving = player.id === user.id;
       if (!leaving && league.owner_id !== user.id) throw new Problem('Only the person who made this can remove players.', 403);
       if (player.id === league.owner_id) throw new Problem('The person who made this can\u2019t leave it.');
-      if (league.kind === 'duel' && (await matchesOf(league.id)).some((m) => m.kickoff <= clock())) {
-        throw new Problem('This challenge has started, so both players stay in.');
+      if ((league.kind === 'duel' || league.amounts) && (await matchesOf(league.id)).some((m) => m.kickoff <= clock())) {
+        throw new Problem('The first match has started, so everyone stays in.');
       }
       await db.batch([
         ['DELETE FROM members WHERE league_id = ? AND user_id = ?', league.id, player.id],
@@ -506,7 +531,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
 
   async function findLeague(id, user) {
     const league = await db.get(`SELECT l.*, COALESCE(i.kind, 'league') kind, COALESCE(i.public, 0) public,
-      COALESCE(i.about, '') about,
+      COALESCE(i.about, '') about, ${AMOUNTS},
       (SELECT format FROM league_rules WHERE league_id = l.id) format FROM leagues l LEFT JOIN league_info i ON i.league_id = l.id WHERE l.id = ?`, Number(id) || 0);
     if (!league || !await isMember(league.id, user)) throw new Problem('You are not in this league.', 404);
     return league;
@@ -538,7 +563,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     }
     return {
       id: league.id, name: league.name, code: league.code, owner: league.owner_id === user.id,
-      kind: league.kind, public: !!league.public, about: league.about, format: league.format,
+      kind: league.kind, public: !!league.public, about: league.about, format: league.format, amounts: JSON.parse(league.amounts),
       over: isOver(matches),
       removed: league.owner_id !== user.id ? [] : (await db.all(`SELECT u.username FROM banned b
         JOIN users u ON u.id = b.user_id WHERE b.league_id = ?`, league.id)).map((r) => r.username),

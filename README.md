@@ -67,6 +67,12 @@ To download a backup of the online players and leagues: `npx wrangler d1 export 
 - **Top players** adds up everyone's points for the month. Each match counts once per player, using their first prediction.
 - The best three of the month get a trophy too, once at least 10 players have scored points that month.
 
+## Amounts in the rules
+
+- "Last treats first" and "Bottom two treat the top two" can show a naira amount. It is only a description: the site never collects, holds or pays money, and players settle it themselves.
+- People see the amount and must agree before they join. It can't change once a second person is in, and nobody can leave or be removed after the first match starts.
+- The highest amount allowed is `MAX_AMOUNT` in `src/app.js`.
+
 ## Reminders
 
 Players turn them on under **Account > Reminders**. They get a notification about an hour before a match they haven't predicted.
