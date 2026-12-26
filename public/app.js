@@ -1,7 +1,7 @@
 // The front end: draws the pages and talks to /api/...
 import { drawCard } from './card.js';
 import { passwordKey } from './password.js';
-import { about, footer, headline, intro, points, rules, sharesOf, shareOut, payersIn, payouts, pay, ties, edge } from './words.js';
+import { about, footer, headline, intro, points, rules, sharesOf, shareOut, payersIn, payouts, pay, ties, edge, key } from './words.js';
 
 const $ = (selector) => document.querySelector(selector);
 const page = $('#page');
@@ -716,9 +716,9 @@ async function league(id) {
     page.innerHTML = hero(safe(data.name), [data.about && safe(data.about), price(data), open ? `You have ${plural(open, 'match')} left to predict.` : ''].filter(Boolean).join('<br>'), (duel ? versus(data) : '') + buttons)
       + `<div class="wide"><div class="wrap split league${open || duel ? ' matches-first' : ''}">
         <aside class="stack">${treats(data)}${money(data)}${duel && !hasResults ? '' : `<section class="card"><h2>Table</h2>
-          <table><thead><tr><th>#</th><th>Player</th><th>Exact</th><th>Diff</th><th>Win</th><th>Wrong</th><th>Pts</th></tr></thead><tbody>
-          ${data.table.map((p) => `<tr${p.you ? ' class="you"' : ''}><td><span class="place${p.points && p.position <= ({ top3: 3, pairs: 2, split2: 2, split3: 3 }[data.format] ?? 1) ? ` m${p.position}` : ''}">${p.position}</span></td><td>${playerLink(p)}</td><td>${p.exact}</td><td>${p.difference}</td><td>${p.winner}</td><td>${p.wrong}</td><td>${p.points}</td></tr>`).join('')}</tbody></table>
-          <p class="soft">Exact: exact scores. Diff: right goal difference. Win: right winner only. Wrong: wrong or missed.</p>
+          <div class="grid"><table><thead><tr><th>#</th><th>Player</th><th>PTS</th><th>EXT</th><th>DIF</th><th>WIN</th><th>WRG</th></tr></thead><tbody>
+          ${data.table.map((p) => `<tr${p.you ? ' class="you"' : ''}><td><span class="place${p.points && p.position <= ({ top3: 3, pairs: 2, split2: 2, split3: 3 }[data.format] ?? 1) ? ` m${p.position}` : ''}">${p.position}</span></td><td>${playerLink(p)}</td><td>${p.points}</td><td>${p.exact}</td><td>${p.difference}</td><td>${p.winner}</td><td>${p.wrong}</td></tr>`).join('')}</tbody></table></div>
+          ${key}
           <p class="soft">${ties(duel ? 'duel' : data.amounts ? data.format : '')}</p></section>`}
           ${canInvite ? `<section class="invite"><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2><output>${safe(data.code)}</output>
             <div class="row"><a class="button" href="https://wa.me/?text=${encodeURIComponent(message)}" target="_blank" rel="noopener">Share on WhatsApp</a>

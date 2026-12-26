@@ -177,15 +177,20 @@ a.game:hover { transform: translateY(-3px); }
 .invite { background: var(--night); color: #fff; border-radius: 22px; padding: 22px; display: grid; gap: 14px; }
 .invite output { font-size: 40px; font-weight: 850; letter-spacing: .12em; line-height: 1; color: var(--yellow); }
 @media (prefers-color-scheme: dark) { .invite { background: #1b3bb8; } }
-table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-th { font-size: 14px; font-weight: 600; color: var(--soft); text-align: right; padding: 6px; }
-td { padding: 10px 6px; border-top: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
-th:first-child, td:first-child { text-align: left; width: 42px; }
-th:nth-child(2), td:nth-child(2) { text-align: left; overflow-wrap: anywhere; }
-td:last-child { font-size: 22px; font-weight: 800; }
-@media (max-width: 480px), (min-width: 820px) { th { font-size: 12px; } th, td { padding-left: 4px; padding-right: 4px; } th:first-child, td:first-child { width: 34px; } td .face { display: none; } }
-.you td { font-weight: 700; background: var(--tint); }
-.you td:first-child { border-radius: 12px 0 0 12px; } .you td:last-child { border-radius: 0 12px 12px 0; }
+/* The league table: only the points are bold */
+.grid { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; margin: 12px 0; }
+.grid table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.grid th, .grid td { border: 1px solid var(--line); padding: 10px 2px; text-align: center; font-weight: 400; font-variant-numeric: tabular-nums; }
+.grid tr:first-child > * { border-top: 0; } .grid tbody tr:last-child > * { border-bottom: 0; } .grid tr > :first-child { border-left: 0; } .grid tr > :last-child { border-right: 0; }
+.grid th { font-size: 12px; color: var(--soft); background: var(--tint); width: 36px; }
+.grid th:nth-child(2) { width: auto; } .grid th:nth-child(3) { width: 42px; }
+.grid th:nth-child(2), .grid td:nth-child(2) { text-align: left; padding-left: 8px; overflow-wrap: anywhere; }
+.grid td:nth-child(3), .grid th:nth-child(3) { font-weight: 800; color: inherit; } .grid td:nth-child(3) { font-size: 18px; }
+.grid .you td { background: var(--tint); }
+.grid .face { display: none; } .grid .place { font-weight: 400; } .grid .player { font-weight: 400; flex-wrap: wrap; gap: 2px 8px; }
+@media (max-width: 480px) { .grid th { width: 32px; font-size: 11px; } .grid th:nth-child(3) { width: 38px; } .grid td:nth-child(2) { padding-left: 6px; font-size: 15px; } .grid th:nth-child(2) { width: auto; padding-left: 6px; } }
+.key { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0 0 12px; font-size: 15px; color: var(--soft); }
+.key dt { font-weight: 700; } .key dd { margin: 0; }
 .place { display: inline-grid; place-items: center; width: 28px; height: 34px; border-radius: 7px; font-weight: 750; }
 /* Gold, silver and bronze cards */
 .m1 { background: var(--yellow); color: var(--night); } .m2 { background: #cbd5e8; color: var(--night); } .m3 { background: #e9a06b; color: var(--night); }
