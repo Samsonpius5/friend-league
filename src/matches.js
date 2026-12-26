@@ -44,6 +44,11 @@ export async function syncMatches(db, key, now = Date.now(), get = fetch) {
   return rows.length;
 }
 
+// Is a real match being played now, or about to start?
+export const matchesOn = async (db, now = Date.now()) => !!await db.get(`SELECT 1 FROM matches
+  WHERE sample = 0 AND kickoff > ? AND kickoff <= ?
+    AND status NOT IN ('FINISHED','CANCELLED','AWARDED','POSTPONED') LIMIT 1`, now - 4 * 3_600_000, now + 60_000);
+
 const SAMPLES = [
   ['Premier League', 'Chelsea', 'Man United'], ['Premier League', 'Arsenal', 'Liverpool'],
   ['Premier League', 'Man City', 'Tottenham'], ['Premier League', 'Newcastle', 'Aston Villa'],

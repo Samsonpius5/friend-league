@@ -1,6 +1,7 @@
 // The back end: every request to /api/... is answered here.
 import { checkKey, hashKey, hashToken, newCode, newToken } from './auth.js';
 import { addSamples, randomGoals } from './matches.js';
+import { isPushAddress, pushKey, sendPush } from './push.js';
 import { rank, score } from './scoring.js';
 import { createSignIn } from './signin.js';
 
@@ -18,10 +19,12 @@ const isGoals = (n) => Number.isInteger(n) && n >= 0 && n <= 20;
 
 const tidyCode = (code) => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const REASONS = ['Offensive words', 'Asking for money', 'Spam or scam', 'Cheating', 'Something else'];
+const FORMATS = ['winner', 'top3', 'fun'];
+const ABOUT_LENGTH = 300;
 const REPORTS_TO_HIDE = 3; // this many people reporting a league takes it off Discover until the site owner looks
 const NO_PASSWORD = 'none$none'; // for people who only use Google or Facebook
 
-export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn(), siteOwner = '' }) {
+export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn(), siteOwner = '', get = fetch }) {
   const runsSite = (user) => !!user && !!siteOwner && user.username.toLowerCase() === siteOwner.trim().toLowerCase();
 
   async function startSession(request, userId) {
@@ -186,6 +189,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     // Anyone with the code can see what they are being invited to.
     'GET /api/invite/:id': async ({ id }) => {
       const league = await db.get(`SELECT l.name, u.username owner, COALESCE(i.kind, 'league') kind, COALESCE(i.about, '') about,
+        (SELECT format FROM league_rules WHERE league_id = l.id) format,
         (SELECT COUNT(*) FROM members WHERE league_id = l.id) members,
         (SELECT COUNT(*) FROM league_matches WHERE league_id = l.id) matches
         FROM leagues l JOIN users u ON u.id = l.owner_id LEFT JOIN league_info i ON i.league_id = l.id WHERE l.code = ?`, id.toUpperCase());
@@ -196,6 +200,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     // Public leagues and open challenges that can still be joined. Anyone can look, even logged out.
     'GET /api/explore': async ({ user }) => ({ data: await db.all(`SELECT * FROM (
       SELECT l.name, l.code, l.created, u.username owner, i.kind, i.about,
+        (SELECT format FROM league_rules WHERE league_id = l.id) format,
         (SELECT COUNT(*) FROM members WHERE league_id = l.id) members,
         COUNT(*) matches, MIN(m.kickoff) first,
         MAX(CASE WHEN m.status IN ('TIMED','SCHEDULED') THEN m.kickoff END) last
@@ -242,7 +247,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         throw new Problem('Only the person who made the league can start a rematch.', 403);
       }
       if (old && !isOver(await matchesOf(old.id))) throw new Problem('Finish this one before starting a rematch.');
-      const about = String(body.about ?? '').trim().slice(0, 120);
+      const about = String(body.about ?? '').trim().slice(0, ABOUT_LENGTH);
+      const format = kind === 'league' && FORMATS.includes(body.format) ? body.format : null;
       const ids = [...new Set(Array.isArray(body.matches) ? body.matches.map(String) : [])];
       if (name.length < 2) throw new Problem(`Give your ${kind === 'duel' ? 'challenge' : 'league'} a name.`);
       if (!ids.length) throw new Problem('Pick at least one match.');
@@ -257,6 +263,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         ['INSERT INTO leagues (name, code, owner_id, created) VALUES (?, ?, ?, ?)', name, code, user.id, clock()],
         [`INSERT INTO members SELECT id, owner_id, created FROM leagues WHERE code = ?`, code],
         ['INSERT INTO league_info SELECT id, ?, ?, ? FROM leagues WHERE code = ?', kind, body.public === true ? 1 : 0, about, code],
+        ...(format ? [['INSERT INTO league_rules SELECT id, ? FROM leagues WHERE code = ?', format, code]] : []),
         ...(old ? [
           [`INSERT INTO members SELECT l.id, o.user_id, l.created FROM members o JOIN leagues l ON l.code = ?
             WHERE o.league_id = ? ON CONFLICT DO NOTHING`, code, old.id],
@@ -322,6 +329,57 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       await db.run(`INSERT INTO league_info (league_id, kind, public) VALUES (?, 'league', ?)
         ON CONFLICT(league_id) DO UPDATE SET public = excluded.public`, league.id, on);
       return { data: { public: !!on } };
+    },
+
+    // The owner can change the rules until the first match starts, so nobody changes them halfway.
+    'POST /api/leagues/:id/rules': async ({ user, id, body }) => {
+      needs(user);
+      const league = await findLeague(id, user);
+      if (league.owner_id !== user.id) throw new Problem('Only the person who made this can do that.', 403);
+      if ((await matchesOf(league.id)).some((m) => m.kickoff <= clock())) {
+        throw new Problem('The first match has started, so the rules can\u2019t change now.');
+      }
+      const about = String(body.about ?? '').trim().slice(0, ABOUT_LENGTH);
+      await db.batch([
+        [`INSERT INTO league_info (league_id, kind, about) VALUES (?, 'league', ?)
+          ON CONFLICT(league_id) DO UPDATE SET about = excluded.about`, league.id, about],
+        ...(league.kind === 'league' && FORMATS.includes(body.format) ? [[`INSERT INTO league_rules VALUES (?, ?)
+          ON CONFLICT(league_id) DO UPDATE SET format = excluded.format`, league.id, body.format]]
+          : [['DELETE FROM league_rules WHERE league_id = ?', league.id]]),
+      ]);
+      return { data: {} };
+    },
+
+    // Reminders: the device asks for our key, then gives us the address to send to.
+    'GET /api/push': async ({ user }) => {
+      needs(user);
+      return { data: { key: (await pushKey(db)).open } };
+    },
+    'POST /api/push': async ({ request, user, body }) => {
+      needs(user);
+      if (!isPushAddress(String(body.endpoint))) throw new Problem('This browser can\u2019t get reminders.');
+      await db.batch([
+        [`INSERT INTO devices VALUES (?, ?, ?)
+          ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, site = excluded.site`,
+          body.endpoint, user.id, new URL(request.url).origin],
+        [`DELETE FROM devices WHERE user_id = ? AND rowid NOT IN
+          (SELECT rowid FROM devices WHERE user_id = ? ORDER BY rowid DESC LIMIT 5)`, user.id, user.id],
+      ]);
+      return { data: {} };
+    },
+    'POST /api/push/:id': async ({ user, id, body }) => {
+      needs(user);
+      const device = await db.get('SELECT endpoint, site FROM devices WHERE endpoint = ? AND user_id = ?',
+        String(body.endpoint ?? ''), user.id);
+      if (id === 'off') {
+        if (device) await db.run('DELETE FROM devices WHERE endpoint = ?', device.endpoint);
+        return { data: {} };
+      }
+      if (id !== 'test') throw new Problem('Not found.', 404);
+      if (!device || !await sendPush(db, [device], clock(), get)) {
+        throw new Problem('The test didn\u2019t go through. Turn reminders off and on, then try again.');
+      }
+      return { data: {} };
     },
 
     // The owner removes a player, or a player leaves. Predictions are kept but not shown,
@@ -419,7 +477,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
 
   async function findLeague(id, user) {
     const league = await db.get(`SELECT l.*, COALESCE(i.kind, 'league') kind, COALESCE(i.public, 0) public,
-      COALESCE(i.about, '') about FROM leagues l LEFT JOIN league_info i ON i.league_id = l.id WHERE l.id = ?`, Number(id) || 0);
+      COALESCE(i.about, '') about,
+      (SELECT format FROM league_rules WHERE league_id = l.id) format FROM leagues l LEFT JOIN league_info i ON i.league_id = l.id WHERE l.id = ?`, Number(id) || 0);
     if (!league || !await isMember(league.id, user)) throw new Problem('You are not in this league.', 404);
     return league;
   }
@@ -432,7 +491,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     const predictions = await db.all('SELECT * FROM predictions WHERE league_id = ?', league.id);
 
     const players = new Map(members.map((m) => [m.id,
-      { username: m.username, you: m.id === user.id, points: 0, exact: 0, predicted: 0 }]));
+      { username: m.username, you: m.id === user.id, points: 0, exact: 0, predicted: 0,
+        missing: matches.filter((x) => isOpen(x, now)).length }]));
     const byMatch = new Map(matches.map((m) => [m.id, { ...m, picks: [] }]));
     for (const p of predictions) {
       const match = byMatch.get(p.match_id);
@@ -441,13 +501,14 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const done = match.status === 'FINISHED' && match.home_score !== null && match.away_score !== null;
       const points = done ? score(p, { home: match.home_score, away: match.away_score }) : null;
       player.predicted++;
+      if (isOpen(match, now)) player.missing--;
       player.points += points ?? 0;
       if (done && p.home === match.home_score && p.away === match.away_score) player.exact++;
       match.picks.push({ username: player.username, you: player.you, home: p.home, away: p.away, points });
     }
     return {
       id: league.id, name: league.name, code: league.code, owner: league.owner_id === user.id,
-      kind: league.kind, public: !!league.public, about: league.about,
+      kind: league.kind, public: !!league.public, about: league.about, format: league.format,
       over: isOver(matches),
       removed: league.owner_id !== user.id ? [] : (await db.all(`SELECT u.username FROM banned b
         JOIN users u ON u.id = b.user_id WHERE b.league_id = ?`, league.id)).map((r) => r.username),

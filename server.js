@@ -4,18 +4,19 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './src/app.js';
 import { openDatabase } from './src/db.js';
-import { syncMatches } from './src/matches.js';
 import { createSignIn } from './src/signin.js';
+import { tick } from './src/tick.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
 const KEY = process.env.FOOTBALL_DATA_KEY?.trim();
-const REFRESH_MINUTES = 5;
 
 const PAGES = {
   '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'],
   '/app.js': ['app.js', 'text/javascript'], '/words.js': ['words.js', 'text/javascript'],
   '/card.js': ['card.js', 'text/javascript'],
+  '/sw.js': ['sw.js', 'text/javascript'], '/manifest.json': ['manifest.json', 'application/manifest+json'],
+  '/icon-180.png': ['icon-180.png', 'image/png'], '/icon-512.png': ['icon-512.png', 'image/png'],
   '/pitch.svg': ['pitch.svg', 'image/svg+xml'],
   '/password.js': ['password.js', 'text/javascript'], '/icon.svg': ['icon.svg', 'image/svg+xml'],
 };
@@ -67,11 +68,12 @@ server.listen(PORT, HOST, () => {
   console.log(KEY ? 'Using real matches from football-data.org.' : 'Using sample matches (no football-data.org key yet).');
 });
 
-if (KEY) {
-  const refresh = async () => {
-    try { console.log(`Updated ${await syncMatches(db, KEY)} matches.`); }
-    catch (error) { console.error('Could not update matches:', error.message); }
-    setTimeout(refresh, REFRESH_MINUTES * 60_000);
-  };
-  refresh();
-}
+let minute = 0;
+const everyMinute = async () => {
+  try {
+    const updated = await tick(db, KEY, minute++);
+    if (updated !== null) console.log(`Updated ${updated} matches.`);
+  } catch (error) { console.error('The every-minute job failed:', error.message); }
+  setTimeout(everyMinute, 60_000);
+};
+everyMinute();

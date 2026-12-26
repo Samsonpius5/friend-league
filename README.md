@@ -27,10 +27,11 @@ You need [Node.js](https://nodejs.org) version 24 or newer. Nothing else has to 
 |---|---|
 | The points | `src/scoring.js` (first lines) |
 | The colours | `public/style.css` (first lines) |
-| The words on the main page | `public/words.js` |
+| The words on the main page, and the ready-made rules | `public/words.js` |
 | The result picture people share | `public/card.js` |
 | The pages | `public/app.js` |
 | The rules for leagues and accounts (back end) | `src/app.js` |
+| Reminders (how long before kick-off) | `src/push.js` (first lines) |
 | Google and Facebook log in | `src/signin.js` |
 | Where scores come from | `src/matches.js` |
 | What gets stored | `schema.sql` |
@@ -42,7 +43,7 @@ Save the file, restart the site and refresh the page. After changing rules, type
 
 1. Get a free key at https://www.football-data.org/client/register.
 2. Open the file named `.env` and paste the key after `FOOTBALL_DATA_KEY=`. No `.env`? Copy `.env.example` and name the copy `.env`.
-3. Restart the site. Matches for the next 7 days appear, and scores update every 5 minutes. Free scores are delayed.
+3. Restart the site. Matches for the next 7 days appear, and scores are checked every minute while matches are on. Free scores are still delayed at the source.
 
 Never share the `.env` file. Git is set to leave it out.
 
@@ -57,6 +58,11 @@ The online site and the copy on your computer have separate players and leagues.
 Cloudflare's free plan has daily limits: if they are reached, the site stops until the next day instead of charging you.
 
 To download a backup of the online players and leagues: `npx wrangler d1 export DB --remote --output data/online-backup.sql`
+
+## Reminders
+
+Players turn them on under **Account > Reminders**. They get a notification about an hour before a match they haven't predicted.
+On iPhone the site must first be added to the Home Screen from Safari. Reminders are free and need the online site.
 
 ## Deal with reports
 

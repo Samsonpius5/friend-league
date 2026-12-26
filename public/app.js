@@ -1,7 +1,7 @@
 // The front end: draws the pages and talks to /api/...
 import { drawCard } from './card.js';
 import { passwordKey } from './password.js';
-import { about, footer, headline, intro, points } from './words.js';
+import { about, footer, headline, intro, points, rules } from './words.js';
 
 const $ = (selector) => document.querySelector(selector);
 const page = $('#page');
@@ -114,6 +114,48 @@ async function shareCard(data) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
   notice('Picture saved.');
+}
+
+// The ready-made rules, with "Write my own" at the end. now: the text already chosen, if any.
+function ruleChoices(kind, now = '') {
+  const list = rules[kind].map((r) => ({ ...r, about: `${r.title}. ${r.text}` }));
+  const found = list.findIndex((r) => r.about === now);
+  const picked = found >= 0 ? found : now ? list.length : 0;
+  const choice = (i, title, text) => `<label class="pick${i === list.length ? ' write' : ''}"><input type="radio" name="rule" value="${i}"${i === picked ? ' checked' : ''}><span>${title}<span class="soft">${text}</span></span></label>`;
+  return `<div class="stack rules">${list.map((r, i) => choice(i, r.title, r.text)).join('')}${choice(list.length, 'Write my own', 'Up to 300 characters')}
+    <label class="own">Your rules<textarea name="own" maxlength="300" rows="3">${found >= 0 ? '' : safe(now)}</textarea>
+      <span class="soft">Keep money out of it. This site doesn’t collect or pay any.</span></label></div>`;
+}
+function readRule(kind) {
+  const i = Number($('[name=rule]:checked').value);
+  const rule = rules[kind][i];
+  return rule ? { about: `${rule.title}. ${rule.text}`, format: rule.format } : { about: $('[name=own]').value.trim() };
+}
+
+// Reminders use the notifications built into the phone or browser.
+const canRemind = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const device = async () => (canRemind ? (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription() : null);
+async function remindersOn() {
+  if (await Notification.requestPermission() !== 'granted') {
+    throw new Error('Notifications are blocked. Allow them for this site in your browser settings, then try again.');
+  }
+  await navigator.serviceWorker.register('/sw.js');
+  const worker = await navigator.serviceWorker.ready;
+  const { key } = await api('/push');
+  const bytes = Uint8Array.from(atob(key.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
+  let found;
+  try {
+    found = await worker.pushManager.getSubscription()
+      ?? await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
+  } catch { throw new Error('This browser couldn’t turn reminders on. Try Chrome, or your phone.'); }
+  await api('/push', { endpoint: found.endpoint });
+  notice('Reminders are on. We’ll tell you about an hour before kick-off.');
+}
+async function remindersOff() {
+  const found = await device();
+  if (!found) return;
+  await api('/push/off', { endpoint: found.endpoint }).catch(() => {});
+  await found.unsubscribe();
 }
 
 function drawNav() {
@@ -251,9 +293,15 @@ function pickUsername() {
 }
 
 async function myAccount() {
-  const data = await api('/account');
+  const [data, reminding] = await Promise.all([api('/account'), device().catch(() => null)]);
   return () => {
     page.innerHTML = hero(`<span class="with-face">${face(me)}${safe(me)}</span>`, '') + `<div class="wide"><div class="wrap split">
+      <section class="card stack"><h2>Reminders</h2>
+        <p>${reminding ? 'On for this device. We’ll tell you about an hour before a match you haven’t predicted.'
+          : canRemind ? 'Get a notification about an hour before a match you haven’t predicted.'
+          : 'This browser can’t show reminders. On iPhone, open the site in Safari, tap Share, then Add to Home Screen, and open it from there.'}</p>
+        ${reminding ? '<div class="row"><button class="quiet" id="remind-test">Send a test</button><button class="quiet" id="remind-off">Turn off</button></div>'
+          : canRemind ? '<button id="remind-on">Turn on reminders</button>' : ''}</section>
       <section class="card stack"><h2>Recovery code</h2>
         <p>${data.hasCode ? 'You have one saved. Lost it? Make a new one and the old one stops working.' : 'You don’t have one yet. Make one so you can get back in if you forget your password.'}</p>
         <form id="recovery" class="stack">${data.hasPassword ? `<input type="text" name="username" value="${safe(me)}" autocomplete="username" hidden>
@@ -264,7 +312,11 @@ async function myAccount() {
         ${runsSite ? '<h2>Your site</h2><a class="button quiet" href="#/reports">See reports</a>' : ''}
         <h2>Leave this device</h2><button class="quiet" id="logout">Log out</button></section></div></div>`;
     onSubmit('#recovery', async (form) => showCode((await api('/recovery', data.hasPassword ? { key: await passwordKey(me, form.password) } : {})).recovery));
-    $('#logout').onclick = (e) => attempt(e.target, async () => { await api('/logout', {}); me = null; go('/'); });
+    const press = (selector, action) => { if ($(selector)) $(selector).onclick = (e) => attempt(e.target, action); };
+    press('#remind-on', async () => { await remindersOn(); await show(); });
+    press('#remind-off', async () => { await remindersOff(); await show(); notice('Reminders are off.'); });
+    press('#remind-test', async () => { await api('/push/test', { endpoint: reminding.endpoint }); notice('Sent. It should appear in a few seconds.'); });
+    $('#logout').onclick = (e) => attempt(e.target, async () => { await remindersOff().catch(() => {}); await api('/logout', {}); me = null; go('/'); });
   };
 }
 
@@ -290,9 +342,11 @@ async function home() {
         `<div class="row"><a class="button" href="#/new/league">Create a league</a><a class="button ghost" href="#/new/duel">Challenge a friend</a></div>`)
       + `<div class="wide"><div class="wrap blocks">
         <form id="join" class="card joinbar"><label>Got an invite code?<input class="code" name="code" maxlength="6" autocomplete="off" placeholder="ABC123" required></label><button>Join</button></form>
+        ${games.length && canRemind && Notification.permission === 'default' ? '<section class="card row between" id="remind-card"><p><strong>Never miss a kick-off.</strong> Get a reminder before matches you haven’t predicted.</p><button id="remind-on">Turn on reminders</button></section>' : ''}
         ${list('Your leagues', 'league', 'No leagues yet. Create one, or find a public one on Discover.')}
         ${list('Your one-on-ones', 'duel', 'No challenges yet. Pick a match and call somebody out.')}
         ${about}${scoring}</div></div>`;
+    if ($('#remind-on')) $('#remind-on').onclick = (e) => attempt(e.target, async () => { await remindersOn(); $('#remind-card').remove(); });
     onSubmit('#join', (form) => join(form.code.trim()));
   };
 }
@@ -328,6 +382,7 @@ function choose() {
 
 // old: the ID of a finished league, when this is a rematch.
 async function create(kind, old) {
+  if (kind !== 'duel') kind = 'league';
   const [matches, last] = await Promise.all([api('/matches'), old && api('/leagues/' + encodeURIComponent(old))]);
   const duel = kind === 'duel';
   const again = last ? last.table.filter((p) => !p.you).map((p) => p.username) : [];
@@ -337,8 +392,7 @@ async function create(kind, old) {
       + `<div class="wide"><form id="new" class="wrap stack">
       <div class="split"><section class="card stack">
         <label>${duel ? 'Challenge name' : 'League name'}<input name="name" minlength="2" maxlength="40" placeholder="${duel ? 'Weekend showdown' : 'Sunday Ballers'}" value="${safe(last?.name ?? '')}" required></label>
-        <label>${duel ? 'What does the loser do?' : 'Short description'} <span class="soft">Optional. ${duel ? 'Just for fun: this site doesn’t handle money.' : 'Shown on the invite.'}</span>
-          <input name="about" maxlength="120" placeholder="${duel ? 'Loser wears the winner’s jersey' : 'Bragging rights for the office'}" value="${safe(last?.about ?? '')}"></label></section>
+        <h2>${duel ? 'What’s at stake?' : 'What are the rules?'}</h2><p class="soft">People see this before they join.</p>${ruleChoices(kind, last?.about)}</section>
       ${again.length ? `<section class="card stack"><h2>Playing again</h2><p class="names">${again.map((n) => `<span class="with-face">${face(n)}${safe(n)}</span>`).join('')}</p>
         <p class="soft">They’re added for you, and will see it on their home page.</p></section>` : ''}
       ${duel && again.length ? '' : `<fieldset class="card stack"><legend>Who can join?</legend>
@@ -359,7 +413,7 @@ async function create(kind, old) {
       row.hidden = e.target.value && row.dataset.competition !== e.target.value;
     });
     onSubmit('#new', async (form) => go('/league/' + (await api('/leagues', {
-      kind, rematch: last?.id, name: form.name, about: form.about, public: form.who === 'public', matches: picked() })).id));
+      kind, rematch: last?.id, name: form.name, ...readRule(kind), public: form.who === 'public', matches: picked() })).id));
   };
 }
 
@@ -402,6 +456,7 @@ async function league(id) {
     const canPlay = data.owner && data.matches.some((m) => m.sample && m.status === 'TIMED');
     const canInvite = !data.over && (!duel || (data.table.length < 2 && data.matches.every((m) => m.kickoff > Date.now())));
     const started = data.matches.some((m) => m.kickoff <= Date.now());
+    const late = data.table.filter((p) => !p.you && p.missing);
     const hasResults = data.table.length > 1 && data.matches.some((m) => m.status === 'FINISHED');
     const canRematch = data.over && (duel ? data.table.length > 1 : data.owner);
     const others = duel && started ? [] : data.table.filter((p) => !p.you);
@@ -411,12 +466,15 @@ async function league(id) {
       + `<div class="wide"><div class="wrap split league${open || duel ? ' matches-first' : ''}">
         <aside class="stack">${duel ? '' : `<section class="card"><h2>Table</h2>
           <table><thead><tr><th>#</th><th>Player</th><th>Exact</th><th>Points</th></tr></thead><tbody>
-          ${data.table.map((p) => `<tr${p.you ? ' class="you"' : ''}><td><span class="place${p.points && p.position === 1 ? ' first' : ''}">${p.position}</span></td><td><span class="with-face">${face(p.username)}<span>${safe(p.username)}${p.you ? ' (you)' : ''}</span></span></td><td>${p.exact}</td><td>${p.points}</td></tr>`).join('')}</tbody></table></section>`}
+          ${data.table.map((p) => `<tr${p.you ? ' class="you"' : ''}><td><span class="place${p.points && p.position <= (data.format === 'top3' ? 3 : 1) ? ' first' : ''}">${p.position}</span></td><td><span class="with-face">${face(p.username)}<span>${safe(p.username)}${p.you ? ' (you)' : ''}</span></span></td><td>${p.exact}</td><td>${p.points}</td></tr>`).join('')}</tbody></table></section>`}
           ${canInvite ? `<section class="invite"><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2><output>${safe(data.code)}</output>
             <div class="row"><a class="button" href="https://wa.me/?text=${encodeURIComponent(message)}" target="_blank" rel="noopener">Share on WhatsApp</a>
             <button class="ghost" id="copy">Copy link</button></div></section>` : ''}
           ${data.owner && canInvite ? `<section class="card"><label class="switch"><span>${duel ? 'Open challenge' : 'Public league'}<span class="soft">${duel ? 'List it on Discover so anyone can accept' : 'List it on Discover so anyone can join'}</span></span>
             <input type="checkbox" role="switch" id="public"${data.public ? ' checked' : ''}></label></section>` : ''}
+          ${late.length ? `<section class="card stack"><h2>Still to predict</h2><p class="names">${late.map((p) => `<span class="with-face">${face(p.username)}${safe(p.username)}</span>`).join('')}</p>
+            <a class="button quiet" href="https://wa.me/?text=${encodeURIComponent(`${late.map((p) => p.username).join(', ')}: you still have matches to predict in "${data.name}". Lock in before kick-off! ${link}`)}" target="_blank" rel="noopener">Remind them on WhatsApp</a></section>` : ''}
+          ${data.owner && !started ? '<button class="quiet" id="rules">Change the rules</button>' : ''}
           <details class="card"><summary>How points work</summary>${points}</details>
           <details class="card manage"><summary>${data.owner ? 'Manage players' : 'Report or leave'}</summary><ul>
             ${data.table.filter((p) => !p.you).map((p) => `<li><span class="with-face">${face(p.username)}<span>${safe(p.username)}</span></span><span class="row">
@@ -432,6 +490,13 @@ async function league(id) {
         </section></div></div>`;
 
     const click = (selector, action) => document.querySelectorAll(selector).forEach((b) => { b.onclick = () => attempt(b, () => action(b)); });
+    click('#rules', async () => {
+      if (!await ask('Change the rules', 'You can do this until the first match starts.', 'Save', ruleChoices(data.kind, data.about))) return;
+      await api(`/leagues/${data.id}/rules`, readRule(data.kind));
+      await show();
+      notice('Rules saved.');
+    });
+    keepFresh(data);
     click('#share', () => shareCard(data));
     click('#report', () => report(data.code, data.name));
     click('[data-player]', (b) => report(data.code, b.dataset.player, b.dataset.player));
@@ -481,6 +546,23 @@ async function league(id) {
       notice(`${plural(saved, 'prediction')} locked in.` + (refused ? ` ${refused} not saved: already locked or kicked off.` : ''));
     });
   };
+}
+
+// While a match is being played, gets the new scores every minute without a refresh.
+let freshTimer;
+function keepFresh(data) {
+  const drawn = visit;
+  const playing = data.matches.some((m) => m.kickoff <= Date.now() + 60_000 && !['FINISHED', 'CANCELLED', 'AWARDED', 'POSTPONED'].includes(m.status));
+  clearTimeout(freshTimer);
+  if (!playing) return;
+  freshTimer = setTimeout(async () => {
+    if (visit !== drawn) return;
+    const busy = document.hidden || $('#confirm').open || $('.manage')?.open
+      || [...document.querySelectorAll('#predict input')].some((i) => i.value || i === document.activeElement);
+    if (busy) return keepFresh(data);
+    const y = scrollY;
+    try { const draw = await league(data.id); if (visit === drawn) { draw(); scrollTo(0, y); } } catch { keepFresh(data); }
+  }, 60_000);
 }
 
 // Decides which page to draw from the address. Ignores slow answers for a page already left.

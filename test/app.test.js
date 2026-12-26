@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
 import { openDatabase } from '../src/db.js';
 import { readMatch, syncMatches } from '../src/matches.js';
+import { isPushAddress, sendReminders } from '../src/push.js';
+import { tick } from '../src/tick.js';
 import { rank, score } from '../src/scoring.js';
 import { createSignIn } from '../src/signin.js';
 
@@ -308,4 +310,86 @@ test('reports reach the site owner, who can act on them', async () => {
   assert.equal((await rude('GET', '/leagues')).status, 401, 'logged out at once');
   assert.equal((await rude('POST', '/login', { username: 'Rude', key: 'a'.repeat(64) })).status, 403);
   assert.deepEqual((await boss('GET', '/reports')).data, []);
+});
+
+test('league rules can be set, shown and changed until the first kick-off', async () => {
+  const { ada, tobi, player, matches, code, id, forward } = await twoPlayers();
+  assert.equal((await ada('GET', '/leagues/' + id)).data.format, null, 'older leagues have none');
+  const made = (await ada('POST', '/leagues', { name: 'Rules', public: true, format: 'top3', about: 'Be kind', matches: [matches[0].id] })).data;
+  assert.equal((await player()('GET', '/explore')).data[0].format, 'top3');
+  await tobi('POST', '/join', { code });
+  assert.equal((await tobi('POST', `/leagues/${id}/rules`, { about: 'x' })).status, 403);
+  await ada('POST', `/leagues/${id}/rules`, { format: 'winner', about: 'One winner' });
+  const seen = (await tobi('GET', '/leagues/' + id)).data;
+  assert.deepEqual([seen.format, seen.about, seen.public], ['winner', 'One winner', false]);
+  await ada('POST', `/leagues/${made.id}/rules`, { format: 'silly', about: '' });
+  assert.equal((await ada('GET', '/leagues/' + made.id)).data.format, null, 'your own words need no format');
+  forward(matches[0].kickoff - Date.UTC(2027, 0, 1));
+  assert.equal((await ada('POST', `/leagues/${id}/rules`, { about: 'Changed' })).status, 400);
+});
+
+test('reminders go once, to people who still have to predict', async () => {
+  const sent = [];
+  let status = 201;
+  const get = async (url, options) => { sent.push([url, options]); return new Response(null, { status }); };
+  const web = site({ get }), ada = web.player(), tobi = web.player();
+  await ada('POST', '/signup', { username: 'Ada', key: 'a'.repeat(64) });
+  await tobi('POST', '/signup', { username: 'Tobi', key: 'b'.repeat(64) });
+  const [match] = (await ada('GET', '/matches')).data;
+  const { id } = (await ada('POST', '/leagues', { name: 'Go', matches: [match.id] })).data;
+  const league = (await ada('GET', '/leagues/' + id)).data;
+  await tobi('POST', '/join', { code: league.code });
+  const { key } = (await ada('GET', '/push')).data;
+  assert.equal((await tobi('GET', '/push')).data.key, key, 'the key is made once');
+  const phone = (n) => 'https://fcm.googleapis.com/fcm/send/' + n;
+  assert.equal((await ada('POST', '/push', { endpoint: 'https://evil.example/x' })).status, 400);
+  await ada('POST', '/push', { endpoint: phone('ada') });
+  await tobi('POST', '/push', { endpoint: phone('tobi') });
+  await tobi('POST', `/leagues/${id}/predictions`, { predictions: [{ match: match.id, home: 1, away: 0 }] });
+  assert.deepEqual((await ada('GET', '/leagues/' + id)).data.table.map((p) => [p.username, p.missing]).sort(), [['Ada', 1], ['Tobi', 0]]);
+
+  assert.equal(await sendReminders(web.db, match.kickoff - 2 * 3_600_000, get), 0, 'too early');
+  const soon = match.kickoff - 30 * 60_000;
+  await tick(web.db, undefined, 1, soon, get);
+  assert.deepEqual(sent.map((s) => s[0]), [phone('ada')], 'Tobi already predicted');
+  assert.equal(await sendReminders(web.db, soon + 60_000, get), 0, 'only once');
+
+  // The signature is checked the way Google or Apple would check it.
+  const [, token, open] = /^vapid t=(.+), k=(.+)$/.exec(sent[0][1].headers.Authorization);
+  const bytes = (v) => Uint8Array.from(Buffer.from(v, 'base64url'));
+  const [head, body, signature] = token.split('.');
+  assert.equal(open, key);
+  assert.deepEqual(JSON.parse(Buffer.from(body, 'base64url')), { aud: 'https://fcm.googleapis.com', sub: 'http://site', exp: soon / 1000 + 12 * 3600 });
+  const check = await crypto.subtle.importKey('raw', bytes(key), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  assert.ok(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, check, bytes(signature), Buffer.from(`${head}.${body}`)));
+
+  assert.equal((await ada('POST', '/push/test', { endpoint: phone('tobi') })).status, 400, 'only your own device');
+  assert.equal((await ada('POST', '/push/test', { endpoint: phone('ada') })).status, 200);
+  status = 410;
+  assert.equal((await ada('POST', '/push/test', { endpoint: phone('ada') })).status, 400);
+  await tobi('POST', '/push/off', { endpoint: phone('tobi') });
+  assert.equal((await web.db.get('SELECT COUNT(*) n FROM devices')).n, 0, 'dead and switched-off devices are forgotten');
+});
+
+test('push addresses must belong to a real push service', () => {
+  for (const good of ['https://web.push.apple.com/a', 'https://updates.push.services.mozilla.com/wpush/v2/a', 'https://wns2-am3p.notify.windows.com/w/?token=a']) assert.ok(isPushAddress(good), good);
+  for (const bad of ['http://fcm.googleapis.com/a', 'https://fcm.googleapis.com.evil.com/a', 'https://evilpush.apple.com/a', 'https://fcm.googleapis.com:8080/a', 'x']) assert.ok(!isPushAddress(bad), bad);
+});
+
+test('scores are fetched every minute only while a match is on', async () => {
+  const db = openDatabase(':memory:');
+  const now = Date.UTC(2027, 0, 1, 12);
+  let asked = 0;
+  const get = async () => { asked++; return Response.json({ matches: [] }); };
+  await tick(db, 'key', 1, now, get);
+  assert.equal(asked, 0);
+  await tick(db, 'key', 5, now, get);
+  assert.equal(asked, 1);
+  await db.run("INSERT INTO matches VALUES ('fd-1', 'L', 'A', 'B', ?, 'IN_PLAY', 0, 0, 0)", now - 3_600_000);
+  await tick(db, 'key', 6, now, get);
+  assert.equal(asked, 2);
+  await db.run("UPDATE matches SET status = 'FINISHED'");
+  await tick(db, 'key', 7, now, get);
+  assert.equal(asked, 2);
+  await tick(db, 'key', 10, now, async () => { throw new Error('offline'); });
 });

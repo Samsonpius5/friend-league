@@ -19,6 +19,23 @@ export const about = `<section class="block"><h2>Two ways to play</h2>
     <li><h3>Predict the scores</h3><p>Lock them in before kick-off. Nobody sees yours until the match starts.</p></li>
   </ol></section>`;
 
+// The ready-made rules people can tap. Add, change or remove lines here.
+// format decides who is highlighted in the table: 'winner' = first place, 'top3' = first three, 'fun' = first place.
+export const rules = {
+  league: [
+    { title: 'Just for fun', text: 'No prize, only bragging rights.', format: 'fun' },
+    { title: 'Winner takes all', text: 'Only first place counts.', format: 'winner' },
+    { title: 'Top 3 are recognised', text: 'First, second and third all count.', format: 'top3' },
+    { title: 'Last place pays the price', text: 'Whoever finishes bottom does a forfeit.', format: 'fun' },
+  ],
+  duel: [
+    { title: 'Bragging rights', text: 'Winner gets to talk.' },
+    { title: 'Loser buys suya', text: 'Settle it when you next meet.' },
+    { title: 'Loser wears the winner\u2019s jersey', text: 'For a whole day.' },
+    { title: 'Loser posts the winner', text: 'On their WhatsApp status, with praise.' },
+  ],
+};
+
 export const points = `<ul class="points">
   <li><b class="p5">5</b><div>Exact score<span>You said 2-0, it ended 2-0</span></div></li>
   <li><b class="p3">3</b><div>Right goal difference<span>You said 3-1, it ended 2-0</span></div></li>

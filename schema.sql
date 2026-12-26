@@ -121,3 +121,28 @@ CREATE TABLE IF NOT EXISTS reports (
 -- What the site owner decided: leagues kept off Discover, and players who are locked out.
 CREATE TABLE IF NOT EXISTS hidden_leagues (league_id INTEGER PRIMARY KEY REFERENCES leagues(id));
 CREATE TABLE IF NOT EXISTS suspended (user_id INTEGER PRIMARY KEY REFERENCES users(id));
+
+-- How a league is won: 'winner' (first place only), 'top3' or 'fun'. No row means it was not chosen.
+CREATE TABLE IF NOT EXISTS league_rules (
+  league_id INTEGER PRIMARY KEY REFERENCES leagues(id),
+  format TEXT NOT NULL
+);
+
+-- Phones and computers that asked for reminders. The address comes from Google, Apple, Mozilla or Microsoft.
+CREATE TABLE IF NOT EXISTS devices (
+  endpoint TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  site TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS devices_user ON devices(user_id);
+
+-- Which matches a player was already reminded about.
+CREATE TABLE IF NOT EXISTS reminded (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  match_id TEXT NOT NULL REFERENCES matches(id),
+  PRIMARY KEY (user_id, match_id)
+);
+CREATE INDEX IF NOT EXISTS league_matches_match ON league_matches(match_id);
+
+-- Things the site makes for itself once, such as the key that signs reminders. Private.
+CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);

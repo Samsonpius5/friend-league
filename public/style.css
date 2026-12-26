@@ -88,7 +88,7 @@ button:disabled { opacity: .5; cursor: default; }
 .light { background: #fff; color: var(--night); }
 .dark { background: var(--night); color: #fff; }
 label { display: grid; gap: 6px; font-weight: 600; }
-input, select { font: inherit; min-height: 52px; padding: 10px 14px; border: 1.500px solid var(--line); border-radius: 15px; background: var(--page); color: var(--ink); width: 100%; }
+input, select, textarea { font: inherit; min-height: 52px; padding: 10px 14px; border: 1.500px solid var(--line); border-radius: 15px; background: var(--page); color: var(--ink); width: 100%; }
 input::placeholder { color: var(--soft); opacity: .8; }
 input[type=checkbox], input[type=radio] { width: 24px; min-height: 24px; height: 24px; accent-color: var(--blue); flex: none; margin: 0; padding: 0; }
 .code { text-transform: uppercase; }
@@ -96,8 +96,13 @@ input[type=checkbox], input[type=radio] { width: 24px; min-height: 24px; height:
 .pick .soft, .switch .soft { display: block; }
 fieldset { border: 0; }
 legend { float: left; font-weight: 600; padding: 0; }
-fieldset .pick { padding: 12px 14px; border-radius: 15px; border: 1.500px solid var(--line); }
+fieldset .pick, .rules .pick { padding: 12px 14px; border-radius: 15px; border: 1.500px solid var(--line); }
 .pick:has(:checked) { border-color: var(--blue); background: var(--tint); box-shadow: inset 0 0 0 1.500px var(--blue); }
+.rules { gap: 10px; }
+.rules:not(:has(.write :checked)) .own { display: none; }
+textarea { resize: vertical; }
+dialog .rules { max-height: 50vh; overflow-y: auto; padding: 2px; }
+.card.row p { flex: 1 1 240px; }
 .switch { display: flex; justify-content: space-between; align-items: center; gap: 16px; cursor: pointer; }
 .switch input { appearance: none; width: 54px; height: 32px; min-height: 32px; border-radius: 99px; border: 0; background: radial-gradient(circle at 16px 50%, #fff 11px, #0000 12px) var(--soft); cursor: pointer; }
 .switch input:checked { background: radial-gradient(circle at 38px 50%, #fff 11px, #0000 12px) var(--blue); }
