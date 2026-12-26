@@ -46,7 +46,7 @@ export function drawCard(data, site) {
     if (you && !top.includes(you)) top[4] = you;
     write(data.over ? 'Final table' : 'Table so far', 80, 300, { size: 46, weight: 600 });
     top.forEach((p, i) => {
-      const y = 370 + i * 158, first = p.position <= (data.format === 'top3' ? 3 : 1) && p.points > 0;
+      const y = 370 + i * 158, first = p.position <= ({ top3: 3, pairs: 2 }[data.format] ?? 1) && p.points > 0;
       box(80, y, W - 160, 138, 34, first ? '#ffcf33' : '#ffffff');
       write(String(p.position), 140, y + 88, { size: 54, weight: 800, align: 'center', width: 70, colour: '#0a1433' });
       face(p.username, 240, y + 69, 42);

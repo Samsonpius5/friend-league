@@ -146,3 +146,28 @@ CREATE INDEX IF NOT EXISTS league_matches_match ON league_matches(match_id);
 
 -- Things the site makes for itself once, such as the key that signs reminders. Private.
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+-- Trophies belong to the player for good. source is 'league:12', 'duel:12' or 'month:2026-12'.
+CREATE TABLE IF NOT EXISTS trophies (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  source TEXT NOT NULL,
+  place INTEGER NOT NULL,            -- 1, 2 or 3
+  name TEXT NOT NULL,                -- empty for private leagues, so their names stay private
+  time INTEGER NOT NULL,
+  PRIMARY KEY (user_id, source)
+);
+
+-- Points for the monthly top players list. Each match counts once per player.
+CREATE TABLE IF NOT EXISTS monthly (
+  month TEXT NOT NULL,               -- like 2026-12
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  points INTEGER NOT NULL,
+  exact INTEGER NOT NULL,
+  PRIMARY KEY (month, user_id)
+);
+CREATE INDEX IF NOT EXISTS monthly_best ON monthly(month, points DESC, exact DESC);
+CREATE INDEX IF NOT EXISTS predictions_match ON predictions(match_id);
+
+-- What has already been added up, so nothing is counted twice.
+CREATE TABLE IF NOT EXISTS counted_matches (match_id TEXT PRIMARY KEY REFERENCES matches(id));
+CREATE TABLE IF NOT EXISTS settled_leagues (league_id INTEGER PRIMARY KEY REFERENCES leagues(id));

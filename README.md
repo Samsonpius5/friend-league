@@ -31,6 +31,7 @@ You need [Node.js](https://nodejs.org) version 24 or newer. Nothing else has to 
 | The result picture people share | `public/card.js` |
 | The pages | `public/app.js` |
 | The rules for leagues and accounts (back end) | `src/app.js` |
+| Trophies (how many players a league needs) | `src/trophies.js` (first lines) |
 | Reminders (how long before kick-off) | `src/push.js` (first lines) |
 | Google and Facebook log in | `src/signin.js` |
 | Where scores come from | `src/matches.js` |
@@ -58,6 +59,13 @@ The online site and the copy on your computer have separate players and leagues.
 Cloudflare's free plan has daily limits: if they are reached, the site stops until the next day instead of charging you.
 
 To download a backup of the online players and leagues: `npx wrangler d1 export DB --remote --output data/online-backup.sql`
+
+## Trophies and top players
+
+- Trophies stay on a player's profile for good. The small gold tag beside a name counts the last 30 days only.
+- A league needs 3 people predicting for a winner's trophy, and 5 for second and third.
+- **Top players** adds up everyone's points for the month. Each match counts once per player, using their first prediction.
+- The best three of the month get a trophy too, once at least 10 players have scored points that month.
 
 ## Reminders
 

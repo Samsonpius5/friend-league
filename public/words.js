@@ -20,13 +20,16 @@ export const about = `<section class="block"><h2>Two ways to play</h2>
   </ol></section>`;
 
 // The ready-made rules people can tap. Add, change or remove lines here.
-// format decides who is highlighted in the table: 'winner' = first place, 'top3' = first three, 'fun' = first place.
+// format decides what the site does at the end:
+//   'top3' highlights the first three, 'pairs' the first two, and the others only first place.
+//   'lastfirst' and 'pairs' also show who buys suya for whom.
 export const rules = {
   league: [
     { title: 'Just for fun', text: 'No prize, only bragging rights.', format: 'fun' },
     { title: 'Winner takes all', text: 'Only first place counts.', format: 'winner' },
     { title: 'Top 3 are recognised', text: 'First, second and third all count.', format: 'top3' },
-    { title: 'Last place pays the price', text: 'Whoever finishes bottom does a forfeit.', format: 'fun' },
+    { title: 'Last buys first suya', text: 'Last place buys suya for first place.', format: 'lastfirst' },
+    { title: 'Bottom two buy the top two suya', text: 'Last buys for first, second-last buys for second. Needs 4 players.', format: 'pairs' },
   ],
   duel: [
     { title: 'Bragging rights', text: 'Winner gets to talk.' },

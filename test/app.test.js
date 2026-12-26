@@ -5,7 +5,8 @@ import { openDatabase } from '../src/db.js';
 import { readMatch, syncMatches } from '../src/matches.js';
 import { isPushAddress, sendReminders } from '../src/push.js';
 import { tick } from '../src/tick.js';
-import { rank, score } from '../src/scoring.js';
+import { rank, score, SCORE_SQL } from '../src/scoring.js';
+import { giveTrophies } from '../src/trophies.js';
 import { createSignIn } from '../src/signin.js';
 
 const s = (a, b, c, d) => score({ home: a, away: b }, { home: c, away: d });
@@ -392,4 +393,72 @@ test('scores are fetched every minute only while a match is on', async () => {
   await tick(db, 'key', 7, now, get);
   assert.equal(asked, 2);
   await tick(db, 'key', 10, now, async () => { throw new Error('offline'); });
+});
+
+test('the database scores exactly like the rules', async () => {
+  const db = openDatabase(':memory:');
+  for (let i = 0; i < 256; i++) {
+    const [a, b, c, d] = [i & 3, (i >> 2) & 3, (i >> 4) & 3, i >> 6];
+    const { n } = await db.get(`SELECT ${SCORE_SQL} n FROM (SELECT ? home, ? away) p, (SELECT ? home_score, ? away_score) m`, a, b, c, d);
+    assert.equal(n, s(a, b, c, d), `${a}-${b} when it ends ${c}-${d}`);
+  }
+});
+
+test('trophies and the monthly list', async () => {
+  const web = site();
+  const names = ['Ada', 'Tobi', 'Kemi', 'Emeka', 'Zainab', 'Bola', 'Pat1', 'Pat2', 'Pat3', 'Pat4'];
+  const all = names.map(() => web.player());
+  for (const [i, p] of all.entries()) await p('POST', '/signup', { username: names[i], key: 'a'.repeat(64) });
+  const [ada, tobi, kemi] = all;
+  const match = (await ada('GET', '/matches')).data[0];
+  const guesses = [[2, 0], [3, 1], [5, 0], [0, 1], [1, 1], [0, 2], [1, 0], [1, 0], [1, 0], [1, 0]]; // ends 2-0: 5, 3, 1, 0, 0, 0, 1...
+  const play = async (options, players) => {
+    const { id } = (await players[0]('POST', '/leagues', { name: 'Cup', matches: [match.id], ...options })).data;
+    const { code } = (await players[0]('GET', '/leagues/' + id)).data;
+    for (const p of players) {
+      await p('POST', '/join', { code });
+      const [home, away] = guesses[all.indexOf(p)];
+      await p('POST', `/leagues/${id}/predictions`, { predictions: [{ match: match.id, home, away }] });
+      web.forward(1);
+    }
+    return id;
+  };
+  const five = await play({ public: true, format: 'pairs' }, all.slice(0, 5));
+  await play({ format: 'winner' }, all);                 // private, only first counts
+  await play({ name: 'Tiny' }, [ada, tobi]);             // too small for a trophy
+  await play({ kind: 'duel', name: 'Face me' }, [tobi, kemi]);
+  const now = match.kickoff + 2 * 3_600_000;
+  await giveTrophies(web.db, now);
+  assert.equal((await web.db.get('SELECT COUNT(*) n FROM trophies')).n, 0, 'nothing before full time');
+  await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0 WHERE id = ?", match.id);
+  await giveTrophies(web.db, now);
+  await giveTrophies(web.db, now);
+  const see = async (name) => (await ada('GET', '/players/' + name)).data;
+  const a = await see('ada'), t = await see('Tobi'), k = await see('Kemi');
+  assert.deepEqual([a.first, a.second, a.third, a.duels, a.points], [2, 0, 0, 0, 5], 'the match counts once, not three times');
+  assert.deepEqual([t.first, t.second, t.duels, t.points], [0, 1, 1, 3]);
+  assert.deepEqual([k.third, k.duels], [1, 0]);
+  assert.deepEqual(a.trophies.map((x) => x.name).sort(), ['', 'Cup'], 'private league names stay private');
+  assert.equal((await see('Emeka')).trophies.length, 0);
+  assert.equal((await ada('GET', '/players/nobody')).status, 404);
+
+  const top = (await web.player()('GET', '/top')).data;
+  assert.equal(top.month, '2027-01');
+  assert.deepEqual(top.list.slice(0, 3).map((p) => [p.position, p.username, p.points]), [[1, 'Ada', 5], [2, 'Tobi', 3], [3, 'Kemi', 1]]);
+  assert.deepEqual((await tobi('GET', '/top')).data.you, { points: 3, position: 2 });
+  const league = async () => (await ada('GET', '/leagues/' + five)).data;
+  assert.deepEqual([(await league()).format, (await league()).table[0].trophies], ['pairs', 2]);
+
+  await giveTrophies(web.db, Date.UTC(2027, 1, 3));
+  assert.equal((await see('Ada')).first, 2, 'seven scorers are too few for a monthly trophy');
+  await web.db.run("DELETE FROM settings WHERE name = 'last-month'");
+  await web.db.run("INSERT INTO monthly SELECT '2027-01', id, 1, 0 FROM users WHERE true ON CONFLICT DO NOTHING");
+  await giveTrophies(web.db, Date.UTC(2027, 1, 3));
+  await giveTrophies(web.db, Date.UTC(2027, 1, 3));
+  assert.equal((await see('Ada')).first, 3);
+  web.forward(70 * 86_400_000);
+  const again = web.player();
+  await again('POST', '/login', { username: 'Ada', key: 'a'.repeat(64) });
+  assert.equal((await again('GET', '/leagues/' + five)).data.table[0].trophies, 0, 'the badge fades after 30 days');
+  assert.equal((await again('GET', '/players/Ada')).data.first, 3, 'the trophy does not');
 });

@@ -3,6 +3,7 @@ import { checkKey, hashKey, hashToken, newCode, newToken } from './auth.js';
 import { addSamples, randomGoals } from './matches.js';
 import { isPushAddress, pushKey, sendPush } from './push.js';
 import { rank, score } from './scoring.js';
+import { monthOf, topPlayers } from './trophies.js';
 import { createSignIn } from './signin.js';
 
 const MAX_MATCHES = 30;
@@ -19,7 +20,8 @@ const isGoals = (n) => Number.isInteger(n) && n >= 0 && n <= 20;
 
 const tidyCode = (code) => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const REASONS = ['Offensive words', 'Asking for money', 'Spam or scam', 'Cheating', 'Something else'];
-const FORMATS = ['winner', 'top3', 'fun'];
+const FORMATS = ['winner', 'top3', 'fun', 'lastfirst', 'pairs']; // see rules in public/words.js
+const BADGE_TIME = 30 * 86_400_000; // how long a trophy shows beside a player's name
 const ABOUT_LENGTH = 300;
 const REPORTS_TO_HIDE = 3; // this many people reporting a league takes it off Discover until the site owner looks
 const NO_PASSWORD = 'none$none'; // for people who only use Google or Facebook
@@ -195,6 +197,33 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         FROM leagues l JOIN users u ON u.id = l.owner_id LEFT JOIN league_info i ON i.league_id = l.id WHERE l.code = ?`, id.toUpperCase());
       if (!league) throw new Problem('No league has that code. Check it with your friend.', 404);
       return { data: league };
+    },
+
+    // The best players this month across the whole site. Anyone can look.
+    'GET /api/top': async ({ user }) => {
+      const month = monthOf(clock());
+      const list = await topPlayers(db, month);
+      const mine = user && await db.get('SELECT points, exact FROM monthly WHERE month = ? AND user_id = ?', month, user.id);
+      // Counting stops at 1000, so this stays quick however many players there are.
+      const above = mine && (await db.get(`SELECT COUNT(*) n FROM (SELECT 1 FROM monthly WHERE month = ?
+        AND (points > ? OR (points = ? AND exact > ?)) LIMIT 1000)`, month, mine.points, mine.points, mine.exact)).n;
+      return { data: { month, list: list.map(({ id, ...p }) => ({ ...p, you: id === user?.id })),
+        you: mine ? { points: mine.points, position: above < 1000 ? above + 1 : null } : null } };
+    },
+
+    'GET /api/players/:id': async ({ user, id }) => {
+      needs(user);
+      const player = await db.get('SELECT id, username, created FROM users WHERE username = ?', id);
+      if (!player) throw new Problem('No player has that username.', 404);
+      const counts = await db.get(`SELECT COALESCE(SUM(place = 1 AND source NOT LIKE 'duel:%'), 0) first,
+        COALESCE(SUM(place = 2), 0) second, COALESCE(SUM(place = 3), 0) third,
+        COALESCE(SUM(source LIKE 'duel:%'), 0) duels FROM trophies WHERE user_id = ?`, player.id);
+      const month = await db.get('SELECT points, exact FROM monthly WHERE month = ? AND user_id = ?', monthOf(clock()), player.id);
+      const trophies = await db.all(`SELECT source, place, name, time FROM trophies WHERE user_id = ?
+        ORDER BY time DESC LIMIT 20`, player.id);
+      return { data: { username: player.username, you: player.id === user.id, joined: player.created, ...counts,
+        points: month?.points ?? 0, exact: month?.exact ?? 0,
+        trophies: trophies.map((t) => ({ kind: t.source.split(':')[0], place: t.place, name: t.name, time: t.time })) } };
     },
 
     // Public leagues and open challenges that can still be joined. Anyone can look, even logged out.
@@ -486,12 +515,13 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
   async function showLeague(league, user) {
     const now = clock();
     const matches = await matchesOf(league.id);
-    const members = await db.all(`SELECT u.id, u.username FROM members x JOIN users u ON u.id = x.user_id
-      WHERE x.league_id = ?`, league.id);
+    const members = await db.all(`SELECT u.id, u.username, (SELECT COUNT(*) FROM trophies t WHERE t.user_id = u.id
+        AND t.time > ? AND t.source NOT LIKE 'duel:%') trophies FROM members x JOIN users u ON u.id = x.user_id
+      WHERE x.league_id = ?`, now - BADGE_TIME, league.id);
     const predictions = await db.all('SELECT * FROM predictions WHERE league_id = ?', league.id);
 
     const players = new Map(members.map((m) => [m.id,
-      { username: m.username, you: m.id === user.id, points: 0, exact: 0, predicted: 0,
+      { username: m.username, trophies: m.trophies, you: m.id === user.id, points: 0, exact: 0, predicted: 0,
         missing: matches.filter((x) => isOpen(x, now)).length }]));
     const byMatch = new Map(matches.map((m) => [m.id, { ...m, picks: [] }]));
     for (const p of predictions) {

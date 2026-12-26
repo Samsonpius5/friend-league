@@ -11,6 +11,12 @@ export function score(prediction, result) {
   return POINTS.wrong;
 }
 
+// The same rules for the database to use (p is the prediction, m the match). It follows the numbers above.
+export const SCORE_SQL = `(CASE WHEN p.home = m.home_score AND p.away = m.away_score THEN ${POINTS.exact}
+  WHEN p.home - p.away = m.home_score - m.away_score THEN ${POINTS.difference}
+  WHEN (p.home > p.away) = (m.home_score > m.away_score) AND (p.home < p.away) = (m.home_score < m.away_score) THEN ${POINTS.winner}
+  ELSE ${POINTS.wrong} END)`;
+
 // Most points first, then most exact scores. A full tie shares the same position.
 export function rank(players) {
   const sorted = [...players].sort((a, b) =>

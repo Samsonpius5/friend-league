@@ -67,6 +67,7 @@ const ICONS = {
   home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
   find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   add: '<path d="M12 5v14M5 12h14"/>',
+  cup: '<path d="M7 4h10v6a5 5 0 0 1-10 0zM7 6H4c0 3 1 5 3.500 5M17 6h3c0 3-1 5-3.500 5M12 15v5M8 20h8"/>',
   person: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1-4 4-6 7.5-6s6.500 2 7.500 6"/>',
 };
 const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -158,13 +159,40 @@ async function remindersOff() {
   await found.unsubscribe();
 }
 
+// A small gold tag with how many trophies someone won in the last 30 days.
+const cups = (n) => (n ? `<span class="cups" title="Trophies in the last 30 days">${icon('cup')}<span>${n}</span></span>` : '');
+const playerLink = (p) => `<a class="with-face player" href="#/player/${safe(p.username)}">${face(p.username)}<span>${safe(p.username)}${p.you ? ' (you)' : ''}</span>${cups(p.trophies)}</a>`;
+const monthName = (month) => new Date(month + '-15').toLocaleString('en-GB', { month: 'long', year: 'numeric' });
+const PLACES = { 1: 'First', 2: 'Second', 3: 'Third' };
+
+// Who buys suya for whom, once a league with that rule is over.
+function suya(data) {
+  const pairs = { lastfirst: 1, pairs: data.table.length >= 4 ? 2 : 1 }[data.format];
+  if (!data.over || !pairs || data.table.length < 2) return '';
+  const alone = (p) => data.table.filter((x) => x.position === p.position).length === 1;
+  const lines = [];
+  for (let i = 0; i < pairs; i++) {
+    const top = data.table[i], bottom = data.table.at(-1 - i);
+    if (alone(top) && alone(bottom)) lines.push(`<li>${face(bottom.username)}<span><strong>${safe(bottom.username)}</strong> buys suya for <strong>${safe(top.username)}</strong></span></li>`);
+  }
+  return `<section class="card stack suya"><h2>Suya time</h2>${lines.length ? `<ul>${lines.join('')}</ul>` : ''}
+    <p>${lines.length ? 'Arrange it between yourselves.' : ''} ${lines.length < pairs ? `${lines.length ? 'The other places are' : 'It’s'} tied, so play again to settle it.` : ''}</p></section>`;
+}
+
+// "Sunday Ballers" becomes "Sunday Ballers, round 2", then round 3.
+function nextRound(name) {
+  const [, base, n] = /^(.*?)(?:, round (\d+))?$/.exec(name);
+  const end = `, round ${Number(n ?? 1) + 1}`;
+  return base.slice(0, 40 - end.length) + end;
+}
+
 function drawNav() {
   const here = location.hash.split('/')[1] ?? '';
   const link = (path, name, text) => `<a href="#/${path}"${here === path ? ' aria-current="page"' : ''}>${icon(name)}<span>${text}</span></a>`;
   $('#nav').innerHTML = me
-    ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}<a class="me" href="#/account">${face(me)}<span>${safe(me)}</span></a>`
-    : `<a href="#/explore">Discover</a><a href="#/login">Log in</a><a class="button small" href="#/signup">Sign up</a>`;
-  $('#tabs').innerHTML = me ? link('', 'home', 'Home') + link('explore', 'find', 'Discover') + link('new', 'add', 'Create') + link('account', 'person', 'Account') : '';
+    ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}${link('top', 'cup', 'Top players')}<a class="me" href="#/account">${face(me)}<span>${safe(me)}</span></a>`
+    : `<a class="extra" href="#/explore">Discover</a><a class="extra" href="#/top">Top players</a><a href="#/login">Log in</a><a class="button small" href="#/signup">Sign up</a>`;
+  $('#tabs').innerHTML = me ? link('', 'home', 'Home') + link('explore', 'find', 'Discover') + link('new', 'add', 'Create') + link('top', 'cup', 'Top') + link('account', 'person', 'Account') : '';
   document.body.classList.toggle('tabbed', !!me);
 }
 
@@ -309,6 +337,7 @@ async function myAccount() {
           <button class="quiet">Make a new code</button></form></section>
       <section class="card stack">${signIn.length ? `<h2>Quick log in</h2>${signIn.map((n) => data.connected.includes(n)
           ? `<p class="with-face">${LOGOS[n]}${NAMES[n]} is connected</p>` : `<a class="button quiet" href="/api/auth/${n}">${LOGOS[n]}Connect ${NAMES[n]}</a>`).join('')}` : ''}
+        <h2>Trophies</h2><a class="button quiet" href="#/player/${safe(me)}">See my profile</a>
         ${runsSite ? '<h2>Your site</h2><a class="button quiet" href="#/reports">See reports</a>' : ''}
         <h2>Leave this device</h2><button class="quiet" id="logout">Log out</button></section></div></div>`;
     onSubmit('#recovery', async (form) => showCode((await api('/recovery', data.hasPassword ? { key: await passwordKey(me, form.password) } : {})).recovery));
@@ -351,6 +380,37 @@ async function home() {
   };
 }
 
+async function topList() {
+  const { month, list, you } = await api('/top');
+  return () => {
+    page.innerHTML = hero('Top players', `${monthName(month)}, across every league.`) + `<div class="wide"><div class="wrap split">
+      <section class="card">${list.length ? `<ol class="ranks">${list.map((p) => `<li${p.you ? ' class="you"' : ''}><span class="place m${p.position}">${p.position}</span>
+          ${me ? playerLink(p) : `<span class="with-face">${face(p.username)}<span>${safe(p.username)}</span></span>`}<b>${p.points}</b></li>`).join('')}</ol>`
+        : '<div class="empty"><h2>No points yet this month</h2><p>The first finished match starts the list.</p></div>'}
+        ${you && !list.some((p) => p.you) ? `<p class="yours">You’re ${you.position ? `number ${you.position}` : 'outside the top 1,000'} with ${plural(you.points, 'point')}.</p>` : ''}</section>
+      <section class="card stack"><h2>How to get here</h2>
+        <p>Every match you predict adds its points. Each match counts once, using your first prediction, so joining more leagues with the same match doesn’t help.</p>
+        <p>The list starts again each month. The top three keep a trophy on their profile for good.</p></section></div></div>`;
+  };
+}
+
+async function player(name) {
+  const p = await api('/players/' + encodeURIComponent(name));
+  const label = (t) => t.kind === 'duel' ? `One-on-one win${t.name ? `: ${safe(t.name)}` : ''}`
+    : t.kind === 'month' ? `${PLACES[t.place]} on the whole site` : `${PLACES[t.place]} in ${t.name ? safe(t.name) : 'a private league'}`;
+  return () => {
+    page.innerHTML = hero(`<span class="with-face">${face(p.username)}${safe(p.username)}</span>`,
+        `${plural(p.points, 'point')} this month, ${plural(p.exact, 'exact score')}.`) + `<div class="wide"><div class="wrap split">
+      <section class="card stack"><h2>Trophies</h2><ul class="cabinet">
+        <li><b class="place m1">${p.first}</b>First</li><li><b class="place m2">${p.second}</b>Second</li>
+        <li><b class="place m3">${p.third}</b>Third</li><li><b class="place">${p.duels}</b>One-on-one</li></ul>
+        <p class="soft">Leagues need 3 players for a winner’s trophy, and 5 for second and third.</p></section>
+      <section class="card stack"><h2>Latest wins</h2>${p.trophies.length ? `<ul class="wins">${p.trophies.map((t) => `<li><span class="place m${t.place}">${t.place}</span>
+        <span>${label(t)}<span class="soft">${t.kind === 'month' ? monthName(t.name) : new Date(t.time).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span></span></li>`).join('')}</ul>`
+        : `<p>${p.you ? 'Nothing yet. Win a league and it shows here.' : 'Nothing yet.'}</p>`}</section></div></div>`;
+  };
+}
+
 // Only opens for the person named as SITE_OWNER in .env.
 async function reports() {
   const list = await api('/reports');
@@ -388,10 +448,10 @@ async function create(kind, old) {
   const again = last ? last.table.filter((p) => !p.you).map((p) => p.username) : [];
   return () => {
     const competitions = [...new Set(matches.map((m) => m.competition))].sort();
-    page.innerHTML = hero(last ? 'Rematch' : duel ? 'Challenge a friend' : 'Create a league', last ? 'Same players, new matches. Everyone starts from zero.' : duel ? 'You against one person. Most points wins.' : 'Pick the matches, then invite everyone.')
+    page.innerHTML = hero(last ? 'Play again' : duel ? 'Challenge a friend' : 'Create a league', last ? 'Same players, new matches. Everyone starts from zero.' : duel ? 'You against one person. Most points wins.' : 'Pick the matches, then invite everyone.')
       + `<div class="wide"><form id="new" class="wrap stack">
       <div class="split"><section class="card stack">
-        <label>${duel ? 'Challenge name' : 'League name'}<input name="name" minlength="2" maxlength="40" placeholder="${duel ? 'Weekend showdown' : 'Sunday Ballers'}" value="${safe(last?.name ?? '')}" required></label>
+        <label>${duel ? 'Challenge name' : 'League name'}<input name="name" minlength="2" maxlength="40" placeholder="${duel ? 'Weekend showdown' : 'Sunday Ballers'}" value="${safe(last ? nextRound(last.name) : '')}" required></label>
         <h2>${duel ? 'What’s at stake?' : 'What are the rules?'}</h2><p class="soft">People see this before they join.</p>${ruleChoices(kind, last?.about)}</section>
       ${again.length ? `<section class="card stack"><h2>Playing again</h2><p class="names">${again.map((n) => `<span class="with-face">${face(n)}${safe(n)}</span>`).join('')}</p>
         <p class="soft">They’re added for you, and will see it on their home page.</p></section>` : ''}
@@ -405,7 +465,7 @@ async function create(kind, old) {
         <input type="checkbox" value="${safe(m.id)}"><span>${safe(m.home)} v ${safe(m.away)}
         <span class="soft">${safe(m.competition)}, ${when(m.kickoff)}</span></span></label></li>`).join('')}</ul>`
         : '<p class="card empty">No matches in the next 7 days yet. Check back soon.</p>'}
-      <div class="bar row between"><strong id="count">0 matches picked</strong><button>${last ? 'Start rematch' : duel ? 'Create challenge' : 'Create league'}</button></div>
+      <div class="bar row between"><strong id="count">0 matches picked</strong><button>${last ? 'Start next round' : duel ? 'Create challenge' : 'Create league'}</button></div>
     </form></div>`;
     const picked = () => [...document.querySelectorAll('.matches input:checked')].map((box) => box.value);
     $('#new').addEventListener('change', () => { $('#count').textContent = plural(picked().length, 'match') + ' picked'; });
@@ -460,13 +520,13 @@ async function league(id) {
     const hasResults = data.table.length > 1 && data.matches.some((m) => m.status === 'FINISHED');
     const canRematch = data.over && (duel ? data.table.length > 1 : data.owner);
     const others = duel && started ? [] : data.table.filter((p) => !p.you);
-    const buttons = hasResults || canRematch ? `<div class="row">${canRematch ? `<a class="button" href="#/new/${data.kind}/${data.id}">Rematch</a>` : ''}
+    const buttons = hasResults || canRematch ? `<div class="row">${canRematch ? `<a class="button" href="#/new/${data.kind}/${data.id}">Play again</a>` : ''}
       ${hasResults ? `<button class="${canRematch ? 'ghost' : ''}" id="share">Share ${data.over ? 'the result' : 'the score'}</button>` : ''}</div>` : '';
     page.innerHTML = hero(safe(data.name), [data.about && safe(data.about), open ? `You have ${plural(open, 'match')} left to predict.` : ''].filter(Boolean).join('<br>'), (duel ? versus(data) : '') + buttons)
       + `<div class="wide"><div class="wrap split league${open || duel ? ' matches-first' : ''}">
-        <aside class="stack">${duel ? '' : `<section class="card"><h2>Table</h2>
+        <aside class="stack">${suya(data)}${duel ? '' : `<section class="card"><h2>Table</h2>
           <table><thead><tr><th>#</th><th>Player</th><th>Exact</th><th>Points</th></tr></thead><tbody>
-          ${data.table.map((p) => `<tr${p.you ? ' class="you"' : ''}><td><span class="place${p.points && p.position <= (data.format === 'top3' ? 3 : 1) ? ' first' : ''}">${p.position}</span></td><td><span class="with-face">${face(p.username)}<span>${safe(p.username)}${p.you ? ' (you)' : ''}</span></span></td><td>${p.exact}</td><td>${p.points}</td></tr>`).join('')}</tbody></table></section>`}
+          ${data.table.map((p) => `<tr${p.you ? ' class="you"' : ''}><td><span class="place${p.points && p.position <= ({ top3: 3, pairs: 2 }[data.format] ?? 1) ? ` m${p.position}` : ''}">${p.position}</span></td><td>${playerLink(p)}</td><td>${p.exact}</td><td>${p.points}</td></tr>`).join('')}</tbody></table></section>`}
           ${canInvite ? `<section class="invite"><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2><output>${safe(data.code)}</output>
             <div class="row"><a class="button" href="https://wa.me/?text=${encodeURIComponent(message)}" target="_blank" rel="noopener">Share on WhatsApp</a>
             <button class="ghost" id="copy">Copy link</button></div></section>` : ''}
@@ -580,15 +640,16 @@ async function show() {
       saveInvite(id);
       draw = () => account(true, invite);
     } else if (name === 'explore') draw = await explore();
+    else if (name === 'top') draw = await topList();
     else if (name === 'signin-failed') throw new Error('Signing in didn’t finish. Try again, or use a username and password.');
     else if (name === 'signin-used') throw new Error('That account is already connected to another player.');
     else if (me) {
       if (savedInvite()) return await enter();
-      draw = await (name === 'league' ? league(id) : name === 'account' ? myAccount() : name === 'reports' ? reports()
+      draw = await (name === 'league' ? league(id) : name === 'account' ? myAccount() : name === 'reports' ? reports() : name === 'player' && id ? player(id)
         : name === 'new' ? (id ? create(id, extra) : choose) : home());
     } else if (name === 'username') draw = pickUsername;
     else if (name === 'forgot') draw = forgot;
-    else if (name === 'login' || name === 'signup' || ['new', 'league', 'account', 'reports'].includes(name)) {
+    else if (name === 'login' || name === 'signup' || ['new', 'league', 'account', 'reports', 'player'].includes(name)) {
       const invite = savedInvite();
       const details = invite && await api('/invite/' + encodeURIComponent(invite)).catch(() => null);
       draw = () => account(name === 'signup' || name === 'new', details);
