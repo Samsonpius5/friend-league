@@ -42,6 +42,13 @@ export const rules = {
   ],
 };
 
+// What people read wherever there is an amount. The site has no payments yet, so keep the demo line
+// until real payments work: without it people would think they had paid, or were owed money.
+export const pay = {
+  how: 'How it will work: everyone pays in, we hold the money, and we pay the winners when the results are in.',
+  demo: 'Demo only: no real money is taken or paid yet.',
+};
+
 export const sharesOf = (format) => rules.league.find((r) => r.format === format)?.shares;
 
 // Who gets what percent. Players who tie split the shares of the places they cover.

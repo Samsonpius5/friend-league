@@ -197,6 +197,7 @@ td:last-child { font-size: 22px; font-weight: 800; }
 .wins li { display: flex; align-items: center; gap: 14px; font-weight: 600; }
 .wins .place { flex: none; } .wins .soft { display: block; }
 .treats { background: var(--yellow); color: var(--night); }
+.demo { font-size: 14px; font-weight: 700; border-radius: 99px; padding: 4px 12px; background: var(--night); color: #fff; }
 .treats ul { display: grid; gap: 12px; }
 .treats li { display: flex; align-items: center; gap: 10px; font-size: 18px; overflow-wrap: anywhere; }
 .treats .face { background: var(--night); color: #fff; }

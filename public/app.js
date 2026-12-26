@@ -1,7 +1,7 @@
 // The front end: draws the pages and talks to /api/...
 import { drawCard } from './card.js';
 import { passwordKey } from './password.js';
-import { about, footer, headline, intro, points, rules, sharesOf, shareOut, payersIn, payouts } from './words.js';
+import { about, footer, headline, intro, points, rules, sharesOf, shareOut, payersIn, payouts, pay } from './words.js';
 
 const $ = (selector) => document.querySelector(selector);
 const page = $('#page');
@@ -119,13 +119,13 @@ async function shareCard(data) {
 
 // The ready-made rules, with "Write my own" at the end. now: the text already chosen, if any.
 const naira = (n) => '₦' + n.toLocaleString('en-NG');
-const price = (l) => (l.amounts?.[0] ? `Each person puts in ${naira(l.amounts[0])}.` : '');
+const price = (l) => (l.amounts?.[0] ? `Each person puts in ${naira(l.amounts[0])} (demo, no real money yet).` : '');
 // The price and the rule, for people who have not joined yet.
 const deal = (l) => [price(l), rules.league.find((x) => x.format === l.format)?.text ?? l.about].filter(Boolean).join(' ');
 // What people want to know before they tap: how many are in, what it costs and how many matches.
 const facts = (l) => `<ul class="facts">${isDuel(l) ? '' : `<li><strong>${l.members}</strong> ${l.members === 1 ? 'player' : 'players'}</li>
-  <li>${l.amounts?.[0] ? `<strong>${naira(l.amounts[0])}</strong> each` : '<strong>Free</strong>'}</li>`}<li><strong>${l.matches}</strong> ${l.matches === 1 ? 'match' : 'matches'}</li></ul>`;
-const SETTLE = 'Players settle this themselves. This site doesn’t collect, hold or pay money. 18+ only.';
+  <li>${l.amounts?.[0] ? `<strong>${naira(l.amounts[0])}</strong> each (demo)` : '<strong>Free</strong>'}</li>`}<li><strong>${l.matches}</strong> ${l.matches === 1 ? 'match' : 'matches'}</li></ul>`;
+const PAY = `${pay.how} ${pay.demo} 18+ only.`;
 
 function ruleChoices(kind, now = '', format = null, amounts = null) {
   const list = rules[kind].map((r) => ({ ...r, about: `${r.title}. ${r.text}` }));
@@ -133,10 +133,10 @@ function ruleChoices(kind, now = '', format = null, amounts = null) {
   const picked = found >= 0 ? found : now ? list.length : 0;
   const choice = (i, title, text) => `<label class="pick${i === list.length ? ' write' : ''}"><input type="radio" name="rule" value="${i}"${i === picked ? ' checked' : ''}><span>${title}<span class="soft">${text}</span></span></label>`;
   const box = (i) => `<div class="amounts stack"><label>Each person puts in (₦)<input inputmode="numeric" data-amount="${i}" maxlength="9" autocomplete="off" placeholder="Leave empty for no amount" value="${i === picked && amounts?.[0] ? amounts[0] : ''}"></label>
-    <p class="soft">For private leagues only. ${SETTLE}</p></div>`;
+    <p class="soft">For private leagues only. ${PAY}</p></div>`;
   return `<div class="stack rules">${list.map((r, i) => choice(i, r.title, r.text) + (r.amount ? box(i) : '')).join('')}${choice(list.length, 'Write my own', 'Up to 300 characters')}
     <label class="own">Your rules<textarea name="own" maxlength="300" rows="3">${found >= 0 ? '' : safe(now)}</textarea>
-      <span class="soft">This site doesn’t collect, hold or pay money.</span></label>${kind === 'league' ? box(list.length) : ''}</div>`;
+      <span class="soft">No real money is taken or paid yet.</span></label>${kind === 'league' ? box(list.length) : ''}</div>`;
 }
 function readRule(kind) {
   const i = Number($('[name=rule]:checked').value);
@@ -199,28 +199,29 @@ function treats(data) {
 function money(data) {
   const shares = sharesOf(data.format), players = data.table.length, amount = data.amounts?.[0] ?? 0;
   const line = (who, text) => `<li>${data.over && who.username ? face(who.username) : ''}<span><strong>${safe(who.username ?? who)}</strong> ${text}</span></li>`;
-  const card = (title, lines, note) => `<section class="card stack treats"><h2>${title}</h2>
+  const card = (title, lines, note) => `<section class="card stack treats"><div class="row between"><h2>${title}</h2>${amount ? '<span class="demo">Demo</span>' : ''}</div>
     ${amount ? `<p>${plural(players, 'player')} × ${naira(amount)} = <strong>${naira(amount * players)}</strong></p>` : ''}
-    ${lines.length ? `<ul>${lines.join('')}</ul>` : ''}<p>${note}${amount ? ' This site doesn’t handle money.' : ''}</p></section>`;
+    ${lines.length ? `<ul>${lines.join('')}</ul>` : ''}<p>${note}</p>${amount ? `<p>${pay.demo}</p>` : ''}</section>`;
   if (!amount) {
     return data.over && ['split2', 'split3'].includes(data.format) && players >= shares.length
       ? card('Who gets what', shareOut(shares, data.table).map((p) => line(p, `gets ${Number(p.percent.toFixed(1))}%`)), 'Ties share equally.') : '';
   }
-  const before = 'Agree who will collect the money before the first match.';
-  if (shares && players < shares.length) return card('Who gets what', [], `This rule needs at least ${shares.length} players. ${data.over ? 'Everyone gets their money back.' : before}`);
+  const before = pay.how;
+  const least = Math.max(shares?.length ?? 0, payersIn(data.format, players) ? 2 : 0);
+  if (players < least) return card('Who gets what', [], `This rule needs at least ${least} players. ${data.over ? 'Everyone gets their money back.' : before}`);
   const pairs = payersIn(data.format, players);
-  if (!shares && !pairs) return card('The money', [], data.over ? 'Share it the way your rules say.' : before);
+  if (!shares && !pairs) return card('The money', [], data.over ? 'The winners would be paid by the rules above.' : before);
   if (!data.over) {
     return card('Who gets what', shares ? shares.map((percent, i) => line(PLACES[i + 1], `gets ${naira(Math.floor(amount * players * percent / 100 + 1e-6))}`))
       : [...['First', 'Second'].slice(0, pairs).map((x) => line(x, `gets ${naira(amount * 2)}`)), line(pairs > 1 ? 'The last two' : 'Last', 'get nothing'.replace('get', pairs > 1 ? 'get' : 'gets')),
         line('Everyone else', `gets ${naira(amount)} back`)], before);
   }
   const got = payouts(data.format, data.table, amount);
-  if (shares) return card('Who gets what', got.filter((p) => p.gets).map((p) => line(p, `gets ${naira(p.gets)}`)), 'Ties share equally.');
+  if (shares) return card('Who gets what', got.filter((p) => p.gets).map((p) => line(p, `gets ${naira(p.gets)}`)), 'This is what we would pay out. Ties share equally.');
   const up = got.filter((p) => p.gets > amount), down = got.filter((p) => p.gets < amount);
   return card('Who gets what', [...up.map((p) => line(p, `gets ${naira(p.gets)}`)), ...down.map((p) => line(p, `loses ${naira(amount)}`)),
     ...(got.length > up.length + down.length ? [line(up.length ? 'Everyone else' : 'Everyone', `gets ${naira(amount)} back`)] : [])],
-    up.length < pairs ? `${up.length ? 'The other places are' : 'It’s'} tied, so that money goes back. Play again to settle it.` : 'Settle it between yourselves.');
+    up.length < pairs ? `${up.length ? 'The other places are' : 'It’s'} tied, so that money goes back. Play again to settle it.` : 'This is what we would pay out.');
 }
 
 // "Sunday Ballers" becomes "Sunday Ballers, round 2", then round 3.
@@ -437,7 +438,7 @@ async function myAccount() {
 
 async function join(code) {
   const invite = await api('/invite/' + encodeURIComponent(code));
-  if (invite.amounts && !invite.joined && !await ask(`Join ${invite.name}?`, `${deal(invite)} ${SETTLE}`, 'I agree, join')) return go('/');
+  if (invite.amounts && !invite.joined && !await ask(`Join ${invite.name}?`, `${deal(invite)} ${PAY}`, 'I agree, join')) return go('/');
   const { id } = await api('/join', { code });
   notice('You’re in. Now predict your scores.');
   go('/league/' + id);
