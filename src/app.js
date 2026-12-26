@@ -2,10 +2,12 @@
 import { checkKey, hashKey, hashToken, newCode, newToken } from './auth.js';
 import { addSamples, randomGoals } from './matches.js';
 import { rank, score } from './scoring.js';
+import { createSignIn } from './signin.js';
 
 const MAX_MATCHES = 30;
 const MAX_MEMBERS = 100;
 const SESSION_LENGTH = 30 * 86_400_000;
+const SIGN_IN_TIME = 15 * 60_000; // to finish signing in with Google or Facebook
 
 class Problem extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -14,37 +16,57 @@ const isOpen = (m, now) => now < m.kickoff && ['TIMED', 'SCHEDULED'].includes(m.
 const isKey = (key) => /^[a-f0-9]{64}$/.test(key); // made by public/password.js
 const isGoals = (n) => Number.isInteger(n) && n >= 0 && n <= 20;
 
-export function createApp({ db, useSamples = true, clock = Date.now }) {
+const tidyCode = (code) => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const NO_PASSWORD = 'none$none'; // for people who only use Google or Facebook
+
+export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn() }) {
   async function startSession(request, userId) {
     const token = newToken();
     await db.run('DELETE FROM sessions WHERE expires < ?', clock());
     await db.run('INSERT INTO sessions VALUES (?, ?, ?)', await hashToken(token), userId, clock() + SESSION_LENGTH);
-    return cookie(request, token, SESSION_LENGTH / 1000);
+    return cookie(request, 'session', token, SESSION_LENGTH / 1000);
   }
-  function cookie(request, value, seconds) {
+  function cookie(request, name, value, seconds) {
     const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';
-    return `session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${secure}`;
+    return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${secure}`;
   }
-  const readToken = (request) =>
-    /(?:^|;\s*)session=([a-f0-9]+)/.exec(request.headers.get('cookie') ?? '')?.[1];
+  const readCookie = (request, name) =>
+    new RegExp(`(?:^|;\\s*)${name}=([a-f0-9]+)`).exec(request.headers.get('cookie') ?? '')?.[1];
 
   async function currentUser(request) {
-    const token = readToken(request);
+    const token = readCookie(request, 'session');
     return token && db.get(`SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ? AND s.expires > ?`, await hashToken(token), clock());
   }
 
+  function readUsername(body) {
+    const username = String(body.username ?? '').trim();
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) {
+      throw new Problem('Pick a username of 3 to 20 letters, numbers or underscores.');
+    }
+    return username;
+  }
+  async function addUser(username, password) {
+    const { id, changes } = await db.run(`INSERT INTO users (username, password, created) VALUES (?, ?, ?)
+      ON CONFLICT DO NOTHING`, username, password, clock());
+    if (!changes) throw new Problem('That username is taken. Try another one.');
+    return id;
+  }
+  // Gives a player a new recovery code. Only its scrambled form is kept, so it can be shown once.
+  async function newRecoveryCode(userId) {
+    const code = newCode(16);
+    await db.run(`INSERT INTO recovery VALUES (?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET code_hash = excluded.code_hash`, userId, await hashToken(code));
+    return code.match(/.{4}/g).join('-');
+  }
+  const backAddress = (request, name) => `${new URL(request.url).origin}/api/auth/${name}/back`;
+
   const routes = {
     'POST /api/signup': async ({ request, body }) => {
-      const username = String(body.username ?? '').trim();
-      if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) {
-        throw new Problem('Pick a username of 3 to 20 letters, numbers or underscores.');
-      }
+      const username = readUsername(body);
       if (!isKey(body.key)) throw new Problem('Refresh the page and try again.');
-      const { id, changes } = await db.run(`INSERT INTO users (username, password, created) VALUES (?, ?, ?)
-        ON CONFLICT DO NOTHING`, username, await hashKey(body.key), clock());
-      if (!changes) throw new Problem('That username is taken. Try another one.');
-      return { data: { username }, cookie: await startSession(request, id) };
+      const id = await addUser(username, await hashKey(body.key));
+      return { data: { username, recovery: await newRecoveryCode(id) }, cookie: await startSession(request, id) };
     },
 
     'POST /api/login': async ({ request, body }) => {
@@ -62,22 +84,119 @@ export function createApp({ db, useSamples = true, clock = Date.now }) {
     },
 
     'POST /api/logout': async ({ request }) => {
-      const token = readToken(request);
+      const token = readCookie(request, 'session');
       if (token) await db.run('DELETE FROM sessions WHERE token_hash = ?', await hashToken(token));
-      return { data: {}, cookie: cookie(request, '', 0) };
+      return { data: {}, cookie: cookie(request, 'session', '', 0) };
     },
 
-    'GET /api/me': async ({ user }) => ({ data: { username: user?.username ?? null, samples: useSamples } }),
+    // Forgotten password: the recovery code proves who they are. It works once, then they get a new one.
+    'POST /api/reset': async ({ request, body }) => {
+      if (!isKey(body.key)) throw new Problem('Refresh the page and try again.');
+      const user = await db.get(`SELECT u.id, u.username FROM users u JOIN recovery r ON r.user_id = u.id
+        WHERE u.username = ? AND r.code_hash = ?`, String(body.username ?? '').trim(), await hashToken(tidyCode(body.code)));
+      if (!user) throw new Problem('That username and recovery code don\u2019t match.', 401);
+      await db.batch([
+        ['UPDATE users SET password = ? WHERE id = ?', await hashKey(body.key), user.id],
+        ['DELETE FROM sessions WHERE user_id = ?', user.id],
+        ['DELETE FROM failures WHERE username = ?', user.username.toLowerCase()],
+      ]);
+      return { data: { username: user.username, recovery: await newRecoveryCode(user.id) },
+        cookie: await startSession(request, user.id) };
+    },
+
+    'GET /api/me': async ({ user }) => ({ data: {
+      username: user?.username ?? null, samples: useSamples, signIn: signIn.names } }),
+
+    'GET /api/account': async ({ user }) => {
+      needs(user);
+      const { password } = await db.get('SELECT password FROM users WHERE id = ?', user.id);
+      const connected = await db.all('SELECT provider FROM identities WHERE user_id = ?', user.id);
+      return { data: { hasPassword: password !== NO_PASSWORD, connected: connected.map((c) => c.provider),
+        hasCode: !!await db.get('SELECT 1 FROM recovery WHERE user_id = ?', user.id) } };
+    },
+
+    'POST /api/recovery': async ({ user, body }) => {
+      needs(user);
+      const { password } = await db.get('SELECT password FROM users WHERE id = ?', user.id);
+      if (password !== NO_PASSWORD && !(isKey(body.key) && await checkKey(body.key, password))) {
+        throw new Problem('That password is wrong.', 403);
+      }
+      return { data: { recovery: await newRecoveryCode(user.id) } };
+    },
+
+    // Sends the visitor to Google or Facebook. The random state proves they come back from our own link.
+    'GET /api/auth/:id': async ({ request, id }) => {
+      if (!signIn.has(id)) throw new Problem('Not found.', 404);
+      const state = newToken();
+      return { redirect: signIn.address(id, backAddress(request, id), state),
+        cookie: cookie(request, 'state', state, SIGN_IN_TIME / 1000) };
+    },
+
+    'GET /api/auth/:id/back': async ({ request, id, user }) => {
+      if (!signIn.has(id)) throw new Problem('Not found.', 404);
+      const query = new URL(request.url).searchParams;
+      const state = readCookie(request, 'state');
+      if (!state || query.get('state') !== state || !query.get('code')) return { redirect: '/#/signin-failed' };
+      let subject;
+      try { subject = await signIn.whoIs(id, query.get('code'), backAddress(request, id)); }
+      catch (error) { console.error(error.message); return { redirect: '/#/signin-failed' }; }
+
+      const known = await db.get('SELECT user_id FROM identities WHERE provider = ? AND subject = ?', id, subject);
+      if (user) { // already logged in: connect it to this account
+        if (known && known.user_id !== user.id) return { redirect: '/#/signin-used' };
+        await db.run('INSERT INTO identities VALUES (?, ?, ?) ON CONFLICT DO NOTHING', id, subject, user.id);
+        return { redirect: '/#/account' };
+      }
+      if (known) return { redirect: '/#/', cookie: await startSession(request, known.user_id) };
+      const token = newToken();
+      await db.batch([
+        ['DELETE FROM newcomers WHERE expires < ?', clock()],
+        ['INSERT INTO newcomers VALUES (?, ?, ?, ?)', await hashToken(token), id, subject, clock() + SIGN_IN_TIME],
+      ]);
+      return { redirect: '/#/username', cookie: cookie(request, 'newcomer', token, SIGN_IN_TIME / 1000) };
+    },
+
+    // The last step for someone new from Google or Facebook.
+    'POST /api/username': async ({ request, body }) => {
+      const token = readCookie(request, 'newcomer');
+      const hash = token && await hashToken(token);
+      const person = hash && await db.get('SELECT * FROM newcomers WHERE token_hash = ? AND expires > ?', hash, clock());
+      if (!person) throw new Problem('That took too long. Go back and sign in again.', 401);
+      const username = readUsername(body);
+      if (await db.get('SELECT 1 FROM users WHERE username = ?', username)) {
+        throw new Problem('That username is taken. Try another one.');
+      }
+      await db.batch([
+        ['INSERT INTO users (username, password, created) VALUES (?, ?, ?)', username, NO_PASSWORD, clock()],
+        ['INSERT INTO identities SELECT ?, ?, id FROM users WHERE username = ?', person.provider, person.subject, username],
+        ['DELETE FROM newcomers WHERE token_hash = ?', hash],
+      ]);
+      const { id } = await db.get('SELECT id FROM users WHERE username = ?', username);
+      return { data: { username }, cookie: await startSession(request, id) };
+    },
 
     // Anyone with the code can see what they are being invited to.
     'GET /api/invite/:id': async ({ id }) => {
-      const league = await db.get(`SELECT l.name, u.username owner,
+      const league = await db.get(`SELECT l.name, u.username owner, COALESCE(i.kind, 'league') kind, COALESCE(i.about, '') about,
         (SELECT COUNT(*) FROM members WHERE league_id = l.id) members,
         (SELECT COUNT(*) FROM league_matches WHERE league_id = l.id) matches
-        FROM leagues l JOIN users u ON u.id = l.owner_id WHERE l.code = ?`, id.toUpperCase());
+        FROM leagues l JOIN users u ON u.id = l.owner_id LEFT JOIN league_info i ON i.league_id = l.id WHERE l.code = ?`, id.toUpperCase());
       if (!league) throw new Problem('No league has that code. Check it with your friend.', 404);
       return { data: league };
     },
+
+    // Public leagues and open challenges that can still be joined. Anyone can look, even logged out.
+    'GET /api/explore': async ({ user }) => ({ data: await db.all(`SELECT * FROM (
+      SELECT l.name, l.code, l.created, u.username owner, i.kind, i.about,
+        (SELECT COUNT(*) FROM members WHERE league_id = l.id) members,
+        COUNT(*) matches, MIN(m.kickoff) first,
+        MAX(CASE WHEN m.status IN ('TIMED','SCHEDULED') THEN m.kickoff END) last
+      FROM league_info i JOIN leagues l ON l.id = i.league_id JOIN users u ON u.id = l.owner_id
+        JOIN league_matches x ON x.league_id = l.id JOIN matches m ON m.id = x.match_id
+      WHERE i.public = 1 AND NOT EXISTS (SELECT 1 FROM members WHERE league_id = l.id AND user_id = ?)
+      GROUP BY l.id)
+      WHERE CASE kind WHEN 'duel' THEN first > ? AND members < 2 ELSE last > ? AND members < ? END
+      ORDER BY created DESC LIMIT 50`, user?.id ?? 0, clock(), clock(), MAX_MEMBERS) }),
 
     'GET /api/matches': async ({ user }) => {
       needs(user);
@@ -89,7 +208,9 @@ export function createApp({ db, useSamples = true, clock = Date.now }) {
 
     'GET /api/leagues': async ({ user }) => {
       needs(user);
-      return { data: await db.all(`SELECT l.id, l.name,
+      return { data: await db.all(`SELECT l.id, l.name, COALESCE(i.kind, 'league') kind, COALESCE(i.public, 0) public,
+        (SELECT u.username FROM members o JOIN users u ON u.id = o.user_id
+          WHERE i.kind = 'duel' AND o.league_id = l.id AND o.user_id != me.user_id) opponent,
         (SELECT COUNT(*) FROM members WHERE league_id = l.id) members,
         (SELECT COUNT(*) FROM league_matches WHERE league_id = l.id) matches,
         (SELECT COUNT(*) FROM league_matches x JOIN matches m ON m.id = x.match_id
@@ -97,14 +218,16 @@ export function createApp({ db, useSamples = true, clock = Date.now }) {
           AND NOT EXISTS (SELECT 1 FROM predictions p WHERE p.league_id = l.id
             AND p.match_id = m.id AND p.user_id = ?)) todo
         FROM leagues l JOIN members me ON me.league_id = l.id AND me.user_id = ?
-        ORDER BY l.created DESC, l.id DESC`, clock(), user.id, user.id) };
+        LEFT JOIN league_info i ON i.league_id = l.id ORDER BY l.created DESC, l.id DESC`, clock(), user.id, user.id) };
     },
 
     'POST /api/leagues': async ({ user, body }) => {
       needs(user);
       const name = String(body.name ?? '').trim().slice(0, 40);
+      const kind = body.kind === 'duel' ? 'duel' : 'league';
+      const about = String(body.about ?? '').trim().slice(0, 120);
       const ids = [...new Set(Array.isArray(body.matches) ? body.matches.map(String) : [])];
-      if (name.length < 2) throw new Problem('Give your league a name.');
+      if (name.length < 2) throw new Problem(`Give your ${kind === 'duel' ? 'challenge' : 'league'} a name.`);
       if (!ids.length) throw new Problem('Pick at least one match.');
       if (ids.length > MAX_MATCHES) throw new Problem(`Pick at most ${MAX_MATCHES} matches.`);
       const found = await db.all(`SELECT * FROM matches WHERE id IN (${ids.map(() => '?')})`, ...ids);
@@ -116,6 +239,7 @@ export function createApp({ db, useSamples = true, clock = Date.now }) {
       const [{ id }] = await db.batch([
         ['INSERT INTO leagues (name, code, owner_id, created) VALUES (?, ?, ?, ?)', name, code, user.id, clock()],
         [`INSERT INTO members SELECT id, owner_id, created FROM leagues WHERE code = ?`, code],
+        ['INSERT INTO league_info SELECT id, ?, ?, ? FROM leagues WHERE code = ?', kind, body.public === true ? 1 : 0, about, code],
         ...ids.map((m) => ['INSERT INTO league_matches SELECT id, ? FROM leagues WHERE code = ?', m, code]),
       ]);
       return { data: { id } };
@@ -123,12 +247,19 @@ export function createApp({ db, useSamples = true, clock = Date.now }) {
 
     'POST /api/join': async ({ user, body }) => {
       needs(user);
-      const league = await db.get('SELECT id FROM leagues WHERE code = ?', String(body.code ?? '').trim().toUpperCase());
+      const league = await db.get(`SELECT l.id, i.kind FROM leagues l LEFT JOIN league_info i ON i.league_id = l.id
+        WHERE l.code = ?`, String(body.code ?? '').trim().toUpperCase());
       if (!league) throw new Problem('No league has that code. Check it with your friend.', 404);
+      if (await isMember(league.id, user)) return { data: { id: league.id } };
+      const duel = league.kind === 'duel';
+      if (duel && await db.get(`SELECT 1 FROM league_matches x JOIN matches m ON m.id = x.match_id
+        WHERE x.league_id = ? AND m.kickoff <= ?`, league.id, clock())) {
+        throw new Problem('This challenge has already started, so nobody can accept it now.');
+      }
       await db.run(`INSERT INTO members SELECT ?, ?, ? WHERE
         (SELECT COUNT(*) FROM members WHERE league_id = ?) < ? ON CONFLICT DO NOTHING`,
-        league.id, user.id, clock(), league.id, MAX_MEMBERS);
-      if (!await isMember(league.id, user)) throw new Problem('This league is full.');
+        league.id, user.id, clock(), league.id, duel ? 2 : MAX_MEMBERS);
+      if (!await isMember(league.id, user)) throw new Problem(duel ? 'Someone has already accepted this challenge.' : 'This league is full.');
       return { data: { id: league.id } };
     },
 
@@ -154,6 +285,17 @@ export function createApp({ db, useSamples = true, clock = Date.now }) {
       return { data: { saved, refused: list.length - saved } };
     },
 
+    // The owner can list the league on the Discover page, or take it off again.
+    'POST /api/leagues/:id/public': async ({ user, id, body }) => {
+      needs(user);
+      const league = await findLeague(id, user);
+      if (league.owner_id !== user.id) throw new Problem('Only the person who made this can do that.', 403);
+      const on = body.public === true ? 1 : 0;
+      await db.run(`INSERT INTO league_info (league_id, kind, public) VALUES (?, 'league', ?)
+        ON CONFLICT(league_id) DO UPDATE SET public = excluded.public`, league.id, on);
+      return { data: { public: !!on } };
+    },
+
     // Testing only: gives the made-up matches random results.
     'POST /api/leagues/:id/play-samples': async ({ user, id }) => {
       needs(user);
@@ -171,7 +313,8 @@ export function createApp({ db, useSamples = true, clock = Date.now }) {
   const isMember = (id, user) => db.get('SELECT 1 FROM members WHERE league_id = ? AND user_id = ?', id, user.id);
 
   async function findLeague(id, user) {
-    const league = await db.get('SELECT * FROM leagues WHERE id = ?', Number(id) || 0);
+    const league = await db.get(`SELECT l.*, COALESCE(i.kind, 'league') kind, COALESCE(i.public, 0) public,
+      COALESCE(i.about, '') about FROM leagues l LEFT JOIN league_info i ON i.league_id = l.id WHERE l.id = ?`, Number(id) || 0);
     if (!league || !await isMember(league.id, user)) throw new Problem('You are not in this league.', 404);
     return league;
   }
@@ -199,6 +342,8 @@ export function createApp({ db, useSamples = true, clock = Date.now }) {
     }
     return {
       id: league.id, name: league.name, code: league.code, owner: league.owner_id === user.id,
+      kind: league.kind, public: !!league.public, about: league.about,
+      over: matches.every((m) => ['FINISHED', 'CANCELLED', 'AWARDED'].includes(m.status)),
       table: rank([...players.values()]),
       matches: matches.map((m) => {
         const open = isOpen(m, now);
@@ -233,6 +378,10 @@ export function createApp({ db, useSamples = true, clock = Date.now }) {
         if (!body || typeof body !== 'object') throw new Problem('That request was not readable.');
       }
       const result = await route({ request, body, id, user: await currentUser(request) });
+      if (result.redirect) {
+        return new Response(null, { status: 302, headers: { location: result.redirect, 'cache-control': 'no-store',
+          ...(result.cookie && { 'set-cookie': result.cookie }) } });
+      }
       return reply(result.data, 200, result.cookie);
     } catch (error) {
       if (error instanceof Problem) return reply({ error: error.message }, error.status);

@@ -1,6 +1,7 @@
 # Friend League
 
-Make a league, pick football matches, invite your friends and predict the scores. The best predictor wins.
+Make a league or challenge one friend, pick football matches and predict the scores. The best predictor wins.
+Leagues are private unless you make them public, which lists them on the Discover page.
 Free to play: no money is involved.
 
 | Your prediction | Points | Example, if it ends 2-0 |
@@ -26,8 +27,10 @@ You need [Node.js](https://nodejs.org) version 24 or newer. Nothing else has to 
 |---|---|
 | The points | `src/scoring.js` (first lines) |
 | The colours | `public/style.css` (first lines) |
-| The words and pages | `public/app.js` |
+| The words on the main page | `public/words.js` |
+| The pages | `public/app.js` |
 | The rules for leagues and accounts (back end) | `src/app.js` |
+| Google and Facebook log in | `src/signin.js` |
 | Where scores come from | `src/matches.js` |
 | What gets stored | `schema.sql` |
 | Which database is used | `src/db.js` (computer), `src/worker.js` (Cloudflare) |
@@ -54,6 +57,23 @@ Cloudflare's free plan has daily limits: if they are reached, the site stops unt
 
 To download a backup of the online players and leagues: `npx wrangler d1 export DB --remote --output data/online-backup.sql`
 
+## Turn on "Continue with Google"
+
+Free, and optional. The button stays hidden until this is done.
+
+1. Go to https://console.cloud.google.com, sign in and create a project called Friend League.
+2. Search for **Google Auth Platform** and fill in the app name and your email. Choose **External**.
+3. Under **Clients**, create a client of type **Web application**.
+4. Under **Authorised redirect URIs**, add both of these (use your own address in the first one):
+   - `https://friend-league.middleman-ng.workers.dev/api/auth/google/back`
+   - `http://localhost:3000/api/auth/google/back`
+5. Copy the client ID and client secret into `.env`, after `GOOGLE_CLIENT_ID=` and `GOOGLE_CLIENT_SECRET=`. No such lines? Add them.
+6. Under **Audience**, publish the app so everyone can use it, not only test users.
+7. Double-click `put-online.bat`.
+
+Facebook works the same way at https://developers.facebook.com, with `/api/auth/facebook/back` at the end of the address,
+but Facebook also asks for a privacy page before the public can use it.
+
 ## Back up and move
 
 - **The code** is this folder. Copy it anywhere, or keep it on GitHub.
@@ -62,7 +82,8 @@ To download a backup of the online players and leagues: `npx wrangler d1 export 
 
 ## If a friend forgets their password
 
-Type `npm run reset-password -- theirname`. It shows a new password to give them. For the online site, add `--online` at the end.
+Players get a recovery code when they sign up, and can use it under **Forgot password?**. If they lost the code too,
+type `npm run reset-password -- theirname`. It shows a new password to give them. For the online site, add `--online` at the end.
 
 ## Rights
 

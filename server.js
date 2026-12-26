@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from './src/app.js';
 import { openDatabase } from './src/db.js';
 import { syncMatches } from './src/matches.js';
+import { createSignIn } from './src/signin.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
@@ -13,7 +14,8 @@ const REFRESH_MINUTES = 5;
 
 const PAGES = {
   '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'],
-  '/app.js': ['app.js', 'text/javascript'],
+  '/app.js': ['app.js', 'text/javascript'], '/words.js': ['words.js', 'text/javascript'],
+  '/pitch.svg': ['pitch.svg', 'image/svg+xml'],
   '/password.js': ['password.js', 'text/javascript'], '/icon.svg': ['icon.svg', 'image/svg+xml'],
 };
 const SAFETY = {
@@ -22,7 +24,7 @@ const SAFETY = {
 };
 
 const db = openDatabase(process.env.DATABASE || fileURLToPath(new URL('./data/league.db', import.meta.url)));
-const app = createApp({ db, useSamples: !KEY });
+const app = createApp({ db, useSamples: !KEY, signIn: createSignIn(process.env) });
 
 const server = createServer(async (req, res) => {
   try {
@@ -41,7 +43,7 @@ const server = createServer(async (req, res) => {
       chunks.push(chunk);
     }
     const scheme = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
-    const reply = await app(new Request(`${scheme}://site${path}`, {
+    const reply = await app(new Request(`${scheme}://${req.headers.host || 'localhost'}${req.url}`, {
       method: req.method, headers: req.headers,
       body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks),
     }));

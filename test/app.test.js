@@ -4,6 +4,7 @@ import { createApp } from '../src/app.js';
 import { openDatabase } from '../src/db.js';
 import { readMatch, syncMatches } from '../src/matches.js';
 import { rank, score } from '../src/scoring.js';
+import { createSignIn } from '../src/signin.js';
 import { passwordKey } from '../public/password.js';
 
 const s = (a, b, c, d) => score({ home: a, away: b }, { home: c, away: d });
@@ -23,16 +24,20 @@ test('ranking uses exact scores to split ties, and shares full ties', () => {
     ['c1', 'b2', 'a3', 'd3']);
 });
 
-function site() {
+function site(options = {}) {
   const db = openDatabase(':memory:');
   let now = Date.UTC(2027, 0, 1);
-  const app = createApp({ db, clock: () => now });
+  const app = createApp({ db, clock: () => now, ...options });
   const player = () => {
-    let cookie = '';
+    const jar = {};
     return async (method, path, body, type = 'application/json') => {
       const r = await app(new Request('http://site/api' + path, {
-        method, headers: { cookie, 'content-type': type }, body: body && JSON.stringify(body) }));
-      if (r.headers.get('set-cookie')) cookie = r.headers.get('set-cookie').split(';')[0];
+        method, headers: { cookie: Object.entries(jar).map((c) => c.join('=')).join('; '), 'content-type': type }, body: body && JSON.stringify(body) }));
+      if (r.headers.get('set-cookie')) {
+        const [name, value] = r.headers.get('set-cookie').split(';')[0].split('=');
+        jar[name] = value;
+      }
+      if (r.status === 302) return { status: 302, to: r.headers.get('location') };
       return { status: r.status, ...(await r.json().then((data) => ({ data }))) };
     };
   };
@@ -134,4 +139,92 @@ test('password keys ignore username capitals but not password changes', async ()
   assert.match(key, /^[a-f0-9]{64}$/);
   assert.equal(await passwordKey(' ada', 'password1'), key);
   assert.notEqual(await passwordKey('ada', 'password2'), key);
+});
+
+test('public leagues can be found, private ones cannot', async () => {
+  const { player, ada, tobi, matches, id, code } = await twoPlayers();
+  const visitor = player();
+  const list = async (who) => (await who('GET', '/explore')).data;
+  assert.deepEqual(await list(visitor), [], 'leagues start private');
+  assert.equal((await tobi('POST', `/leagues/${id}/public`, { public: true })).status, 404, 'outsiders cannot publish it');
+  await ada('POST', `/leagues/${id}/public`, { public: true });
+  assert.deepEqual((await list(visitor)).map((l) => [l.name, l.owner, l.members, l.matches]), [['Lagos Boys', 'Ada', 1, 3]]);
+  assert.deepEqual(await list(ada), [], 'your own leagues are left out');
+  await tobi('POST', '/join', { code });
+  assert.equal((await tobi('POST', `/leagues/${id}/public`, { public: false })).status, 403, 'members cannot change it');
+  await ada('POST', `/leagues/${id}/public`, { public: false });
+  assert.deepEqual(await list(visitor), []);
+  await ada('POST', '/leagues', { name: 'Open', public: true, about: 'All welcome', matches: [matches[0].id] });
+  assert.equal((await list(visitor))[0].about, 'All welcome');
+});
+
+test('one-on-one challenges hold two players and close at the first kick-off', async () => {
+  const { player, ada, tobi, matches, forward } = await twoPlayers();
+  const kemi = player();
+  await kemi('POST', '/signup', { username: 'Kemi', key: 'd'.repeat(64) });
+  const make = async () => {
+    const { id } = (await ada('POST', '/leagues', { kind: 'duel', public: true, name: 'Face me', about: 'Loser buys suya', matches: matches.map((m) => m.id) })).data;
+    return (await ada('GET', '/leagues/' + id)).data;
+  };
+  const first = await make(), second = await make();
+  assert.equal((await tobi('GET', '/explore')).data.length, 2);
+  assert.equal((await tobi('POST', '/join', { code: first.code })).status, 200);
+  assert.equal((await kemi('POST', '/join', { code: first.code })).status, 400, 'a third player is refused');
+  assert.equal((await ada('GET', '/leagues')).data.find((l) => l.id === first.id).opponent, 'Tobi');
+  assert.equal((await kemi('GET', '/explore')).data.length, 1, 'accepted challenges leave the list');
+  forward(matches[0].kickoff - Date.UTC(2027, 0, 1));
+  assert.equal((await kemi('POST', '/join', { code: second.code })).status, 400);
+  assert.equal((await kemi('GET', '/explore')).data.length, 0);
+  assert.equal((await tobi('POST', '/join', { code: first.code })).status, 200, 'a player can still open their own link');
+});
+
+test('a recovery code resets a password once', async () => {
+  const web = site(), a = web.player(), b = web.player();
+  const { recovery } = (await a('POST', '/signup', { username: 'Ada', key: 'a'.repeat(64) })).data;
+  assert.match(recovery, /^(\w{4}-){3}\w{4}$/);
+  const reset = (code, username = 'ada') => b('POST', '/reset', { username, code, key: 'e'.repeat(64) });
+  assert.equal((await reset('WRONG-CODE')).status, 401);
+  assert.equal((await reset(recovery, 'someone')).status, 401);
+  const done = await reset(recovery.toLowerCase().replaceAll('-', ' '));
+  assert.equal(done.data.username, 'Ada');
+  assert.equal((await a('GET', '/me')).data.username, null, 'other devices are logged out');
+  assert.equal((await reset(recovery)).status, 401, 'the old code stops working');
+  assert.equal((await a('POST', '/login', { username: 'Ada', key: 'a'.repeat(64) })).status, 401);
+  assert.equal((await a('POST', '/login', { username: 'Ada', key: 'e'.repeat(64) })).status, 200);
+  assert.equal((await a('POST', '/recovery', { key: 'a'.repeat(64) })).status, 403);
+  assert.notEqual((await a('POST', '/recovery', { key: 'e'.repeat(64) })).data.recovery, done.data.recovery);
+});
+
+test('signing in with Google and Facebook', async () => {
+  const seen = [];
+  const get = async (url, options) => {
+    seen.push(String(url));
+    if (url.includes('googleapis')) {
+      const code = options.body.get('code');
+      if (code === 'bad') return new Response('no', { status: 400 });
+      return Response.json({ id_token: `x.${btoa(JSON.stringify({ aud: 'gid', sub: code }))}.x` });
+    }
+    return Response.json(url.includes('/me?') ? { id: 'fb1' } : { access_token: 't' });
+  };
+  const signIn = createSignIn({ GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 's', FACEBOOK_CLIENT_ID: 'fid', FACEBOOK_CLIENT_SECRET: 's' }, get);
+  const web = site({ signIn }), a = web.player(), b = web.player(), c = web.player();
+  const enter = async (who, name, code) => {
+    const to = new URL((await who('GET', '/auth/' + name)).to);
+    assert.equal(to.searchParams.get('redirect_uri'), `http://site/api/auth/${name}/back`);
+    return (await who('GET', `/auth/${name}/back?code=${code}&state=${to.searchParams.get('state')}`)).to;
+  };
+  assert.deepEqual((await a('GET', '/me')).data.signIn, ['google', 'facebook']);
+  assert.equal((await a('GET', '/auth/google/back?code=g1&state=abc')).to, '/#/signin-failed', 'a forged link is refused');
+  assert.equal(await enter(a, 'google', 'bad'), '/#/signin-failed');
+  assert.equal(await enter(a, 'google', 'g1'), '/#/username');
+  assert.equal((await b('POST', '/username', { username: 'Thief' })).status, 401);
+  assert.equal((await a('POST', '/username', { username: 'Ada' })).data.username, 'Ada');
+  assert.equal(await enter(b, 'google', 'g1'), '/#/', 'the second time goes straight in');
+  assert.equal((await b('GET', '/me')).data.username, 'Ada');
+  assert.equal(await enter(a, 'facebook', 'f'), '/#/account', 'connects while logged in');
+  assert.deepEqual((await a('GET', '/account')).data, { hasPassword: false, connected: ['google', 'facebook'], hasCode: false });
+  assert.equal((await c('POST', '/login', { username: 'Ada', key: 'a'.repeat(64) })).status, 401, 'no password login without a password');
+  await c('POST', '/signup', { username: 'Tobi', key: 'b'.repeat(64) });
+  assert.equal(await enter(c, 'google', 'g1'), '/#/signin-used');
+  assert.equal((await site().player()('GET', '/auth/google')).status, 404, 'off until the keys are set');
 });

@@ -1,10 +1,12 @@
 // The front end: draws the pages and talks to /api/...
 import { passwordKey } from './password.js';
+import { about, footer, headline, intro, points } from './words.js';
 
 const $ = (selector) => document.querySelector(selector);
 const page = $('#page');
 let me = null;
 let samples = false;
+let signIn = []; // which of Google and Facebook are switched on
 
 // Always put names and other people's text through safe() before adding it to a page.
 const safe = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -30,6 +32,7 @@ function notice(text) {
 
 // Runs an action once, with its button switched off, and shows any problem.
 async function attempt(button, action) {
+  $('#notice').textContent = '';
   if (button) button.disabled = true;
   try { await action(); } catch (error) { notice(error.message); }
   if (button) button.disabled = false;
@@ -55,48 +58,176 @@ $('#confirm-no').onclick = () => $('#confirm').close('');
 function go(path) {
   if (location.hash === '#' + path) show(); else location.hash = path;
 }
+const ICONS = {
+  home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
+  find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+  add: '<path d="M12 5v14M5 12h14"/>',
+  person: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1-4 4-6 7.5-6s6.500 2 7.500 6"/>',
+};
+const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+const LOGOS = {
+  google: '<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.540 0 6.710 1.220 9.210 3.600l6.850-6.850C35.900 2.380 30.470 0 24 0 14.620 0 6.510 5.380 2.560 13.220l7.980 6.190C12.430 13.720 17.740 9.500 24 9.500z"/><path fill="#4285F4" d="M46.980 24.550c0-1.570-.150-3.090-.380-4.550H24v9.020h12.940c-.580 2.960-2.260 5.480-4.780 7.180l7.730 6c4.510-4.180 7.090-10.360 7.090-17.650z"/><path fill="#FBBC05" d="M10.530 28.590a14.500 14.500 0 0 1 0-9.180l-7.980-6.190a24 24 0 0 0 0 21.560l7.980-6.190z"/><path fill="#34A853" d="M24 48c6.480 0 11.930-2.130 15.890-5.810l-7.730-6c-2.150 1.450-4.920 2.300-8.160 2.300-6.260 0-11.570-4.220-13.470-9.910l-7.980 6.190C6.510 42.620 14.620 48 24 48z"/></svg>',
+  facebook: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#1877F2"/><path fill="#fff" d="M16.700 15.500l.500-3.500h-3.300V9.800c0-1 .500-1.900 2-1.900h1.500v-3s-1.400-.200-2.700-.200c-2.700 0-4.500 1.700-4.500 4.700V12h-3v3.500h3V24h3.700v-8.500z"/></svg>',
+};
+const NAMES = { google: 'Google', facebook: 'Facebook' };
+
+// A coloured circle with the player's first letter.
+const face = (name) => `<span class="face f${[...String(name)].reduce((n, c) => n + c.charCodeAt(0), 0) % 6}" aria-hidden="true">${safe(String(name)[0].toUpperCase())}</span>`;
+// A small badge with three letters: Chelsea is CHE, Man City is MCI.
+const badge = (team) => {
+  const [first, second] = team.replace(/[^\p{L} ]/gu, '').split(' ').filter(Boolean);
+  const letters = second?.length > 1 ? first[0] + second.slice(0, 2) : (first ?? '').slice(0, 3);
+  return `<span class="badge" aria-hidden="true">${safe(letters.toUpperCase())}</span>`;
+};
+
 function drawNav() {
-  $('#nav').innerHTML = me ? `<span>${safe(me)}</span><button class="plain" id="logout">Log out</button>` : '';
-  if (me) $('#logout').onclick = (e) => attempt(e.target, async () => { await api('/logout', {}); me = null; drawNav(); go('/'); });
+  const here = location.hash.split('/')[1] ?? '';
+  const link = (path, name, text) => `<a href="#/${path}"${here === path ? ' aria-current="page"' : ''}>${icon(name)}<span>${text}</span></a>`;
+  $('#nav').innerHTML = me
+    ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}<a class="me" href="#/account">${face(me)}<span>${safe(me)}</span></a>`
+    : `<a href="#/explore">Discover</a><a href="#/login">Log in</a><a class="button small" href="#/signup">Sign up</a>`;
+  $('#tabs').innerHTML = me ? link('', 'home', 'Home') + link('explore', 'find', 'Discover') + link('new', 'add', 'Create') + link('account', 'person', 'Account') : '';
+  document.body.classList.toggle('tabbed', !!me);
 }
 
-const rules = `<ul class="points">
-  <li><b>5</b><div>Exact score<span>You said 2-0, it ended 2-0</span></div></li>
-  <li><b>3</b><div>Right goal difference<span>You said 3-1, it ended 2-0</span></div></li>
-  <li><b>1</b><div>Right winner only<span>You said 5-0, it ended 2-0</span></div></li>
-  <li><b>0</b><div>Wrong result<span>You said 0-1, it ended 2-0</span></div></li></ul>`;
+const hero = (title, text, extra = '', side = '') => `<section class="hero${side ? ' tall' : ''}"><div class="wrap"><div>
+  <h1>${title}</h1>${text ? `<p>${text}</p>` : ''}${extra}</div>${side}</div></section>`;
+const scoring = `<section class="block"><h2>How points work</h2>${points}</section>`;
+const isDuel = (l) => l.kind === 'duel';
 
-function welcome(code, invite) {
-  page.innerHTML = `<section class="hero"><div class="wrap">
-      <h1>${invite ? `${safe(invite.owner)} wants you in ${safe(invite.name)}` : 'Prove you know ball'}</h1>
-      <p>${invite ? `${plural(invite.matches, 'match')} to predict, ${plural(invite.members, 'player')} in so far. Sign up to join.`
-        : 'Make a league, pick the matches, invite your friends. Predict the scores and see who comes first. It’s free.'}</p>
-    </div></section>
-    <div class="wide"><div class="wrap split">
-      <section class="stack"><h2 id="form-title">Create your account</h2>
-        <form id="account" class="stack">
-          <label>Username<input name="username" id="username" autocomplete="username" autocapitalize="none" maxlength="20" required></label>
-          <label>Password<input name="password" id="password" type="password" autocomplete="new-password" minlength="8" required></label>
-          <button id="account-button">Sign up</button>
-        </form>
-        <button class="plain" id="switch">I already have an account</button></section>
-      <section class="stack"><h2>How points work</h2>${rules}</section>
-    </div></div>`;
-  let signup = true;
-  $('#switch').onclick = () => {
-    signup = !signup;
-    $('#form-title').textContent = signup ? 'Create your account' : 'Welcome back';
-    $('#account-button').textContent = signup ? 'Sign up' : 'Log in';
-    $('#switch').textContent = signup ? 'I already have an account' : 'I need an account';
-    $('#password').autocomplete = signup ? 'new-password' : 'current-password';
+// An example of a finished match, to show what the game looks like.
+const example = `<div class="example" aria-hidden="true">
+  <div class="card"><p class="soft">Premier League, full time</p>
+    <div class="sides"><span>${badge('Chelsea')}Chelsea</span><span class="final">2-1</span><span>${badge('Arsenal')}Arsenal</span></div>
+    <div class="said"><span>${face('Ada')}Ada said 2-1</span><b class="chip p5">+5</b></div>
+    <div class="said"><span>${face('Tobi')}Tobi said 1-0</span><b class="chip p3">+3</b></div>
+    <div class="said"><span>${face('Kemi')}Kemi said 0-2</span><b class="chip p0">0</b></div></div></div>`;
+
+const openCard = (l) => `<li class="card game"><div class="row between"><span class="kind ${l.kind}">${isDuel(l) ? 'One-on-one' : 'League'}</span>
+    <span class="soft">${isDuel(l) ? 'Starts' : 'Open until'} ${when(isDuel(l) ? l.first : l.last)}</span></div>
+  <h3>${safe(l.name)}</h3>${l.about ? `<p>${safe(l.about)}</p>` : ''}
+  <p class="soft with-face">${face(l.owner)}${safe(l.owner)}, ${isDuel(l) ? '' : plural(l.members, 'player') + ', '}${plural(l.matches, 'match')}</p>
+  <a class="button quiet" href="#/join/${safe(l.code)}">${isDuel(l) ? 'Accept challenge' : 'Join league'}</a></li>`;
+
+async function landing() {
+  const open = (await api('/explore')).slice(0, 3);
+  return () => {
+    page.innerHTML = hero(safe(headline), safe(intro), `<div class="row"><a class="button" href="#/signup">Start playing</a>
+      <a class="button ghost" href="#/login">Log in</a></div>`, example)
+      + `<div class="wide"><div class="wrap blocks">${about}${scoring}
+        ${open.length ? `<section class="block"><div class="row between"><h2>Open to everyone</h2><a href="#/explore">See all</a></div>
+          <ul class="cards">${open.map(openCard).join('')}</ul></section>` : ''}</div></div>`;
   };
+}
+
+async function explore() {
+  const open = await api('/explore');
+  return () => {
+    page.innerHTML = hero('Discover', 'Public leagues and open challenges. Pick one and jump in.')
+      + `<div class="wide"><div class="wrap stack">${open.length ? `<div class="row filters" role="group" aria-label="Show">
+          <button class="pill" data-show="" aria-pressed="true">All</button><button class="pill" data-show="league" aria-pressed="false">Leagues</button>
+          <button class="pill" data-show="duel" aria-pressed="false">One-on-one</button></div>
+          <ul class="cards">${open.map(openCard).join('')}</ul><p id="none" hidden>Nothing here right now.</p>`
+        : `<div class="card empty"><h2>Nothing is open right now</h2><p>Be the first: create a league and make it public.</p>
+          <a class="button" href="#/new/league">Create a league</a></div>`}</div></div>`;
+    for (const pill of document.querySelectorAll('[data-show]')) pill.onclick = () => {
+      document.querySelectorAll('[data-show]').forEach((p) => p.setAttribute('aria-pressed', p === pill));
+      const rows = [...document.querySelectorAll('.game')];
+      rows.forEach((row) => { row.hidden = !!pill.dataset.show && !row.querySelector('.kind').classList.contains(pill.dataset.show); });
+      $('#none').hidden = rows.some((row) => !row.hidden);
+    };
+  };
+}
+
+// Remembers an invite while someone signs up, even if they go through Google first.
+const saveInvite = (code) => { try { code ? sessionStorage.setItem('invite', code) : sessionStorage.removeItem('invite'); } catch { /* storage is off */ } };
+const savedInvite = () => { try { return sessionStorage.getItem('invite'); } catch { return null; } };
+async function enter() {
+  const code = savedInvite();
+  saveInvite('');
+  if (code) await join(code); else go('/');
+}
+
+const inviteCard = (l) => `<div class="card invited"><span class="kind ${l.kind}">${isDuel(l) ? 'One-on-one' : 'League'}</span>
+  <h2>${safe(l.owner)} ${isDuel(l) ? 'is challenging you' : 'wants you in'}${isDuel(l) ? '' : ` ${safe(l.name)}`}</h2>${l.about ? `<p>${safe(l.about)}</p>` : ''}
+  <p class="soft">${plural(l.matches, 'match')} to predict${isDuel(l) ? '' : `, ${plural(l.members, 'player')} in so far`}</p></div>`;
+
+function account(signup, invite) {
+  page.innerHTML = `<div class="stage"><div class="stack narrow">${invite ? inviteCard(invite) : ''}
+    <section class="card stack"><h1>${signup ? 'Create your account' : 'Welcome back'}</h1>
+      ${signIn.length ? `${signIn.map((n) => `<a class="button quiet" href="/api/auth/${n}">${LOGOS[n]}Continue with ${NAMES[n]}</a>`).join('')}<p class="or">or</p>` : ''}
+      <form id="account" class="stack">
+        <label>Username<input name="username" autocomplete="username" autocapitalize="none" maxlength="20" required></label>
+        <label>Password<input name="password" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" minlength="8" required>
+          ${signup ? '<span class="soft">At least 8 characters</span>' : ''}</label>
+        <button>${signup ? 'Sign up' : 'Log in'}</button></form>
+      <div class="row between links"><a href="#/${signup ? 'login' : 'signup'}">${signup ? 'I already have an account' : 'Create an account'}</a>
+        ${signup ? '' : '<a href="#/forgot">Forgot password?</a>'}</div></section></div></div>`;
   onSubmit('#account', async (form) => {
-    me = (await api(signup ? '/signup' : '/login',
-      { username: form.username, key: await passwordKey(form.username, form.password) })).username;
-    drawNav();
-    if (code) await join(code); else go('/');
+    const done = await api(signup ? '/signup' : '/login',
+      { username: form.username, key: await passwordKey(form.username, form.password) });
+    me = done.username;
+    if (signup) showCode(done.recovery); else await enter();
   });
 }
+
+// Shows a recovery code. The site cannot show the same one again.
+function showCode(code) {
+  drawNav();
+  page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>Save your recovery code</h1>
+    <p>If you forget your password, this code is the way back in. We can’t show it again, so copy it somewhere safe.</p>
+    <output class="ticket">${safe(code)}</output>
+    <button class="quiet" id="copy-code">Copy code</button><button id="saved">I’ve saved it</button></section></div>`;
+  window.scrollTo(0, 0);
+  $('#copy-code').onclick = () => copy(code, 'Code copied. Paste it somewhere safe.');
+  $('#saved').onclick = (e) => attempt(e.target, enter);
+}
+async function copy(text, done) {
+  try { await navigator.clipboard.writeText(text); notice(done); } catch { notice('Copy this: ' + text); }
+}
+
+function forgot() {
+  page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>Reset your password</h1>
+    <p>Enter the recovery code you saved when you signed up.</p>
+    <form id="reset" class="stack">
+      <label>Username<input name="username" autocomplete="username" autocapitalize="none" maxlength="20" required></label>
+      <label>Recovery code<input class="code" name="code" autocomplete="off" maxlength="24" placeholder="XXXX-XXXX-XXXX-XXXX" required></label>
+      <label>New password<input name="password" type="password" autocomplete="new-password" minlength="8" required><span class="soft">At least 8 characters</span></label>
+      <button>Change password</button></form>
+    <p class="soft">${signIn.length ? `Connected ${signIn.map((n) => NAMES[n]).join(' or ')}? Log in with it instead. ` : ''}No code? Ask the person who runs this site to reset it for you.</p>
+    <a href="#/login">Back to log in</a></section></div>`;
+  onSubmit('#reset', async (form) => {
+    const done = await api('/reset', { username: form.username, code: form.code, key: await passwordKey(form.username, form.password) });
+    me = done.username;
+    showCode(done.recovery);
+    notice('Password changed. This is your new recovery code.');
+  });
+}
+
+function pickUsername() {
+  page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>Pick a username</h1><p>This is the name your friends will see.</p>
+    <form id="pick" class="stack"><label>Username<input name="username" autocomplete="off" autocapitalize="none" maxlength="20" required></label>
+    <button>Start playing</button></form></section></div>`;
+  onSubmit('#pick', async (form) => { me = (await api('/username', { username: form.username })).username; await enter(); });
+}
+
+async function myAccount() {
+  const data = await api('/account');
+  return () => {
+    page.innerHTML = hero(`<span class="with-face">${face(me)}${safe(me)}</span>`, '') + `<div class="wide"><div class="wrap split">
+      <section class="card stack"><h2>Recovery code</h2>
+        <p>${data.hasCode ? 'You have one saved. Lost it? Make a new one and the old one stops working.' : 'You don’t have one yet. Make one so you can get back in if you forget your password.'}</p>
+        <form id="recovery" class="stack">${data.hasPassword ? `<input type="text" name="username" value="${safe(me)}" autocomplete="username" hidden>
+          <label>Your password<input name="password" type="password" autocomplete="current-password" required></label>` : ''}
+          <button class="quiet">Make a new code</button></form></section>
+      <section class="card stack">${signIn.length ? `<h2>Quick log in</h2>${signIn.map((n) => data.connected.includes(n)
+          ? `<p class="with-face">${LOGOS[n]}${NAMES[n]} is connected</p>` : `<a class="button quiet" href="/api/auth/${n}">${LOGOS[n]}Connect ${NAMES[n]}</a>`).join('')}` : ''}
+        <h2>Leave this device</h2><button class="quiet" id="logout">Log out</button></section></div></div>`;
+    onSubmit('#recovery', async (form) => showCode((await api('/recovery', data.hasPassword ? { key: await passwordKey(me, form.password) } : {})).recovery));
+    $('#logout').onclick = (e) => attempt(e.target, async () => { await api('/logout', {}); me = null; go('/'); });
+  };
+}
+
 async function join(code) {
   const { id } = await api('/join', { code });
   notice('You’re in. Now predict your scores.');
@@ -104,45 +235,64 @@ async function join(code) {
 }
 
 async function home() {
-  const leagues = await api('/leagues');
+  const games = await api('/leagues');
   return () => {
-    page.innerHTML = `<section class="hero"><div class="wrap"><h1>Your leagues</h1></div></section>
-      <div class="wide"><div class="wrap split">
-        <section class="stack">${leagues.length ? `<ul class="list">${leagues.map((l) => `<li><a href="#/league/${l.id}">
-            <span><strong>${safe(l.name)}</strong><span class="soft">${plural(l.members, 'player')}, ${plural(l.matches, 'match')}</span></span>
-            ${l.todo ? `<span class="todo">${l.todo} to predict</span>` : ''}</a></li>`).join('')}</ul>`
-          : '<h2>No leagues yet</h2><p>Make one and invite your friends, or join with a code.</p>'}
-          <a class="button" href="#/new">Create a league</a></section>
-        <section class="stack"><h2>Join with a code</h2>
-          <form id="join" class="stack"><label>Invite code<input class="code" name="code" id="code" maxlength="6" autocomplete="off" required></label>
-          <button class="quiet">Join league</button></form></section>
-      </div></div>`;
+    const todo = games.reduce((n, g) => n + g.todo, 0);
+    const row = (g) => `<li><a class="card game" href="#/league/${g.id}"><div class="row between">
+        <span class="kind ${g.kind}">${isDuel(g) ? 'One-on-one' : g.public ? 'Public league' : 'League'}</span>${g.todo ? `<span class="todo">${g.todo} to predict</span>` : ''}</div>
+      <h3>${safe(g.name)}</h3><p class="soft">${isDuel(g) ? (g.opponent ? `You v ${safe(g.opponent)}` : 'Waiting for someone to accept') : plural(g.members, 'player')}, ${plural(g.matches, 'match')}</p></a></li>`;
+    const list = (title, kind, empty) => {
+      const some = games.filter((g) => isDuel(g) === (kind === 'duel'));
+      return `<section class="block"><div class="row between"><h2>${title}</h2><a href="#/new/${kind}">Create new</a></div>
+        ${some.length ? `<ul class="cards">${some.map(row).join('')}</ul>` : `<p class="card empty">${empty}</p>`}</section>`;
+    };
+    page.innerHTML = hero(`Hi, ${safe(me)}`, todo ? `You have ${plural(todo, 'match')} left to predict.` : games.length ? 'You’re all caught up.' : 'Start a league, or challenge one friend.',
+        `<div class="row"><a class="button" href="#/new/league">Create a league</a><a class="button ghost" href="#/new/duel">Challenge a friend</a></div>`)
+      + `<div class="wide"><div class="wrap blocks">
+        <form id="join" class="card joinbar"><label>Got an invite code?<input class="code" name="code" maxlength="6" autocomplete="off" placeholder="ABC123" required></label><button>Join</button></form>
+        ${list('Your leagues', 'league', 'No leagues yet. Create one, or find a public one on Discover.')}
+        ${list('Your one-on-ones', 'duel', 'No challenges yet. Pick a match and call somebody out.')}
+        ${about}${scoring}</div></div>`;
     onSubmit('#join', (form) => join(form.code.trim()));
   };
 }
 
-async function newLeague() {
+function choose() {
+  page.innerHTML = hero('What are you starting?', '') + `<div class="wide"><div class="wrap ways">
+    <article class="way way-league"><h2>League</h2><p>For a group. Up to 100 players and one table.</p><a class="button light" href="#/new/league">Create a league</a></article>
+    <article class="way way-duel"><h2>One-on-one</h2><p>You against one person. Winner takes the bragging rights.</p><a class="button dark" href="#/new/duel">Challenge a friend</a></article></div></div>`;
+}
+
+async function create(kind) {
   const matches = await api('/matches');
+  const duel = kind === 'duel';
   return () => {
     const competitions = [...new Set(matches.map((m) => m.competition))].sort();
-    page.innerHTML = `<div class="wide"><form id="new" class="wrap stack">
-      <h1>Create a league</h1>
-      <label>League name<input name="name" id="name" minlength="2" maxlength="40" placeholder="Sunday Ballers" required></label>
+    page.innerHTML = hero(duel ? 'Challenge a friend' : 'Create a league', duel ? 'You against one person. Most points wins.' : 'Pick the matches, then invite everyone.')
+      + `<div class="wide"><form id="new" class="wrap stack">
+      <div class="split"><section class="card stack">
+        <label>${duel ? 'Challenge name' : 'League name'}<input name="name" minlength="2" maxlength="40" placeholder="${duel ? 'Weekend showdown' : 'Sunday Ballers'}" required></label>
+        <label>${duel ? 'What does the loser do?' : 'Short description'} <span class="soft">Optional. ${duel ? 'Just for fun: this site doesn’t handle money.' : 'Shown on the invite.'}</span>
+          <input name="about" maxlength="120" placeholder="${duel ? 'Loser wears the winner’s jersey' : 'Bragging rights for the office'}"></label></section>
+      <fieldset class="card stack"><legend>Who can join?</legend>
+        <label class="pick"><input type="radio" name="who" value="private" checked><span>Private<span class="soft">Only people with your link or code</span></span></label>
+        <label class="pick"><input type="radio" name="who" value="public"><span>Public<span class="soft">${duel ? 'Listed on Discover. The first person to accept plays you' : 'Listed on Discover, so anyone can find it and join'}</span></span></label></fieldset></div>
       <div class="row between"><h2>Pick the matches</h2>${samples ? '<span class="soft">Made-up sample matches</span>' : ''}</div>
       ${matches.length ? `<label>Competition<select id="filter"><option value="">All competitions</option>
         ${competitions.map((c) => `<option>${safe(c)}</option>`).join('')}</select></label>
-      <ul class="list">${matches.map((m) => `<li data-competition="${safe(m.competition)}"><label class="pick">
+      <ul class="matches">${matches.map((m) => `<li data-competition="${safe(m.competition)}"><label class="card pick">
         <input type="checkbox" value="${safe(m.id)}"><span>${safe(m.home)} v ${safe(m.away)}
         <span class="soft">${safe(m.competition)}, ${when(m.kickoff)}</span></span></label></li>`).join('')}</ul>`
-        : '<p>No matches in the next 7 days yet. Check back soon.</p>'}
-      <div class="bar row between"><strong id="count">0 matches picked</strong><button>Create league</button></div>
+        : '<p class="card empty">No matches in the next 7 days yet. Check back soon.</p>'}
+      <div class="bar row between"><strong id="count">0 matches picked</strong><button>${duel ? 'Create challenge' : 'Create league'}</button></div>
     </form></div>`;
-    const picked = () => [...document.querySelectorAll('.pick input:checked')].map((box) => box.value);
+    const picked = () => [...document.querySelectorAll('.matches input:checked')].map((box) => box.value);
     $('#new').addEventListener('change', () => { $('#count').textContent = plural(picked().length, 'match') + ' picked'; });
     if (matches.length) $('#filter').onchange = (e) => document.querySelectorAll('[data-competition]').forEach((row) => {
       row.hidden = e.target.value && row.dataset.competition !== e.target.value;
     });
-    onSubmit('#new', async (form) => go('/league/' + (await api('/leagues', { name: form.name, matches: picked() })).id));
+    onSubmit('#new', async (form) => go('/league/' + (await api('/leagues', {
+      kind, name: form.name, about: form.about, public: form.who === 'public', matches: picked() })).id));
   };
 }
 
@@ -152,44 +302,61 @@ const LABELS = { IN_PLAY: 'Playing now', PAUSED: 'Half-time', FINISHED: 'Full ti
 function drawMatch(m) {
   const hasScore = m.homeScore !== null && m.awayScore !== null;
   const enter = m.open && !m.mine;
-  const box = (side, team) => `<input inputmode="numeric" pattern="[0-9]*" maxlength="2" data-side="${side}" id="${side}-${safe(m.id)}" aria-label="${safe(team)} goals" autocomplete="off">`;
-  const middle = enter ? `<div>${box('home', m.home)}-${box('away', m.away)}</div>`
-    : hasScore ? `<span class="final">${m.homeScore}-${m.awayScore}</span>` : '<span>v</span>';
-  const pick = (p, name) => `<li${p.you ? ' class="mine"' : ''}>${name} ${p.home}-${p.away}${p.points === null ? '' : `, <b>${plural(p.points, 'pt')}</b>`}</li>`;
-  const picks = [m.mine && pick(m.mine, m.open ? 'Locked in:' : 'You'), ...m.others.map((p) => pick(p, safe(p.username)))].filter(Boolean);
-  return `<article class="match" ${enter ? `data-match="${safe(m.id)}"` : ''}>
-    <div class="sides"><span>${safe(m.home)}</span>${middle}<span>${safe(m.away)}</span></div>
-    <p class="soft meta">${safe(m.competition)}, ${LABELS[m.status] ?? when(m.kickoff)}${!m.open && !m.mine ? '. You didn’t predict this one' : ''}</p>
+  const box = (side, team) => `<input inputmode="numeric" pattern="[0-9]*" maxlength="2" data-side="${side}" aria-label="${safe(team)} goals" autocomplete="off">`;
+  const middle = enter ? `<div>${box('home', m.home)}${box('away', m.away)}</div>`
+    : hasScore ? `<span class="final">${m.homeScore}-${m.awayScore}</span>` : '<span class="soft">v</span>';
+  const live = ['IN_PLAY', 'PAUSED'].includes(m.status);
+  const pick = (p, name) => `<li class="said"><span>${face(p.username)}${name} ${p.home}-${p.away}</span>${p.points === null ? '' : `<b class="chip p${p.points}">${p.points ? '+' : ''}${p.points}</b>`}</li>`;
+  const picks = [m.mine && pick(m.mine, m.open ? 'You locked in' : 'You said'), ...m.others.map((p) => pick(p, `${safe(p.username)} said`))].filter(Boolean);
+  return `<article class="card match" ${enter ? `data-match="${safe(m.id)}"` : ''}>
+    <p class="soft row between"><span>${safe(m.competition)}</span><span${live ? ' class="live"' : ''}>${LABELS[m.status] ?? when(m.kickoff)}</span></p>
+    <div class="sides"><span>${badge(m.home)}${safe(m.home)}</span>${middle}<span>${badge(m.away)}${safe(m.away)}</span></div>
+    ${!m.open && !m.mine ? '<p class="soft">You didn’t predict this one.</p>' : ''}
     ${picks.length ? `<ul class="picks">${picks.join('')}</ul>` : ''}</article>`;
+}
+
+// The big score at the top of a one-on-one.
+function versus(data) {
+  const you = data.table.find((p) => p.you), them = data.table.find((p) => !p.you);
+  const side = (p, name) => `<div>${p ? face(p.username) : '<span class="face" aria-hidden="true">?</span>'}<strong>${name}</strong>
+    <span>${p ? `${p.predicted} of ${data.matches.length} predicted` : 'Share the link below'}</span></div>`;
+  const result = !data.over || !them ? '' : you.points === them.points ? 'It’s a draw.' : you.points > them.points ? 'You won!' : `${safe(them.username)} won.`;
+  return `<div class="versus">${side(you, 'You')}<b>${you.points}-${them?.points ?? 0}</b>${side(them, them ? safe(them.username) : 'Waiting')}</div>${result ? `<p class="result">${result}</p>` : ''}`;
 }
 
 async function league(id) {
   const data = await api('/leagues/' + encodeURIComponent(id));
   return () => {
+    const duel = isDuel(data);
     const link = `${location.origin}/#/join/${data.code}`;
-    const message = `Join my league "${data.name}" on Friend League and predict the scores. Code: ${data.code} ${link}`;
+    const message = duel ? `I’m challenging you on Friend League: "${data.name}".${data.about ? ` ${data.about}.` : ''} Think you know ball? ${link}`
+      : `Join my league "${data.name}" on Friend League and predict the scores. Code: ${data.code} ${link}`;
     const open = data.matches.filter((m) => m.open && !m.mine).length;
     const canPlay = data.owner && data.matches.some((m) => m.sample && m.status === 'TIMED');
-    page.innerHTML = `<section class="hero"><div class="wrap"><h1>${safe(data.name)}</h1>
-        <p>${open ? `You have ${plural(open, 'match')} left to predict.` : 'You have nothing left to predict here.'}</p></div></section>
-      <div class="wide"><div class="wrap split league">
-        <aside class="stack"><h2>Table</h2>
+    const canInvite = !data.over && (!duel || (data.table.length < 2 && data.matches.every((m) => m.kickoff > Date.now())));
+    page.innerHTML = hero(safe(data.name), [data.about && safe(data.about), open ? `You have ${plural(open, 'match')} left to predict.` : ''].filter(Boolean).join('<br>'), duel ? versus(data) : '')
+      + `<div class="wide"><div class="wrap split league${open || duel ? ' matches-first' : ''}">
+        <aside class="stack">${duel ? '' : `<section class="card"><h2>Table</h2>
           <table><thead><tr><th>#</th><th>Player</th><th>Exact</th><th>Points</th></tr></thead><tbody>
-          ${data.table.map((p) => `<tr${p.you ? ' class="you"' : ''}><td>${p.position}</td><td>${safe(p.username)}${p.you ? ' (you)' : ''}</td><td>${p.exact}</td><td>${p.points}</td></tr>`).join('')}</tbody></table>
-          <div class="invite"><h2>Invite your friends</h2><output>${safe(data.code)}</output>
+          ${data.table.map((p) => `<tr${p.you ? ' class="you"' : ''}><td><span class="place${p.points && p.position === 1 ? ' first' : ''}">${p.position}</span></td><td><span class="with-face">${face(p.username)}<span>${safe(p.username)}${p.you ? ' (you)' : ''}</span></span></td><td>${p.exact}</td><td>${p.points}</td></tr>`).join('')}</tbody></table></section>`}
+          ${canInvite ? `<section class="invite"><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2><output>${safe(data.code)}</output>
             <div class="row"><a class="button" href="https://wa.me/?text=${encodeURIComponent(message)}" target="_blank" rel="noopener">Share on WhatsApp</a>
-            <button class="plain" id="copy">Copy link</button></div></div>
-          <details><summary>How points work</summary>${rules}</details></aside>
+            <button class="ghost" id="copy">Copy link</button></div></section>` : ''}
+          ${data.owner && canInvite ? `<section class="card"><label class="switch"><span>${duel ? 'Open challenge' : 'Public league'}<span class="soft">${duel ? 'List it on Discover so anyone can accept' : 'List it on Discover so anyone can join'}</span></span>
+            <input type="checkbox" role="switch" id="public"${data.public ? ' checked' : ''}></label></section>` : ''}
+          <details class="card"><summary>How points work</summary>${points}</details></aside>
         <section class="stack"><h2>Matches</h2>
-          <form id="predict"><div>${data.matches.map(drawMatch).join('')}</div>
-          ${open ? '<div class="bar row between"><span class="soft">Friends see your scores at kick-off</span><button>Lock in predictions</button></div>' : ''}</form>
-          ${canPlay ? '<div class="stack"><p class="soft">These are made-up matches. When everyone has predicted, give them random results to see the table change.</p><button class="quiet" id="play">Play sample matches</button></div>' : ''}
+          <form id="predict"><div class="stack">${data.matches.map(drawMatch).join('')}</div>
+          ${open ? '<div class="bar row between"><span class="soft">Others see your scores at kick-off</span><button>Lock in predictions</button></div>' : ''}</form>
+          ${canPlay ? '<div class="card stack"><p class="soft">These are made-up matches. When everyone has predicted, give them random results to see the points.</p><button class="quiet" id="play">Play sample matches</button></div>' : ''}
         </section></div></div>`;
 
-    $('#copy').onclick = async () => {
-      try { await navigator.clipboard.writeText(link); notice('Link copied.'); }
-      catch { notice('Copy this link: ' + link); }
-    };
+    if (canInvite) $('#copy').onclick = () => copy(link, 'Link copied.');
+    if ($('#public')) $('#public').onchange = (e) => attempt(e.target, async () => {
+      const want = e.target.checked;
+      try { await api(`/leagues/${data.id}/public`, { public: want }); } catch (error) { e.target.checked = !want; throw error; }
+      notice(want ? 'It’s now on the Discover page.' : 'It’s now private.');
+    });
     if (canPlay) $('#play').onclick = (e) => attempt(e.target, async () => {
       if (!await ask('Play the sample matches?', 'They will all finish with random scores, and nobody can predict them after that.', 'Play them')) return;
       await api(`/leagues/${data.id}/play-samples`, {});
@@ -219,26 +386,41 @@ async function league(id) {
 let visit = 0;
 async function show() {
   const mine = ++visit;
-  const [, name, id] = location.hash.split('/');
+  const [, name = '', id] = location.hash.split('/');
+  drawNav();
   try {
+    let draw;
     if (name === 'join' && id) {
       const invite = await api('/invite/' + encodeURIComponent(id));
       if (mine !== visit) return;
-      if (me) await join(id); else welcome(id, invite);
-    } else if (!me) welcome();
-    else {
-      const draw = await (name === 'league' ? league(id) : name === 'new' ? newLeague() : home());
-      if (mine !== visit) return;
-      draw();
-    }
+      if (me) return await join(id);
+      saveInvite(id);
+      draw = () => account(true, invite);
+    } else if (name === 'explore') draw = await explore();
+    else if (name === 'signin-failed') throw new Error('Signing in didn’t finish. Try again, or use a username and password.');
+    else if (name === 'signin-used') throw new Error('That account is already connected to another player.');
+    else if (me) {
+      if (savedInvite()) return await enter();
+      draw = await (name === 'league' ? league(id) : name === 'account' ? myAccount()
+        : name === 'new' ? (id ? create(id) : choose) : home());
+    } else if (name === 'username') draw = pickUsername;
+    else if (name === 'forgot') draw = forgot;
+    else if (name === 'login' || name === 'signup' || ['new', 'league', 'account'].includes(name)) {
+      const invite = savedInvite();
+      const details = invite && await api('/invite/' + encodeURIComponent(invite)).catch(() => null);
+      draw = () => account(name === 'signup' || name === 'new', details);
+    } else { saveInvite(''); draw = await landing(); }
+    if (mine !== visit) return;
+    draw();
   } catch (error) {
     if (mine !== visit) return;
-    page.innerHTML = `<div class="wide"><div class="wrap stack"><h1>That didn’t work</h1><p>${safe(error.message)}</p>
-      <div class="row"><a class="button" href="#/">Go to the home page</a></div></div></div>`;
+    page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>That didn’t work</h1><p>${safe(error.message)}</p>
+      <a class="button" href="#/">Go to the home page</a></section></div>`;
+    saveInvite('');
   }
 }
 window.addEventListener('hashchange', async () => { await show(); window.scrollTo(0, 0); page.focus({ preventScroll: true }); });
 
-try { ({ username: me, samples } = await api('/me')); } catch (error) { notice(error.message); }
-drawNav();
+try { ({ username: me, samples, signIn } = await api('/me')); } catch (error) { notice(error.message); }
+$('#footer').innerHTML = footer;
 show();

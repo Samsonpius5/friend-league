@@ -66,3 +66,35 @@ CREATE TABLE IF NOT EXISTS predictions (
   created INTEGER NOT NULL,
   PRIMARY KEY (league_id, user_id, match_id)
 );
+
+-- Extra details about a league. Leagues made before this table existed have no row: they are private.
+CREATE TABLE IF NOT EXISTS league_info (
+  league_id INTEGER PRIMARY KEY REFERENCES leagues(id),
+  kind TEXT NOT NULL,                -- 'league', or 'duel' for one-on-one
+  public INTEGER NOT NULL DEFAULT 0, -- 1 = anyone can find it on the Discover page
+  about TEXT NOT NULL DEFAULT ''     -- a short description, or what the loser does
+);
+CREATE INDEX IF NOT EXISTS league_info_public ON league_info(public);
+
+-- Recovery codes for forgotten passwords. Scrambled, so they cannot be read back.
+CREATE TABLE IF NOT EXISTS recovery (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  code_hash TEXT NOT NULL
+);
+
+-- Google or Facebook accounts that can log in as a player.
+CREATE TABLE IF NOT EXISTS identities (
+  provider TEXT NOT NULL,
+  subject TEXT NOT NULL,             -- the ID number that Google or Facebook gives us
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  PRIMARY KEY (provider, subject)
+);
+CREATE INDEX IF NOT EXISTS identities_user ON identities(user_id);
+
+-- Someone who came from Google or Facebook and still has to pick a username.
+CREATE TABLE IF NOT EXISTS newcomers (
+  token_hash TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  expires INTEGER NOT NULL
+);

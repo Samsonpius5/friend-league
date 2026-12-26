@@ -1,6 +1,8 @@
 // Puts the site on Cloudflare, or updates it. Run it with put-online.bat.
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { SIGN_IN_SETTINGS } from '../src/signin.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const tool = fileURLToPath(new URL('../node_modules/wrangler/bin/wrangler.js', import.meta.url));
@@ -25,10 +27,16 @@ if (known.status !== 0) {
   console.log('Your browser will open. Sign in to Cloudflare and approve.\n');
   cloudflare(['login']);
 }
-console.log('\n1 of 3: uploading the site');
+const prepare = () => cloudflare(['d1', 'execute', 'DB', '--remote', '--yes', '--file', 'schema.sql']);
+// The very first upload creates the database. After that, prepare it first so the new pages never miss a table.
+const exists = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8').includes('"database_id"');
+console.log('\n1 of 2: preparing the database and uploading the site');
+if (exists) prepare();
 cloudflare(['deploy']);
-console.log('\n2 of 3: preparing the database');
-cloudflare(['d1', 'execute', 'DB', '--remote', '--yes', '--file', 'schema.sql']);
-console.log('\n3 of 3: saving your football key privately');
-cloudflare(['secret', 'put', 'FOOTBALL_DATA_KEY'], key);
+if (!exists) prepare();
+console.log('\n2 of 2: saving your keys privately');
+for (const name of ['FOOTBALL_DATA_KEY', ...SIGN_IN_SETTINGS]) {
+  const value = process.env[name]?.trim();
+  if (value) cloudflare(['secret', 'put', name], value);
+}
 console.log('\nDone. Your address is the workers.dev link shown above. Matches can take about 15 minutes to appear.');
