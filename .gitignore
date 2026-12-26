@@ -1,0 +1,4 @@
+# Private: never upload these
+.env
+data/
+node_modules/

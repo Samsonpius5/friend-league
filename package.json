@@ -1,0 +1,13 @@
+{
+  "name": "friend-league",
+  "version": "1.0.0",
+  "description": "Predict football scores with friends",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "test": "node --test",
+    "reset-password": "node --env-file-if-exists=.env scripts/reset-password.js"
+  }
+}
