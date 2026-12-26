@@ -67,10 +67,15 @@ To download a backup of the online players and leagues: `npx wrangler d1 export 
 - **Top players** adds up everyone's points for the month. Each match counts once per player, using their first prediction.
 - The best three of the month get a trophy too, once at least 10 players have scored points that month.
 
+## How Discover is ordered
+
+Your own public leagues come first, marked "Yours". The rest are ordered by activity: players who have predicted, people who joined in the last two days, brand-new leagues, and leagues whose next match is within a day. Clicks are not counted. The scoring is in `GET /api/explore` in `src/app.js`.
+
 ## Amounts in the rules
 
-- "Last treats first" and "Bottom two treat the top two" can show a naira amount. It is only a description: the site never collects, holds or pays money, and players settle it themselves.
-- "Top 2 share it" (60/40) and "Top 3 share it" (60/30/10) show what each person puts in, the total, and what each winner gets. Change the percentages in `public/words.js`. Players who tie split those places equally.
+- Every league rule except "Just for fun" can show what each person puts in. It is only a description: the site never collects, holds or pays money, and players settle it themselves.
+- The page shows the total and who gets what. Change the rules and percentages in `public/words.js`. Where places are shared out, players who tie split them equally.
+- In "Last pays first" and "Bottom two pay the top two", everyone else gets their money back. If the places are tied, that money goes back too.
 - Amounts work in private leagues only. A league with an amount can't be made public.
 - People see the amount and must agree before they join. It can't change once a second person is in, and nobody can join, leave or be removed after the first match starts.
 - The highest amount allowed is `MAX_AMOUNT` in `src/app.js`.

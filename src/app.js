@@ -20,21 +20,21 @@ const isGoals = (n) => Number.isInteger(n) && n >= 0 && n <= 20;
 
 const tidyCode = (code) => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const REASONS = ['Offensive words', 'Asking for money', 'Spam or scam', 'Cheating', 'Something else'];
-const FORMATS = ['winner', 'top3', 'fun', 'lastfirst', 'pairs', 'split2', 'split3']; // see rules in public/words.js
+const FORMATS = ['winner', 'top3', 'fun', 'lastfirst', 'pairs', 'split2', 'split3', 'own']; // see rules in public/words.js
 const BADGE_TIME = 30 * 86_400_000; // how long a trophy shows beside a player's name
 const ABOUT_LENGTH = 300;
 const MAX_AMOUNT = 1_000_000;
+const DISCOVER_PAGE = 12; // leagues loaded each time someone scrolls down; public/app.js uses the same number
+const DAY = 86_400_000;
 const REPORTS_TO_HIDE = 3; // this many people reporting a league takes it off Discover until the site owner looks
 const NO_PASSWORD = 'none$none'; // for people who only use Google or Facebook
 
-// Reads the amounts for the "treats" rules, or what each person puts in for the "share it" rules. Gives null when there are none.
+// Reads what each person puts in. Gives null for no amount, and "Just for fun" never has one.
 function readAmounts(format, amounts) {
-  if (!['lastfirst', 'pairs', 'split2', 'split3'].includes(format) || !Array.isArray(amounts)) return null;
-  const list = [amounts[0] ?? 0, format === 'pairs' ? amounts[1] ?? 0 : 0];
-  if (!list.every((n) => Number.isInteger(n) && n >= 0 && n <= MAX_AMOUNT)) {
-    throw new Problem('Amounts must be whole numbers up to \u20A61,000,000.');
-  }
-  return list.some(Boolean) ? list : null;
+  if (!FORMATS.includes(format) || format === 'fun' || !Array.isArray(amounts)) return null;
+  const n = amounts[0] ?? 0;
+  if (!Number.isInteger(n) || n < 0 || n > MAX_AMOUNT) throw new Problem('The amount must be a whole number up to \u20A61,000,000.');
+  return n ? [n, 0] : null;
 }
 const PRIVATE_ONLY = 'Amounts are for private leagues only. Make the league private, or clear the amounts.';
 const AMOUNTS = '(SELECT json_array(first, second) FROM league_amounts WHERE league_id = l.id) amounts';
@@ -240,22 +240,38 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         trophies: trophies.map((t) => ({ kind: t.source.split(':')[0], place: t.place, name: t.name, time: t.time })) } };
     },
 
-    // Public leagues and open challenges that can still be joined. Anyone can look, even logged out.
-    'GET /api/explore': async ({ user }) => ({ data: await db.all(`SELECT * FROM (
-      SELECT l.name, l.code, l.created, u.username owner, i.kind, i.about,
-        (SELECT format FROM league_rules WHERE league_id = l.id) format,
-        (SELECT COUNT(*) FROM members WHERE league_id = l.id) members,
-        COUNT(*) matches, MIN(m.kickoff) first,
-        MAX(CASE WHEN m.status IN ('TIMED','SCHEDULED') THEN m.kickoff END) last
-      FROM league_info i JOIN leagues l ON l.id = i.league_id JOIN users u ON u.id = l.owner_id
-        JOIN league_matches x ON x.league_id = l.id JOIN matches m ON m.id = x.match_id
-      WHERE i.public = 1 AND NOT EXISTS (SELECT 1 FROM members WHERE league_id = l.id AND user_id = ?)
-        AND NOT EXISTS (SELECT 1 FROM banned WHERE league_id = l.id AND user_id = ?)
-        AND NOT EXISTS (SELECT 1 FROM suspended WHERE user_id = l.owner_id)
-        AND (SELECT COUNT(*) FROM reports WHERE league_id = l.id AND user_id = 0 AND handled = 0) < ?
-      GROUP BY l.id)
-      WHERE CASE kind WHEN 'duel' THEN first > ? AND members < 2 ELSE last > ? AND members < ? END
-      ORDER BY created DESC LIMIT 50`, user?.id ?? 0, user?.id ?? 0, REPORTS_TO_HIDE, clock(), clock(), MAX_MEMBERS) }),
+    // Public leagues and open challenges that can still be joined, a page at a time. Anyone can look, even logged out.
+    // Your own come first. The rest are ordered by a score:
+    //   1 for each player who has predicted, 2 for each person who joined in the last two days (up to 20 people each),
+    //   5 for being less than a day old, and 3 when the next match is less than a day away. The owner never counts.
+    'GET /api/explore': async ({ user, request }) => {
+      const query = new URL(request.url).searchParams, me = user?.id ?? 0, now = clock();
+      const skip = Math.min(Math.max(Number.parseInt(query.get('skip'), 10) || 0, 0), 100_000);
+      const kind = ['league', 'duel'].includes(query.get('kind')) ? query.get('kind') : '';
+      const list = await db.all(`SELECT *, MIN(active, 20) + 2 * MIN(fresh, 20)
+          + CASE WHEN created > ? THEN 5 ELSE 0 END + CASE WHEN next < ? THEN 3 ELSE 0 END score FROM (
+        SELECT l.id, l.name, l.code, l.created, u.username owner, l.owner_id = ? mine, i.kind, i.about, ${AMOUNTS},
+          (SELECT format FROM league_rules WHERE league_id = l.id) format,
+          (SELECT COUNT(*) FROM members WHERE league_id = l.id) members,
+          (SELECT COUNT(DISTINCT user_id) FROM predictions WHERE league_id = l.id AND user_id != l.owner_id) active,
+          (SELECT COUNT(*) FROM members WHERE league_id = l.id AND user_id != l.owner_id AND joined > ?) fresh,
+          COUNT(*) matches, MIN(m.kickoff) first,
+          MIN(CASE WHEN m.kickoff > ? THEN m.kickoff END) next,
+          MAX(CASE WHEN m.status IN ('TIMED','SCHEDULED') THEN m.kickoff END) last
+        FROM league_info i JOIN leagues l ON l.id = i.league_id JOIN users u ON u.id = l.owner_id
+          JOIN league_matches x ON x.league_id = l.id JOIN matches m ON m.id = x.match_id
+        WHERE i.public = 1 AND (? = '' OR i.kind = ?)
+          AND (l.owner_id = ? OR NOT EXISTS (SELECT 1 FROM members WHERE league_id = l.id AND user_id = ?))
+          AND NOT EXISTS (SELECT 1 FROM banned WHERE league_id = l.id AND user_id = ?)
+          AND NOT EXISTS (SELECT 1 FROM suspended WHERE user_id = l.owner_id)
+          AND (SELECT COUNT(*) FROM reports WHERE league_id = l.id AND user_id = 0 AND handled = 0) < ?
+        GROUP BY l.id)
+        WHERE CASE kind WHEN 'duel' THEN first > ? AND members < 2 ELSE last > ? AND members < ? END
+        ORDER BY mine DESC, score DESC, created DESC, id DESC LIMIT ? OFFSET ?`,
+        now - DAY, now + DAY, me, now - 2 * DAY, now, kind, kind, me, me, me, REPORTS_TO_HIDE,
+        now, now, MAX_MEMBERS, DISCOVER_PAGE, skip);
+      return { data: list.map(({ id, mine, score, active, fresh, next, ...l }) => ({ ...l, amounts: JSON.parse(l.amounts), ...(mine ? { mine: true, id } : {}) })) };
+    },
 
     'GET /api/matches': async ({ user }) => {
       needs(user);
@@ -267,7 +283,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
 
     'GET /api/leagues': async ({ user }) => {
       needs(user);
-      return { data: await db.all(`SELECT l.id, l.name, COALESCE(i.kind, 'league') kind, COALESCE(i.public, 0) public,
+      const list = await db.all(`SELECT l.id, l.name, COALESCE(i.about, '') about, ${AMOUNTS}, COALESCE(i.kind, 'league') kind, COALESCE(i.public, 0) public,
         (SELECT u.username FROM members o JOIN users u ON u.id = o.user_id
           WHERE i.kind = 'duel' AND o.league_id = l.id AND o.user_id != me.user_id) opponent,
         (SELECT COUNT(*) FROM members WHERE league_id = l.id) members,
@@ -277,7 +293,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
           AND NOT EXISTS (SELECT 1 FROM predictions p WHERE p.league_id = l.id
             AND p.match_id = m.id AND p.user_id = ?)) todo
         FROM leagues l JOIN members me ON me.league_id = l.id AND me.user_id = ?
-        LEFT JOIN league_info i ON i.league_id = l.id ORDER BY l.created DESC, l.id DESC`, clock(), user.id, user.id) };
+        LEFT JOIN league_info i ON i.league_id = l.id ORDER BY l.created DESC, l.id DESC`, clock(), user.id, user.id);
+      return { data: list.map((l) => ({ ...l, amounts: JSON.parse(l.amounts) })) };
     },
 
     'POST /api/leagues': async ({ user, body }) => {

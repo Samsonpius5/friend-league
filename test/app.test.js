@@ -144,7 +144,8 @@ test('public leagues can be found, private ones cannot', async () => {
   assert.equal((await tobi('POST', `/leagues/${id}/public`, { public: true })).status, 404, 'outsiders cannot publish it');
   await ada('POST', `/leagues/${id}/public`, { public: true });
   assert.deepEqual((await list(visitor)).map((l) => [l.name, l.owner, l.members, l.matches]), [['Lagos Boys', 'Ada', 1, 3]]);
-  assert.deepEqual(await list(ada), [], 'your own leagues are left out');
+  assert.deepEqual((await list(ada)).map((l) => [l.name, l.mine, l.id]), [['Lagos Boys', true, id]], 'your own are marked');
+  assert.deepEqual((await list(visitor)).map((l) => [l.mine, l.id]), [[undefined, undefined]]);
   await tobi('POST', '/join', { code });
   assert.equal((await tobi('POST', `/leagues/${id}/public`, { public: false })).status, 403, 'members cannot change it');
   await ada('POST', `/leagues/${id}/public`, { public: false });
@@ -471,7 +472,7 @@ test('amounts are agreed before joining and cannot move afterwards', async () =>
   assert.equal((await make({ format: 'pairs', amounts: [2_000_000, 0] })).status, 400);
   const see = async (who, id) => (await who('GET', '/leagues/' + id)).data;
   const fun = await see(ada, (await make({ format: 'fun', amounts: [500, 0] })).data.id);
-  assert.equal(fun.amounts, null, 'other rules have no amounts');
+  assert.equal(fun.amounts, null, 'just for fun has no amount');
   const { id } = (await make({ format: 'lastfirst', amounts: [1000, 500] })).data;
   const { code, amounts } = await see(ada, id);
   assert.deepEqual(amounts, [1000, 0]);
@@ -481,7 +482,7 @@ test('amounts are agreed before joining and cannot move afterwards', async () =>
   await tobi('POST', '/join', { code });
   assert.equal((await change([50000, 1000])).status, 400);
   assert.equal((await change(null)).status, 400);
-  assert.deepEqual((await see(tobi, id)).amounts, [2000, 1000]);
+  assert.deepEqual((await see(tobi, id)).amounts, [2000, 0]);
   forward(matches[0].kickoff - Date.UTC(2027, 0, 1));
   assert.equal((await tobi('POST', `/leagues/${id}/remove`, { username: 'Tobi' })).status, 400, 'nobody leaves once it starts');
   assert.equal((await ada('POST', `/leagues/${id}/remove`, { username: 'Tobi' })).status, 400);
@@ -530,4 +531,56 @@ test('sharing rules split the total, and ties share equally', async () => {
   forward(matches[0].kickoff - Date.UTC(2027, 0, 1));
   assert.equal((await kemi('POST', '/join', { code: league.code })).status, 400, 'the total is fixed once it starts');
   assert.equal((await tobi('POST', '/join', { code: league.code })).status, 200, 'members can still open their link');
+});
+
+test('Discover loads in pages, with your own first and busy leagues next', async () => {
+  const { player, ada, tobi, matches, forward, db } = await twoPlayers();
+  const make = async (who, name, options = {}) => {
+    const { id } = (await who('POST', '/leagues', { name, public: true, matches: matches.map((m) => m.id), ...options })).data;
+    return (await who('GET', '/leagues/' + id)).data;
+  };
+  const names = async (who, query = '') => (await who('GET', '/explore' + query)).data.map((l) => l.name);
+  const busy = await make(ada, 'Busy');
+  for (let i = 0; i < 14; i++) await make(ada, 'Quiet ' + i);
+  await make(ada, 'Duel one', { kind: 'duel' });
+  await make(tobi, 'Tobi own');
+  const kemi = player();
+  await kemi('POST', '/signup', { username: 'Kemi', key: 'd'.repeat(64) });
+  await kemi('POST', '/join', { code: busy.code });
+  await kemi('POST', `/leagues/${busy.id}/predictions`, { predictions: [{ match: matches[0].id, home: 1, away: 0 }] });
+
+  const one = await names(tobi), two = await names(tobi, '?skip=12');
+  assert.deepEqual(one.slice(0, 2), ['Tobi own', 'Busy']);
+  assert.equal(one.length, 12);
+  assert.equal(new Set([...one, ...two]).size, 17, 'every league shows once');
+  assert.deepEqual(await names(tobi, '?kind=duel'), ['Duel one']);
+  assert.ok(!(await names(tobi, '?kind=league&skip=0')).includes('Duel one'));
+  assert.equal((await names(tobi, '?skip=-5&kind=nonsense')).length, 12, 'odd addresses are harmless');
+  assert.ok(!(await names(kemi)).includes('Busy'), 'leagues you joined are on your home page instead');
+});
+
+test('every rule but "just for fun" pays out exactly what went in', async () => {
+  const { rules, payouts } = await import('../public/words.js');
+  const get = (format, places, amount = 1000) => payouts(format, places.map((position, i) => ({ username: 'p' + i, position })), amount).map((p) => p.gets);
+  assert.ok(rules.league.every((r) => !!r.amount === (r.format !== 'fun')));
+  assert.deepEqual(get('winner', [1, 2, 3]), [3000, 0, 0]);
+  assert.deepEqual(get('winner', [1, 1, 3]), [1500, 1500, 0]);
+  assert.deepEqual(get('split2', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]).slice(0, 3), [6000, 4000, 0]);
+  assert.deepEqual(get('split3', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]).slice(0, 4), [6000, 3000, 1000, 0]);
+  assert.deepEqual(get('top3', [1, 2, 3]), [1000, 1000, 1000]);
+  assert.deepEqual(get('lastfirst', [1, 2, 3, 4]), [2000, 1000, 1000, 0]);
+  assert.deepEqual(get('lastfirst', [1, 2, 3, 3]), [1000, 1000, 1000, 1000], 'a tie for last sends the money back');
+  assert.deepEqual(get('pairs', [1, 2, 3, 4, 5]), [2000, 2000, 1000, 0, 0]);
+  assert.deepEqual(get('pairs', [1, 2, 3]), [2000, 1000, 0], 'too few people for two pairs');
+  assert.deepEqual(get('split3', [1, 2]), [1000, 1000], 'too few people, so the money goes back');
+  for (const r of rules.league.filter((x) => x.amount)) for (const places of [[1, 2, 3, 4, 5], [1, 1, 3, 4, 4], [1, 1, 1, 1, 1]]) {
+    const sum = get(r.format, places, 777).reduce((a, b) => a + b, 0);
+    assert.ok(sum <= 777 * 5 && sum > 777 * 5 - 5, `${r.format} ${places}`);
+  }
+  const { ada, matches } = await twoPlayers();
+  for (const format of ['winner', 'top3', 'own']) {
+    await ada('POST', '/leagues', { name: 'Pay ' + format, matches: [matches[0].id], format, about: 'My rule', amounts: [500] });
+  }
+  const mine = (await ada('GET', '/leagues')).data.filter((l) => l.name.startsWith('Pay'));
+  assert.deepEqual(mine.map((l) => [l.about, l.amounts[0], l.members]), Array(3).fill(['My rule', 500, 1]), 'cards show the rule, price and players');
 });

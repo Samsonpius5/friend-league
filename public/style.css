@@ -101,8 +101,10 @@ fieldset .pick, .rules .pick { padding: 12px 14px; border-radius: 15px; border: 
 .rules { gap: 10px; }
 .rules:not(:has(.write :checked)) .own { display: none; }
 textarea { resize: vertical; }
+.facts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.facts li { background: var(--tint); color: var(--ink); border-radius: 10px; padding: 5px 11px; font-size: 15px; }
 .amounts { display: none; padding: 4px 14px 12px; }
-.pick:has(:checked) + .amounts { display: grid; }
+.pick:has(:checked) + .amounts, .write:has(:checked) ~ .amounts { display: grid; }
 dialog .rules { max-height: 50vh; overflow-y: auto; padding: 2px; }
 .card.row p { flex: 1 1 240px; }
 .switch { display: flex; justify-content: space-between; align-items: center; gap: 16px; cursor: pointer; }
@@ -146,6 +148,8 @@ a.game { transition: transform .15s; }
 a.game:hover { transform: translateY(-3px); }
 .game .button { margin-top: 6px; }
 .kind { font-size: 14px; font-weight: 700; border-radius: 99px; padding: 4px 12px; background: var(--tint); color: var(--link); justify-self: start; }
+.own-tag { font-size: 14px; font-weight: 700; border-radius: 99px; padding: 4px 12px; background: var(--yellow); color: var(--night); }
+.game.mine { outline: 2px solid var(--yellow); }
 .kind.duel { background: var(--yellow); color: var(--night); }
 .todo { background: var(--red); color: var(--night); font-weight: 700; font-size: 14px; border-radius: 99px; padding: 4px 12px; }
 .face { width: 32px; height: 32px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 15px; font-weight: 750; flex: none; background: #ffffff2b; color: #fff; letter-spacing: 0; }

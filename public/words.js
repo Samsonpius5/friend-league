@@ -21,18 +21,18 @@ export const about = `<section class="block"><h2>Two ways to play</h2>
 
 // The ready-made rules people can tap. Add, change or remove lines here.
 // format decides what the site does at the end:
-//   'top3' highlights the first three, 'pairs' the first two, and the others only first place.
-//   'lastfirst' and 'pairs' also show who treats whom, and can carry naira amounts.
-//   'split2' and 'split3' share out what everyone puts in. shares: the percent for first, second and third.
+//   'winner', 'top3', 'split2' and 'split3' share out what everyone put in. shares: the percent for each place.
+//   'lastfirst' and 'pairs' move the money of the last one or two people to the top one or two.
+// amount: true shows a box for what each person puts in. Every rule has it except "Just for fun".
 export const rules = {
   league: [
     { title: 'Just for fun', text: 'No prize, only bragging rights.', format: 'fun' },
-    { title: 'Winner takes all', text: 'Only first place counts.', format: 'winner' },
-    { title: 'Top 3 are recognised', text: 'First, second and third all count.', format: 'top3' },
-    { title: 'Top 2 share it', text: 'First takes 60% and second takes 40% of the total.', format: 'split2', shares: [60, 40], amounts: ['Each person puts in'] },
-    { title: 'Top 3 share it', text: 'First takes 60%, second 30% and third 10% of the total. Needs 3 players.', format: 'split3', shares: [60, 30, 10], amounts: ['Each person puts in'] },
-    { title: 'Last treats first', text: 'The last person treats the first person.', format: 'lastfirst', amounts: ['Last gives first'] },
-    { title: 'Bottom two treat the top two', text: 'Last treats first, and second-last treats second. Needs 4 players.', format: 'pairs', amounts: ['Last gives first', 'Second-last gives second'] },
+    { title: 'Winner takes all', text: 'First place takes everything.', format: 'winner', shares: [100], amount: true },
+    { title: 'Top 2 share it', text: 'First takes 60% and second takes 40% of the total.', format: 'split2', shares: [60, 40], amount: true },
+    { title: 'Top 3 share it', text: 'First takes 60%, second 30% and third 10% of the total. Needs 3 players.', format: 'split3', shares: [60, 30, 10], amount: true },
+    { title: 'Top 3 are recognised', text: 'First, second and third all count, and share any money equally.', format: 'top3', shares: [100 / 3, 100 / 3, 100 / 3], amount: true },
+    { title: 'Last pays first', text: 'The last person\u2019s money goes to first. Everyone else gets theirs back.', format: 'lastfirst', amount: true },
+    { title: 'Bottom two pay the top two', text: 'Last pays first, and second-last pays second. Everyone else gets theirs back. Needs 4 players.', format: 'pairs', amount: true },
   ],
   duel: [
     { title: 'Bragging rights', text: 'Winner gets to talk.' },
@@ -51,6 +51,25 @@ export function shareOut(shares, table) {
     const percent = shares.slice(p.position - 1, p.position - 1 + tied).reduce((a, b) => a + b, 0) / tied;
     return { username: p.username, percent };
   }).filter((p) => p.percent > 0);
+}
+
+// How many people at the bottom pay someone at the top.
+export const payersIn = (format, players) => ({ lastfirst: 1, pairs: players >= 4 ? 2 : 1 }[format] ?? 0);
+
+// What each person gets back when everyone put in the same amount. Whole naira only.
+export function payouts(format, table, amount) {
+  const shares = sharesOf(format);
+  if (shares && table.length >= shares.length) {
+    const got = shareOut(shares, table);
+    return table.map((p) => ({ username: p.username,
+      gets: Math.floor(amount * table.length * (got.find((g) => g.username === p.username)?.percent ?? 0) / 100 + 1e-6) }));
+  }
+  const list = table.map((p) => ({ username: p.username, gets: amount }));
+  const alone = (p) => table.filter((x) => x.position === p.position).length === 1;
+  for (let i = 0; table.length > 1 && i < payersIn(format, table.length); i++) {
+    if (alone(table[i]) && alone(table.at(-1 - i))) { list[i].gets += amount; list.at(-1 - i).gets -= amount; }
+  }
+  return list;
 }
 
 export const points = `<ul class="points">
