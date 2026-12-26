@@ -26,6 +26,43 @@ test('ranking uses exact scores to split ties, and shares full ties', () => {
   const p = (username, points, exact) => ({ username, points, exact });
   assert.deepEqual(rank([p('a', 5, 0), p('b', 5, 1), p('c', 9, 1), p('d', 5, 0)]).map((x) => x.username + x.position),
     ['c1', 'b2', 'a3', 'd3']);
+  const q = (username, points, exact, difference, winner) => ({ username, points, exact, difference, winner });
+  assert.deepEqual(rank([q('a', 6, 0, 1, 3), q('b', 6, 0, 2, 0), q('c', 6, 1, 0, 1), q('d', 6, 0, 2, 0), q('e', 7, 0, 0, 7)]).map((x) => x.username + x.position),
+    ['e1', 'c2', 'b3', 'd3', 'a5'], 'points, exact scores, goal differences, then shared');
+});
+
+test('same points: the page, the wallet and the trophies all follow exact scores, then goal differences', async () => {
+  // Six matches that all end 2-0. x: exact, d: goal difference, w: winner only, o: wrong, -: missed.
+  const say = { x: [2, 0], d: [3, 1], w: [5, 0], o: [0, 1] };
+  for (const [kind, ada, tobi, money] of [['duel', 'xooooo', 'dwwooo', [12000, 8000]], ['duel', 'ddoooo', 'dwwwoo', [12000, 8000]],
+    ['duel', 'dwwwoo', 'ddoooo', [8000, 12000]], ['duel', 'xdoooo', 'dxo---', [10000, 10000]], ['league', 'xooooo', 'dwwooo', [12000, 8000]]]) {
+    const web = site(), a = web.player(), t = web.player();
+    await a('POST', '/signup', { username: 'Ada', key: 'a'.repeat(64) });
+    await t('POST', '/signup', { username: 'Tobi', key: 'b'.repeat(64) });
+    const matches = (await a('GET', '/matches')).data.slice(0, 6).map((m) => m.id);
+    assert.equal(matches.length, 6);
+    const { id } = (await a('POST', '/leagues', { kind, name: 'Tie', format: 'winner', amounts: [2000], matches })).data;
+    await t('POST', '/join', { code: (await a('GET', '/leagues/' + id)).data.code, amount: 2000 });
+    for (const [who, picks] of [[a, ada], [t, tobi]]) {
+      const predictions = matches.map((match, i) => ({ match, pick: say[picks[i]] })).filter((p) => p.pick).map((p) => ({ match: p.match, home: p.pick[0], away: p.pick[1] }));
+      assert.equal((await who('POST', `/leagues/${id}/predictions`, { predictions })).status, 200);
+    }
+    await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0");
+    await payWinners(web.db);
+    const { table } = (await a('GET', '/leagues/' + id)).data, label = `${kind} ${ada} ${tobi}`;
+    assert.equal(table[0].points, table[1].points, label);
+    for (const p of table) {
+      const count = (c) => [...(p.username === 'Ada' ? ada : tobi)].filter((x) => c.includes(x)).length;
+      assert.deepEqual([p.exact, p.difference, p.winner, p.wrong], [count('x'), count('d'), count('w'), count('o-')], label);
+    }
+    assert.deepEqual([(await a('GET', '/wallet')).data.balance, (await t('GET', '/wallet')).data.balance], money, label);
+    const top = money[0] === money[1] ? [] : [money[0] > money[1] ? 'Ada' : 'Tobi'];
+    assert.deepEqual(table.filter((p) => p.position === 1).map((p) => p.username), top.length ? top : ['Ada', 'Tobi'], label);
+    if (kind === 'duel') {
+      await giveTrophies(web.db, matches.length && (await web.db.get('SELECT MAX(kickoff) k FROM matches')).k + 3 * 3_600_000);
+      assert.deepEqual((await web.db.all("SELECT u.username FROM trophies t JOIN users u ON u.id = t.user_id WHERE t.source LIKE 'duel:%'")).map((x) => x.username), top, label);
+    }
+  }
 });
 
 function site(options = {}) {

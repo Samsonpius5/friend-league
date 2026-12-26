@@ -183,6 +183,7 @@ td { padding: 10px 6px; border-top: 1px solid var(--line); text-align: right; fo
 th:first-child, td:first-child { text-align: left; width: 42px; }
 th:nth-child(2), td:nth-child(2) { text-align: left; overflow-wrap: anywhere; }
 td:last-child { font-size: 22px; font-weight: 800; }
+@media (max-width: 480px), (min-width: 820px) { th { font-size: 12px; } th, td { padding-left: 4px; padding-right: 4px; } th:first-child, td:first-child { width: 34px; } td .face { display: none; } }
 .you td { font-weight: 700; background: var(--tint); }
 .you td:first-child { border-radius: 12px 0 0 12px; } .you td:last-child { border-radius: 0 12px 12px 0; }
 .place { display: inline-grid; place-items: center; width: 28px; height: 34px; border-radius: 7px; font-weight: 750; }

@@ -17,13 +17,17 @@ export const SCORE_SQL = `(CASE WHEN p.home = m.home_score AND p.away = m.away_s
   WHEN (p.home > p.away) = (m.home_score > m.away_score) AND (p.home < p.away) = (m.home_score < m.away_score) THEN ${POINTS.winner}
   ELSE ${POINTS.wrong} END)`;
 
-// Most points first, then most exact scores. A full tie shares the same position.
+// How many of each kind a player got. The four numbers in POINTS must stay different from each other.
+export const COUNTS_SQL = ['exact', 'difference', 'winner'].map((kind) => `COALESCE(SUM(${SCORE_SQL} = ${POINTS[kind]}), 0) ${kind}`).join(', ');
+
+// Who is higher: most points, then most exact scores, then most right goal differences, then most right winners.
+// Players who are equal on all of them share the same position.
+const ORDER = ['points', 'exact', 'difference', 'winner'];
+const compare = (a, b) => ORDER.map((key) => (b[key] ?? 0) - (a[key] ?? 0)).find(Boolean) ?? 0;
 export function rank(players) {
-  const sorted = [...players].sort((a, b) =>
-    b.points - a.points || b.exact - a.exact || a.username.localeCompare(b.username));
+  const sorted = [...players].sort((a, b) => compare(a, b) || a.username.localeCompare(b.username));
   sorted.forEach((p, i) => {
-    const above = sorted[i - 1];
-    p.position = above && above.points === p.points && above.exact === p.exact ? above.position : i + 1;
+    p.position = i && !compare(sorted[i - 1], p) ? sorted[i - 1].position : i + 1;
   });
   return sorted;
 }

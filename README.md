@@ -11,7 +11,7 @@ Free to play: no money is involved.
 | Right winner only | 1 | 5-0 |
 | Wrong result | 0 | 0-1 |
 
-A draw with the wrong score (1-1 when it ends 2-2) earns 3. Ties are split by the most exact scores.
+A draw with the wrong score (1-1 when it ends 2-2) earns 3. If players have the same points, the most exact scores goes first, then the most right goal differences, then the most right winners. Only if all of those are equal do they share the place (`rank` in `src/scoring.js`). A missed match counts as wrong.
 Players can add a score until kick-off, and change a saved one until 30 minutes before it (`EDIT_STOP` in `src/app.js`). Cup games count the 90-minute score.
 
 ## Start it

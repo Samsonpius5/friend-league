@@ -2,7 +2,7 @@
 import { checkKey, hashKey, hashToken, newCode, newToken } from './auth.js';
 import { addSamples, COMPETITIONS, countryOf, randomGoals } from './matches.js';
 import { isPushAddress, pushKey, sendPush } from './push.js';
-import { rank, score } from './scoring.js';
+import { POINTS, rank, score } from './scoring.js';
 import { monthOf, topPlayers } from './trophies.js';
 import { createSignIn } from './signin.js';
 import { balanceOf, callOff, giveBack, isShort, MAX_BALANCE, payWinners, stake, stateOf, withdraw } from './wallet.js';
@@ -650,21 +650,24 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     const predictions = await db.all('SELECT * FROM predictions WHERE league_id = ?', league.id);
 
     const players = new Map(members.map((m) => [m.id,
-      { username: m.username, trophies: m.trophies, you: m.id === user.id, points: 0, exact: 0, predicted: 0,
+      { username: m.username, trophies: m.trophies, you: m.id === user.id, points: 0, exact: 0, difference: 0, winner: 0, wrong: 0, predicted: 0,
         missing: matches.filter((x) => isOpen(x, now)).length }]));
+    const isDone = (m) => m.status === 'FINISHED' && m.home_score !== null && m.away_score !== null;
     const byMatch = new Map(matches.map((m) => [m.id, { ...m, picks: [] }]));
     for (const p of predictions) {
       const match = byMatch.get(p.match_id);
       const player = players.get(p.user_id);
       if (!player) continue; // left or was removed
-      const done = match.status === 'FINISHED' && match.home_score !== null && match.away_score !== null;
-      const points = done ? score(p, { home: match.home_score, away: match.away_score }) : null;
+      const points = isDone(match) ? score(p, { home: match.home_score, away: match.away_score }) : null;
       player.predicted++;
       if (isOpen(match, now)) player.missing--;
       player.points += points ?? 0;
-      if (done && p.home === match.home_score && p.away === match.away_score) player.exact++;
+      if (points) player[Object.keys(POINTS).find((kind) => POINTS[kind] === points)]++;
       match.picks.push({ username: player.username, you: player.you, home: p.home, away: p.away, points });
     }
+    // A missed match counts as wrong, so skipping one never looks better than trying.
+    const finished = matches.filter(isDone).length;
+    for (const p of players.values()) p.wrong = finished - p.exact - p.difference - p.winner;
     return {
       id: league.id, name: league.name, code: league.code, owner: league.owner_id === user.id,
       kind: league.kind, public: !!league.public, about: league.about, format: league.format, amounts: JSON.parse(league.amounts),

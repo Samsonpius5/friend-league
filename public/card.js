@@ -1,4 +1,6 @@
 // Draws the result picture people share on WhatsApp. It is made on the visitor's own phone or computer.
+import { edge } from './words.js';
+
 const FONT = '"Segoe UI Variable Display", system-ui, "Segoe UI", Roboto, sans-serif';
 const FACES = ['#ffcf33', '#ff8172', '#7de0c3', '#8fb0ff', '#ffb3dc', '#0f7a6c']; // same order as .f0 to .f5 in style.css
 
@@ -34,7 +36,7 @@ export function drawCard(data, site) {
 
   if (data.kind === 'duel') {
     const [a, b] = data.table;
-    write(!data.over ? 'Score so far' : a.points === b.points ? 'It’s a draw' : `${a.username} wins`, 80, 300, { size: 46, weight: 600 });
+    write(!data.over ? 'Score so far' : a.position === b.position ? 'It’s a draw' : `${a.username} wins${edge(a, b) && `, with ${edge(a, b)}`}`, 80, 300, { size: 46, weight: 600 });
     face(a.username, 270, 590, 125); face(b.username, 810, 590, 125);
     write(a.username, 270, 790, { size: 50, width: 430, align: 'center' });
     write(b.username, 810, 790, { size: 50, width: 430, align: 'center' });

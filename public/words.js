@@ -36,16 +36,28 @@ export const rules = {
   ],
 };
 
+export const sharesOf = (format) => rules.league.find((r) => r.format === format)?.shares;
+
+// How many people at the bottom pay someone at the top.
+export const payersIn = (format, players) => ({ lastfirst: 1, pairs: players >= 4 ? 2 : 1 }[format] ?? 0);
+
+// Who is ahead when two people have the same points. The order itself is in src/scoring.js.
+const TIE = 'Same points? More exact scores wins, then more right goal differences, then more right winners.';
+export const ties = (format) => `${TIE}${format === 'duel' ? ' If all of that is equal, you both get your money back.'
+  : sharesOf(format) ? ' If all of that is equal, they share the money equally.'
+    : payersIn(format, 4) ? ' If all of that is equal, that money goes back.' : ''}`;
+// What put a above b, for the result of a one-on-one.
+export const edge = (a, b) => (a.points !== b.points ? '' : a.exact !== b.exact ? 'more exact scores'
+  : a.difference !== b.difference ? 'more right goal differences' : 'more right winners');
+
 // What people read wherever there is an amount. The wallet only holds play money, so keep the demo line
 // until real payments work: without it people would think they had paid, or were owed money.
 export const pay = {
   how: 'Your stake leaves your wallet when you join. When the results are in, the site pays the winners.',
   demo: 'Play money only: no real money is taken or paid.',
-  duel: 'You both predict the score, and whoever gets more points wins. Say you pick Man United and your friend picks Chelsea: if Man United win, you take it all. If you both pick the same team, the closer score wins. A draw between you gives you both your money back. Changed your mind? Either of you can take your money back until 30 minutes before the first match.',
+  duel: 'You both predict the score, and whoever gets more points wins. Say you pick Man United and your friend picks Chelsea: if Man United win, you take it all. If you both pick the same team, the closer score wins. ' + ties('duel') + ' Changed your mind? Either of you can take your money back until 30 minutes before the first match.',
   own: 'The site can\u2019t tell who wins with your own rules, so everyone gets their stake back at the end.',
 };
-
-export const sharesOf = (format) => rules.league.find((r) => r.format === format)?.shares;
 
 // Who gets what percent. Players who tie split the shares of the places they cover.
 export function shareOut(shares, table) {
@@ -55,9 +67,6 @@ export function shareOut(shares, table) {
     return { username: p.username, percent };
   }).filter((p) => p.percent > 0);
 }
-
-// How many people at the bottom pay someone at the top.
-export const payersIn = (format, players) => ({ lastfirst: 1, pairs: players >= 4 ? 2 : 1 }[format] ?? 0);
 
 // What each person gets back when everyone put in the same amount. Whole naira only.
 export function payouts(format, table, amount) {

@@ -1,5 +1,5 @@
 // Gives out trophies and adds up the monthly top players list. Runs every 5 minutes.
-import { rank, SCORE_SQL } from './scoring.js';
+import { COUNTS_SQL, rank, SCORE_SQL } from './scoring.js';
 
 const DAY = 86_400_000;
 const MIN_FOR_WINNER = 3;  // a league needs this many people predicting before its winner gets a trophy
@@ -37,7 +37,7 @@ export async function giveTrophies(db, now = Date.now()) {
     LIMIT 4`, now - 14 * DAY);
   for (const l of leagues) {
     const players = rank(await db.all(`SELECT u.id, u.username, COALESCE(SUM(${SCORE_SQL}), 0) points,
-        COALESCE(SUM(p.home = m.home_score AND p.away = m.away_score), 0) exact
+        ${COUNTS_SQL}
       FROM members x JOIN users u ON u.id = x.user_id
         JOIN predictions p ON p.league_id = x.league_id AND p.user_id = x.user_id
         JOIN matches m ON m.id = p.match_id

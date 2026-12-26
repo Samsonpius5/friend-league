@@ -1,7 +1,7 @@
 // The front end: draws the pages and talks to /api/...
 import { drawCard } from './card.js';
 import { passwordKey } from './password.js';
-import { about, footer, headline, intro, points, rules, sharesOf, shareOut, payersIn, payouts, pay } from './words.js';
+import { about, footer, headline, intro, points, rules, sharesOf, shareOut, payersIn, payouts, pay, ties, edge } from './words.js';
 
 const $ = (selector) => document.querySelector(selector);
 const page = $('#page');
@@ -131,7 +131,7 @@ const deal = (l) => [price(l), isDuel(l) ? l.about : rules.league.find((x) => x.
 const facts = (l) => `<ul class="facts">${isDuel(l) ? (l.amounts?.[0] ? `<li><strong>${naira(l.amounts[0])}</strong> each (play money)</li>` : '') : `<li><strong>${l.members}</strong> ${l.members === 1 ? 'player' : 'players'}</li>
   <li>${l.amounts?.[0] ? `<strong>${naira(l.amounts[0])}</strong> each (play money)` : '<strong>Free</strong>'}</li>`}<li><strong>${l.matches}</strong> ${l.matches === 1 ? 'match' : 'matches'}</li></ul>`;
 const PAY = `${pay.how} ${pay.demo} 18+ only.`;
-const terms = (format) => (format === 'own' ? `${pay.own} ` : '') + PAY;
+const terms = (format) => `${format === 'own' ? pay.own : ties(format)} ${PAY}`;
 
 // A one-on-one has one rule only: a bet between two people. A league has a list to choose from.
 function ruleChoices(kind, now = '', format = null, amounts = null) {
@@ -228,7 +228,7 @@ function money(data) {
     return data.over && ['split2', 'split3'].includes(data.format) && players >= shares.length
       ? card('Who gets what', shareOut(shares, data.table).map((p) => line(p, `gets ${Number(p.percent.toFixed(1))}%`)), 'Ties share equally.') : '';
   }
-  const before = pay.how;
+  const before = `${data.format === 'own' ? '' : `${ties(data.format)} `}${pay.how}`;
   const after = !data.staked ? 'This league started before wallets, so no play money moved.'
     : data.paid ? 'Paid into their wallets.' : 'Going into their wallets in the next few minutes.';
   if (isDuel(data)) {
@@ -236,7 +236,7 @@ function money(data) {
     const pot = `<p>2 × ${naira(amount)} = <strong>${naira(amount * 2)}</strong></p>`;
     return `<section class="card stack treats"><div class="row between"><h2>The bet</h2><span class="demo">Play money</span></div>${pot}
       ${data.over && !winner ? '' : `<ul>${line(winner || 'The winner', `gets ${naira(amount * 2)}`)}</ul>`}
-      <p>${!data.over ? `If you draw, you both get your money back.${players < 2 ? ' If nobody accepts, yours comes back after the last match.' : ''}`
+      <p>${!data.over ? `${ties('duel')}${players < 2 ? ' If nobody accepts, yours comes back after the last match.' : ''}`
         : winner ? after : `${players < 2 ? 'Nobody accepted, so the money goes back.' : 'It’s a draw, so you both get your money back.'} ${after}`}</p><p>${pay.demo}</p>
       ${!data.staked || data.over || data.paid ? '' : Date.now() < data.cancelUntil ? `<p>Changed your mind? You have until ${when(data.cancelUntil)}.</p><button class="dark" id="cancel">Take my money back</button>`
         : '<p><strong>Locked in.</strong> It’s too late to take your money back.</p>'}</section>`;
@@ -463,7 +463,7 @@ async function join(code) {
   const invite = await api('/invite/' + encodeURIComponent(code));
   if (invite.ended && !invite.joined) throw new Error(isDuel(invite) ? 'This bet was called off or is over.' : 'This league is over.');
   if (isDuel(invite) && !invite.joined && invite.members > 1) throw new Error('Someone has already accepted this bet. Ask your friend to start a new one with you.');
-  if (invite.amounts && !invite.joined && !await ask(isDuel(invite) ? `Bet with ${invite.owner}?` : `Join ${invite.name}?`, isDuel(invite) ? `${deal(invite)} You both predict the score, and more points wins. If you draw, you both get your money back. ${Date.now() < invite.cancelUntil ? 'You can take your money back until 30 minutes before the first match.' : 'The first match starts in less than 30 minutes, so you can’t take your money back after this.'} ${pay.demo} 18+ only.` : `${deal(invite)} ${terms(invite.format)}`, isDuel(invite) ? 'Yes, I’m in' : 'I agree, join', '', isDuel(invite) ? 'No' : 'Go back')) return go('/');
+  if (invite.amounts && !invite.joined && !await ask(isDuel(invite) ? `Bet with ${invite.owner}?` : `Join ${invite.name}?`, isDuel(invite) ? `${deal(invite)} You both predict the score, and more points wins. ${ties('duel')} ${Date.now() < invite.cancelUntil ? 'You can take your money back until 30 minutes before the first match.' : 'The first match starts in less than 30 minutes, so you can’t take your money back after this.'} ${pay.demo} 18+ only.` : `${deal(invite)} ${terms(invite.format)}`, isDuel(invite) ? 'Yes, I’m in' : 'I agree, join', '', isDuel(invite) ? 'No' : 'Go back')) return go('/');
   if (!invite.joined && !await afford(invite.amounts?.[0])) return go('/');
   const { id } = await api('/join', { code, amount: invite.amounts?.[0] });
   notice('You’re in. Now predict your scores.');
@@ -690,7 +690,8 @@ function versus(data) {
   const you = data.table.find((p) => p.you), them = data.table.find((p) => !p.you);
   const side = (p, name) => `<div>${p ? face(p.username) : '<span class="face" aria-hidden="true">?</span>'}<strong>${name}</strong>
     <span>${p ? `${p.predicted} of ${data.matches.length} predicted` : 'Share the link below'}</span></div>`;
-  const result = !data.over || !them ? '' : you.points === them.points ? 'It’s a draw.' : you.points > them.points ? 'You won!' : `${safe(them.username)} won.`;
+  const won = them && you.position < them.position, why = them && edge(you, them);
+  const result = !data.over || !them ? '' : you.position === them.position ? 'It’s a draw.' : `${won ? 'You won' : `${safe(them.username)} won`}${why ? `, with ${why}.` : won ? '!' : '.'}`;
   return `<div class="versus">${side(you, 'You')}<b>${you.points}-${them?.points ?? 0}</b>${side(them, them ? safe(them.username) : 'Waiting')}</div>${result ? `<p class="result">${result}</p>` : ''}`;
 }
 
@@ -714,9 +715,11 @@ async function league(id) {
       ${hasResults ? `<button class="${canRematch ? 'ghost' : ''}" id="share">Share ${data.over ? 'the result' : 'the score'}</button>` : ''}</div>` : '';
     page.innerHTML = hero(safe(data.name), [data.about && safe(data.about), price(data), open ? `You have ${plural(open, 'match')} left to predict.` : ''].filter(Boolean).join('<br>'), (duel ? versus(data) : '') + buttons)
       + `<div class="wide"><div class="wrap split league${open || duel ? ' matches-first' : ''}">
-        <aside class="stack">${treats(data)}${money(data)}${duel ? '' : `<section class="card"><h2>Table</h2>
-          <table><thead><tr><th>#</th><th>Player</th><th>Exact</th><th>Points</th></tr></thead><tbody>
-          ${data.table.map((p) => `<tr${p.you ? ' class="you"' : ''}><td><span class="place${p.points && p.position <= ({ top3: 3, pairs: 2, split2: 2, split3: 3 }[data.format] ?? 1) ? ` m${p.position}` : ''}">${p.position}</span></td><td>${playerLink(p)}</td><td>${p.exact}</td><td>${p.points}</td></tr>`).join('')}</tbody></table></section>`}
+        <aside class="stack">${treats(data)}${money(data)}${duel && !hasResults ? '' : `<section class="card"><h2>Table</h2>
+          <table><thead><tr><th>#</th><th>Player</th><th>Exact</th><th>Diff</th><th>Win</th><th>Wrong</th><th>Pts</th></tr></thead><tbody>
+          ${data.table.map((p) => `<tr${p.you ? ' class="you"' : ''}><td><span class="place${p.points && p.position <= ({ top3: 3, pairs: 2, split2: 2, split3: 3 }[data.format] ?? 1) ? ` m${p.position}` : ''}">${p.position}</span></td><td>${playerLink(p)}</td><td>${p.exact}</td><td>${p.difference}</td><td>${p.winner}</td><td>${p.wrong}</td><td>${p.points}</td></tr>`).join('')}</tbody></table>
+          <p class="soft">Exact: exact scores. Diff: right goal difference. Win: right winner only. Wrong: wrong or missed.</p>
+          <p class="soft">${ties(duel ? 'duel' : data.amounts ? data.format : '')}</p></section>`}
           ${canInvite ? `<section class="invite"><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2><output>${safe(data.code)}</output>
             <div class="row"><a class="button" href="https://wa.me/?text=${encodeURIComponent(message)}" target="_blank" rel="noopener">Share on WhatsApp</a>
             <button class="ghost" id="copy">Copy link</button></div></section>` : ''}
