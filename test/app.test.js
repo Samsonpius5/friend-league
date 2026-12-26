@@ -280,8 +280,7 @@ test('a rematch brings the same players', async () => {
   const duel = await start('duel'), group = await start('league');
   const again = (who, rematch) => who('POST', '/leagues', { rematch, name: 'Two', matches: [matches[1].id], ...(rematch === duel ? { amounts: [500] } : {}) });
   assert.equal((await again(ada, duel)).status, 400, 'not before it ends');
-  assert.equal((await tobi('POST', `/leagues/${duel}/remove`, { username: 'Tobi' })).status, 200, 'can back out before kick-off');
-  await tobi('POST', '/join', { code: (await ada('GET', '/leagues/' + duel)).data.code });
+  assert.equal((await tobi('POST', `/leagues/${duel}/remove`, { username: 'Tobi' })).status, 400, 'a bet is called off, not left');
   forward(matches[0].kickoff - Date.UTC(2027, 0, 1));
   assert.equal((await tobi('POST', `/leagues/${duel}/remove`, { username: 'Tobi' })).status, 400, 'cannot run once it starts');
   await db.run("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0 WHERE id = ?", matches[0].id);
@@ -768,4 +767,54 @@ test('a bet link shared with a group goes to the first person who says yes', asy
   assert.deepEqual(wallets.sort((a, b) => a - b), [9000, ...Array(7).fill(10000)], 'only the one who got in pays');
   assert.equal((await ada('GET', '/leagues/' + id)).data.table.length, 2);
   assert.equal((await group[0]('GET', '/invite/' + code)).data.members, 2);
+});
+
+test('either person can call off a bet until 30 minutes before kick-off, and both get their money back', async () => {
+  const web = site(), p = {};
+  for (const n of ['Ada', 'Tobi', 'Kemi']) { p[n] = web.player(); await p[n]('POST', '/signup', { username: n, key: 'a'.repeat(64) }); }
+  const [match] = (await p.Ada('GET', '/matches')).data;
+  const money = () => Promise.all(['Ada', 'Tobi', 'Kemi'].map(async (n) => (await p[n]('GET', '/wallet')).data.balance));
+  const make = async (join, extra = { kind: 'duel' }) => {
+    const { id } = (await p.Ada('POST', '/leagues', { name: 'Bet', amounts: [1000], matches: [match.id], ...extra })).data;
+    const { code } = (await p.Ada('GET', '/leagues/' + id)).data;
+    if (join) await p.Tobi('POST', '/join', { code });
+    return { id, code };
+  };
+  const cancel = (n, id) => p[n]('POST', `/leagues/${id}/cancel`, {});
+
+  const alone = await make(false);
+  assert.equal((await cancel('Kemi', alone.id)).status, 404, 'strangers cannot');
+  assert.equal((await cancel('Ada', alone.id)).status, 200);
+  assert.deepEqual(await money(), [10000, 10000, 10000]);
+  assert.equal((await p.Tobi('GET', '/invite/' + alone.code)).data.ended, true);
+  assert.equal((await p.Tobi('POST', '/join', { code: alone.code })).status, 400, 'nobody can accept it any more');
+  assert.equal((await cancel('Ada', alone.id)).status, 404);
+
+  const both = await make(true);
+  await p.Ada('POST', `/leagues/${both.id}/predictions`, { predictions: [{ match: match.id, home: 1, away: 0 }] });
+  assert.deepEqual(await money(), [9000, 9000, 10000]);
+  assert.equal((await cancel('Tobi', both.id)).status, 200, 'the one who accepted can too');
+  assert.deepEqual(await money(), [10000, 10000, 10000], 'both stakes come back');
+  assert.equal((await p.Ada('GET', '/leagues')).data.length, 0);
+  assert.equal((await p.Ada('GET', '/wallet')).data.lines[0].kind, 'cancel');
+  assert.equal((await p.Ada('GET', '/wallet')).data.playing, 0);
+
+  const twice = await make(true);
+  await Promise.all([cancel('Ada', twice.id), cancel('Tobi', twice.id)]);
+  assert.deepEqual(await money(), [10000, 10000, 10000], 'both pressing at once returns it once');
+
+  const group = await make(true, { format: 'winner' });
+  assert.equal((await cancel('Ada', group.id)).status, 400, 'only for one-on-ones');
+
+  const late = await make(true);
+  web.forward(match.kickoff - 30 * 60_000 - Date.UTC(2027, 0, 1) - 1);
+  assert.equal((await p.Ada('GET', '/leagues/' + late.id)).data.cancelUntil, match.kickoff - 30 * 60_000);
+  const lastSecond = await make(true);
+  assert.equal((await cancel('Ada', lastSecond.id)).status, 200);
+  web.forward(1);
+  assert.equal((await cancel('Ada', late.id)).status, 400, 'locked in');
+  assert.equal((await cancel('Tobi', late.id)).status, 400);
+  await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0 WHERE id = ?", match.id);
+  await payWinners(web.db); await giveTrophies(web.db, match.kickoff + 3 * 3_600_000);
+  assert.deepEqual(await money(), [10000, 10000, 10000], 'called-off bets are never paid again');
 });

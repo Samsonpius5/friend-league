@@ -29,6 +29,17 @@ export const giveBack = (user, league, now) => [`INSERT INTO wallet (user_id, le
   SELECT user_id, league_id, 'back', -SUM(amount), ? FROM wallet WHERE user_id = ? AND league_id = ?
   GROUP BY user_id, league_id HAVING SUM(amount) < 0`, now, user, league];
 
+// Calls off a one-on-one bet: everyone gets their stake back, and the bet disappears for both people.
+// The line in paid_leagues also stops anyone from accepting it later.
+export const callOff = (league, now) => [
+  ['INSERT INTO paid_leagues VALUES (?) ON CONFLICT DO NOTHING', league],
+  [`INSERT INTO wallet (user_id, league_id, kind, amount, time)
+    SELECT user_id, league_id, 'cancel', -SUM(amount), ? FROM wallet WHERE league_id = ?
+    GROUP BY user_id, league_id HAVING SUM(amount) < 0`, now, league],
+  ['DELETE FROM predictions WHERE league_id = ?', league],
+  ['DELETE FROM members WHERE league_id = ?', league],
+];
+
 // staked: does this league use wallets? Leagues made before wallets existed don't.
 export const stateOf = async (db, league) => {
   const s = await db.get(`SELECT EXISTS (SELECT 1 FROM wallet WHERE league_id = ?) staked,

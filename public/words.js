@@ -10,7 +10,7 @@ export const about = `<section class="block"><h2>Two ways to play</h2>
       <a class="button light" href="#/new/league">Create a league</a></article>
     <article class="way way-duel"><h3>One-on-one</h3>
       <p>A private bet between you and a friend you know, wherever you both are. You each put in the same play money, and the winner takes it all.</p>
-      <a class="button dark" href="#/new/duel">Challenge with a friend</a></article>
+      <a class="button dark" href="#/new/duel">Challenge your friend</a></article>
   </div></section>
 <section class="block"><h2>How it works</h2>
   <ol class="steps">
@@ -41,7 +41,7 @@ export const rules = {
 export const pay = {
   how: 'Your stake leaves your wallet when you join. When the results are in, the site pays the winners.',
   demo: 'Play money only: no real money is taken or paid.',
-  duel: 'You both predict the score, and whoever gets more points wins. Say you pick Man United and your friend picks Chelsea: if Man United win, you take it all. If you both pick the same team, the closer score wins. A draw between you gives you both your money back.',
+  duel: 'You both predict the score, and whoever gets more points wins. Say you pick Man United and your friend picks Chelsea: if Man United win, you take it all. If you both pick the same team, the closer score wins. A draw between you gives you both your money back. Changed your mind? Either of you can take your money back until 30 minutes before the first match.',
   own: 'The site can\u2019t tell who wins with your own rules, so everyone gets their stake back at the end.',
 };
 
