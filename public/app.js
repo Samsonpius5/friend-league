@@ -49,12 +49,13 @@ function onSubmit(selector, action) {
   });
 }
 // extra: something more to show in the box, such as a list to choose from.
-function ask(title, text, yes, extra = '') {
+function ask(title, text, yes, extra = '', no = 'Go back') {
   $('#confirm-extra').replaceChildren();
   if (extra instanceof Node) $('#confirm-extra').append(extra); else $('#confirm-extra').innerHTML = extra;
   $('#confirm-title').textContent = title;
   $('#confirm-text').textContent = text;
   $('#confirm-yes').textContent = yes;
+  $('#confirm-no').textContent = no;
   const box = $('#confirm');
   box.returnValue = '';
   box.showModal();
@@ -133,11 +134,9 @@ const PAY = `${pay.how} ${pay.demo} 18+ only.`;
 const terms = (format) => (format === 'own' ? `${pay.own} ` : '') + PAY;
 
 // A one-on-one has one rule only: a bet between two people. A league has a list to choose from.
-function ruleChoices(kind, now = '', format = null, amounts = null, friend = '') {
+function ruleChoices(kind, now = '', format = null, amounts = null) {
   if (kind === 'duel') {
-    return `<div class="stack"><label>Your friend’s username<input name="friend" maxlength="20" autocomplete="off" autocapitalize="none" value="${safe(friend)}">
-        <span class="soft">Only they can accept. Not on the site yet? Leave it empty and send the link to them alone, because the first person to open it can accept.</span></label>
-      <label>You each put in (₦)<input inputmode="numeric" data-amount="duel" maxlength="9" autocomplete="off" placeholder="For example 1000" value="${amounts?.[0] || ''}"></label>
+    return `<div class="stack"><label>You each put in (₦)<input inputmode="numeric" data-amount="duel" maxlength="9" autocomplete="off" placeholder="For example 1000" value="${amounts?.[0] || ''}"></label>
       <p class="soft">${pay.duel}</p><p class="soft">${PAY}</p></div>`;
   }
   const list = rules.league.map((r) => ({ ...r, about: `${r.title}. ${r.text}` }));
@@ -159,7 +158,7 @@ function readRule(kind) {
   const text = box.value.replace(/[₦,\s]/g, '');
   if (!Number(text) && /^\d*$/.test(text)) { box.focus(); throw new Error(duel ? 'Type how much you each put in.' : 'Type how much each person puts in, or choose “Just for fun”.'); }
   if (!/^\d+$/.test(text)) { box.focus(); throw new Error('Write the amount as a whole number, like 1000.'); }
-  return { about, ...(duel ? { friend: $('[name=friend]').value.trim() } : { format: rule?.format ?? 'own' }), amounts: [Number(text)] };
+  return { about, format: duel ? undefined : rule?.format ?? 'own', amounts: [Number(text)] };
 }
 
 // Checks the wallet before someone puts play money in, and offers to add what is missing.
@@ -460,8 +459,8 @@ async function myAccount() {
 
 async function join(code) {
   const invite = await api('/invite/' + encodeURIComponent(code));
-  if (invite.friend && !invite.joined && invite.friend !== me) throw new Error(`This bet is only for ${invite.friend}.`);
-  if (invite.amounts && !invite.joined && !await ask(isDuel(invite) ? `Accept ${invite.owner}’s bet?` : `Join ${invite.name}?`, isDuel(invite) ? `${deal(invite)} You both predict the score, and more points wins. If you draw, you both get your money back. ${pay.demo} 18+ only.` : `${deal(invite)} ${terms(invite.format)}`, isDuel(invite) ? 'I accept' : 'I agree, join')) return go('/');
+  if (isDuel(invite) && !invite.joined && invite.members > 1) throw new Error('Someone has already accepted this bet. Ask your friend to start a new one with you.');
+  if (invite.amounts && !invite.joined && !await ask(isDuel(invite) ? `Bet with ${invite.owner}?` : `Join ${invite.name}?`, isDuel(invite) ? `${deal(invite)} You both predict the score, and more points wins. If you draw, you both get your money back. ${pay.demo} 18+ only.` : `${deal(invite)} ${terms(invite.format)}`, isDuel(invite) ? 'Yes, I’m in' : 'I agree, join', '', isDuel(invite) ? 'No' : 'Go back')) return go('/');
   if (!invite.joined && !await afford(invite.amounts?.[0])) return go('/');
   const { id } = await api('/join', { code, amount: invite.amounts?.[0] });
   notice('You’re in. Now predict your scores.');
@@ -638,7 +637,7 @@ async function create(kind, old) {
       + `<div class="wide"><form id="new" class="wrap stack">
       <div class="split"><section class="card stack">
         <label>${duel ? 'Challenge name' : 'League name'}<input name="name" minlength="2" maxlength="40" placeholder="${duel ? 'Weekend showdown' : 'Sunday Ballers'}" value="${safe(last ? nextRound(last.name) : '')}" required></label>
-        <h2>${duel ? 'Your bet' : 'What are the rules?'}</h2><p class="soft">${duel ? 'Your friend sees this before they accept.' : 'People see this before they join.'}</p>${ruleChoices(kind, last?.about, last?.format, last?.amounts, again[0])}</section>
+        <h2>${duel ? 'Your bet' : 'What are the rules?'}</h2><p class="soft">${duel ? 'Only people you give the link or code to can see it. The first one to say yes is in.' : 'People see this before they join.'}</p>${ruleChoices(kind, last?.about, last?.format, last?.amounts)}</section>
       ${again.length ? `<section class="card stack"><h2>Playing again</h2><p class="names">${again.map((n) => `<span class="with-face">${face(n)}${safe(n)}</span>`).join('')}</p>
         <p class="soft">${duel ? 'Send them the link once it’s made, so they can accept the new bet.' : 'They’re added for you, and will see it on their home page. If you set an amount, send them the link instead, so everyone agrees first.'}</p></section>` : ''}
       ${duel ? '' : `<fieldset class="card stack"><legend>Who can join?</legend>
@@ -689,7 +688,7 @@ function versus(data) {
   const side = (p, name) => `<div>${p ? face(p.username) : '<span class="face" aria-hidden="true">?</span>'}<strong>${name}</strong>
     <span>${p ? `${p.predicted} of ${data.matches.length} predicted` : 'Share the link below'}</span></div>`;
   const result = !data.over || !them ? '' : you.points === them.points ? 'It’s a draw.' : you.points > them.points ? 'You won!' : `${safe(them.username)} won.`;
-  return `<div class="versus">${side(you, 'You')}<b>${you.points}-${them?.points ?? 0}</b>${side(them, them ? safe(them.username) : data.friend ? `Waiting for ${safe(data.friend)}` : 'Waiting')}</div>${result ? `<p class="result">${result}</p>` : ''}`;
+  return `<div class="versus">${side(you, 'You')}<b>${you.points}-${them?.points ?? 0}</b>${side(them, them ? safe(them.username) : 'Waiting')}</div>${result ? `<p class="result">${result}</p>` : ''}`;
 }
 
 async function league(id) {
@@ -738,7 +737,7 @@ async function league(id) {
 
     const click = (selector, action) => document.querySelectorAll(selector).forEach((b) => { b.onclick = () => attempt(b, () => action(b)); });
     click('#rules', async () => {
-      if (!await ask(duel ? 'Change the bet' : 'Change the rules', duel ? 'You can do this until your friend accepts.' : 'You can do this until the first match starts.', 'Save', ruleChoices(data.kind, data.about, data.format, data.amounts, data.friend ?? ''))) return;
+      if (!await ask(duel ? 'Change the bet' : 'Change the rules', duel ? 'You can do this until your friend accepts.' : 'You can do this until the first match starts.', 'Save', ruleChoices(data.kind, data.about, data.format, data.amounts))) return;
       const rule = readRule(data.kind);
       if (!await afford(rule.amounts?.[0], data.staked ? data.amounts?.[0] : 0)) return;
       await api(`/leagues/${data.id}/rules`, rule);

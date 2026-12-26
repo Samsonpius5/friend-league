@@ -86,7 +86,7 @@ Your own public leagues come first, marked "Yours". The rest are ordered by acti
 
 ## One-on-one
 
-"Challenge with a friend" is always a private play-money bet between two people. Both put in the same amount, and whoever scores more points takes it all. A draw gives both their money back. It is never listed on Discover. The maker can type a friend's username, and then only that person can accept. Without one, the first person with the link can. For more than two people, make a league.
+"Challenge with a friend" is always a private play-money bet between two people. Both put in the same amount, and whoever scores more points takes it all. A draw gives both their money back. It is never listed on Discover. Anyone the maker gives the link or code to can say yes or no, and the first person to say yes is in. For more than two people, make a league.
 
 ## The play-money wallet
 

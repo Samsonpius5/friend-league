@@ -44,8 +44,6 @@ function readBet(amounts) {
   if (!Array.isArray(amounts) || !amounts[0]) throw new Problem('Type how much you each put in.');
   return readAmounts('winner', amounts);
 }
-// The person a one-on-one was made for, if they were named.
-const FRIEND = '(SELECT f.username FROM duel_friends d JOIN users f ON f.id = d.user_id WHERE d.league_id = l.id) friend';
 const AMOUNTS = '(SELECT json_array(first, second) FROM league_amounts WHERE league_id = l.id) amounts';
 
 export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn(), siteOwner = '', get = fetch }) {
@@ -97,15 +95,6 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       if (!isShort(error)) throw error;
       throw new Problem(`You only have \u20A6${(await balanceOf(db, user.id)).toLocaleString('en-NG')} play money. Add more in your wallet first.`);
     }
-  }
-  // Finds the friend someone wants to bet with. Empty means they haven't joined the site yet, so the link decides.
-  async function readFriend(name, user) {
-    const username = String(name ?? '').trim();
-    if (!username) return null;
-    const friend = await db.get('SELECT id FROM users WHERE username = ?', username);
-    if (!friend) throw new Problem('Nobody here has that username. Check it with your friend, or leave it empty and send them the link.');
-    if (friend.id === user.id) throw new Problem('That\u2019s you. Type your friend\u2019s username.');
-    return friend.id;
   }
   const backAddress = (request, name) => `${new URL(request.url).origin}/api/auth/${name}/back`;
 
@@ -228,7 +217,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
 
     // Anyone with the code can see what they are being invited to.
     'GET /api/invite/:id': async ({ id, user }) => {
-      const league = await db.get(`SELECT l.name, u.username owner, ${AMOUNTS}, ${FRIEND},
+      const league = await db.get(`SELECT l.name, u.username owner, ${AMOUNTS},
         EXISTS (SELECT 1 FROM members WHERE league_id = l.id AND user_id = ?) joined, COALESCE(i.kind, 'league') kind, COALESCE(i.about, '') about,
         (SELECT format FROM league_rules WHERE league_id = l.id) format,
         (SELECT COUNT(*) FROM members WHERE league_id = l.id) members,
@@ -337,7 +326,6 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const about = duel ? '' : String(body.about ?? '').trim().slice(0, ABOUT_LENGTH);
       const format = duel ? 'winner' : FORMATS.includes(body.format) ? body.format : null;
       const amounts = duel ? readBet(body.amounts) : readAmounts(format, body.amounts);
-      const friend = duel ? await readFriend(body.friend, user) : null;
       const ids = [...new Set(Array.isArray(body.matches) ? body.matches.map(String) : [])];
       if (name.length < 2) throw new Problem(`Give your ${kind === 'duel' ? 'challenge' : 'league'} a name.`);
       if (!ids.length) throw new Problem('Pick at least one match.');
@@ -354,7 +342,6 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         ['INSERT INTO league_info SELECT id, ?, ?, ? FROM leagues WHERE code = ?', kind, !duel && body.public === true ? 1 : 0, about, code],
         ...(format ? [['INSERT INTO league_rules SELECT id, ? FROM leagues WHERE code = ?', format, code]] : []),
         ...(amounts ? [['INSERT INTO league_amounts SELECT id, ?, ? FROM leagues WHERE code = ?', ...amounts, code], stake(user.id, code, amounts[0], clock())] : []),
-        ...(friend ? [['INSERT INTO duel_friends SELECT id, ? FROM leagues WHERE code = ?', friend, code]] : []),
         // With an amount, everyone has to agree again by joining, so nobody is added for them.
         ...(old && !amounts ? [
           [`INSERT INTO members SELECT l.id, o.user_id, l.created FROM members o JOIN leagues l ON l.code = ?
@@ -370,14 +357,13 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
 
     'POST /api/join': async ({ user, body }) => {
       needs(user);
-      const league = await db.get(`SELECT l.id, l.code, i.kind, ${FRIEND}, (SELECT first FROM league_amounts WHERE league_id = l.id) amount
+      const league = await db.get(`SELECT l.id, l.code, i.kind, (SELECT first FROM league_amounts WHERE league_id = l.id) amount
         FROM leagues l LEFT JOIN league_info i ON i.league_id = l.id WHERE l.code = ?`, String(body.code ?? '').trim().toUpperCase());
       if (!league) throw new Problem('No league has that code. Check it with your friend.', 404);
       if (await isMember(league.id, user)) return { data: { id: league.id } };
       if (await db.get('SELECT 1 FROM banned WHERE league_id = ? AND user_id = ?', league.id, user.id)) {
         throw new Problem('The owner removed you, so you can\u2019t join this one.', 403);
       }
-      if (league.friend && league.friend !== user.username) throw new Problem(`This bet is only for ${league.friend}.`, 403);
       const duel = league.kind === 'duel';
       if (duel && await db.get(`SELECT 1 FROM league_matches x JOIN matches m ON m.id = x.match_id
         WHERE x.league_id = ? AND m.kickoff <= ?`, league.id, clock())) {
@@ -454,7 +440,6 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const about = duel ? '' : String(body.about ?? '').trim().slice(0, ABOUT_LENGTH);
       const format = duel ? 'winner' : body.format;
       const amounts = duel ? readBet(body.amounts) : readAmounts(format, body.amounts);
-      const friend = duel ? await readFriend(body.friend ?? league.friend, user) : null;
       const { n } = await db.get('SELECT COUNT(*) n FROM members WHERE league_id = ?', league.id);
       if (n > 1 && (league.amounts || amounts)) {
         throw new Problem('Someone has joined already, so rules with an amount can\u2019t change now.');
@@ -464,8 +449,6 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const same = staked && JSON.parse(league.amounts)?.[0] === amounts?.[0];
       await spend(user, [
         ['DELETE FROM league_amounts WHERE league_id = ?', league.id],
-        ['DELETE FROM duel_friends WHERE league_id = ?', league.id],
-        ...(friend ? [['INSERT INTO duel_friends VALUES (?, ?)', league.id, friend]] : []),
         ...(amounts ? [['INSERT INTO league_amounts VALUES (?, ?, ?)', league.id, ...amounts]] : []),
         ...(same ? [] : [giveBack(user.id, league.id, clock()), ...(amounts ? [stake(user.id, league.code, amounts[0], clock())] : [])]),
         [`INSERT INTO league_info (league_id, kind, about) VALUES (?, 'league', ?)
@@ -630,7 +613,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
 
   async function findLeague(id, user) {
     const league = await db.get(`SELECT l.*, COALESCE(i.kind, 'league') kind, COALESCE(i.public, 0) public,
-      COALESCE(i.about, '') about, ${AMOUNTS}, ${FRIEND},
+      COALESCE(i.about, '') about, ${AMOUNTS},
       (SELECT format FROM league_rules WHERE league_id = l.id) format FROM leagues l LEFT JOIN league_info i ON i.league_id = l.id WHERE l.id = ?`, Number(id) || 0);
     if (!league || !await isMember(league.id, user)) throw new Problem('You are not in this league.', 404);
     return league;
@@ -663,7 +646,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     return {
       id: league.id, name: league.name, code: league.code, owner: league.owner_id === user.id,
       kind: league.kind, public: !!league.public, about: league.about, format: league.format, amounts: JSON.parse(league.amounts),
-      friend: league.friend, over: isOver(matches), ...await stateOf(db, league.id),
+      over: isOver(matches), ...await stateOf(db, league.id),
       removed: league.owner_id !== user.id ? [] : (await db.all(`SELECT u.username FROM banned b
         JOIN users u ON u.id = b.user_id WHERE b.league_id = ?`, league.id)).map((r) => r.username),
       table: rank([...players.values()]),

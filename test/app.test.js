@@ -750,26 +750,22 @@ test('a one-on-one bet pays the winner both stakes, and gives them back on a dra
   }
 });
 
-test('a bet made for one friend can only be accepted by that friend', async () => {
-  const web = site(), p = {};
-  for (const n of ['Ada', 'Tobi', 'Kemi']) { p[n] = web.player(); await p[n]('POST', '/signup', { username: n, key: 'a'.repeat(64) }); }
-  const match = (await p.Ada('GET', '/matches')).data[0].id;
-  const make = (friend) => p.Ada('POST', '/leagues', { kind: 'duel', name: 'Bet', amounts: [1000], friend, matches: [match] });
-  assert.equal((await make('Nobody1')).status, 400);
-  assert.equal((await make('ada')).status, 400, 'not yourself');
-  assert.equal((await p.Ada('GET', '/wallet')).data.balance, 10000);
-  const { id } = (await make(' tobi ')).data, see = async () => (await p.Ada('GET', '/leagues/' + id)).data;
-  const { code, friend } = await see();
-  assert.equal(friend, 'Tobi');
-  assert.equal((await p.Kemi('GET', '/invite/' + code)).data.friend, 'Tobi');
-  assert.equal((await p.Kemi('POST', '/join', { code })).status, 403);
-  assert.equal((await p.Kemi('GET', '/wallet')).data.balance, 10000, 'and nothing is taken');
-  const change = (body) => p.Ada('POST', `/leagues/${id}/rules`, { amounts: [1000], ...body });
-  await change({});
-  assert.equal((await see()).friend, 'Tobi', 'changing the amount keeps the friend');
-  await change({ friend: 'Kemi' });
-  assert.equal((await p.Tobi('POST', '/join', { code })).status, 403);
-  assert.equal((await p.Kemi('POST', '/join', { code })).status, 200);
-  const open = (await make('')).data.id;
-  assert.equal((await p.Tobi('POST', '/join', { code: (await p.Ada('GET', '/leagues/' + open)).data.code })).status, 200, 'with no name, the link is enough');
+test('a bet link shared with a group goes to the first person who says yes', async () => {
+  const web = site(), ada = web.player();
+  await ada('POST', '/signup', { username: 'Ada', key: 'a'.repeat(64) });
+  const match = (await ada('GET', '/matches')).data[0].id;
+  const { id } = (await ada('POST', '/leagues', { kind: 'duel', name: 'Bet', amounts: [1000], matches: [match] })).data;
+  const { code } = (await ada('GET', '/leagues/' + id)).data;
+  const group = await Promise.all(Array.from({ length: 8 }, async (_, i) => {
+    const p = web.player();
+    await p('POST', '/signup', { username: 'Guy_' + i, key: 'a'.repeat(64) });
+    return p;
+  }));
+  assert.equal((await group[0]('GET', '/invite/' + code)).data.members, 1, 'looking at the link takes nothing');
+  const said = await Promise.all(group.map((p) => p('POST', '/join', { code, amount: 1000 })));
+  assert.equal(said.filter((r) => r.status === 200).length, 1);
+  const wallets = await Promise.all(group.map(async (p) => (await p('GET', '/wallet')).data.balance));
+  assert.deepEqual(wallets.sort((a, b) => a - b), [9000, ...Array(7).fill(10000)], 'only the one who got in pays');
+  assert.equal((await ada('GET', '/leagues/' + id)).data.table.length, 2);
+  assert.equal((await group[0]('GET', '/invite/' + code)).data.members, 2);
 });
