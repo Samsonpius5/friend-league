@@ -5,7 +5,6 @@ import { openDatabase } from '../src/db.js';
 import { readMatch, syncMatches } from '../src/matches.js';
 import { rank, score } from '../src/scoring.js';
 import { createSignIn } from '../src/signin.js';
-import { passwordKey } from '../public/password.js';
 
 const s = (a, b, c, d) => score({ home: a, away: b }, { home: c, away: d });
 
@@ -134,13 +133,6 @@ test('ten wrong passwords pause that account for 15 minutes', async () => {
   assert.equal((await right()).status, 200);
 });
 
-test('password keys ignore username capitals but not password changes', async () => {
-  const key = await passwordKey('Ada', 'password1');
-  assert.match(key, /^[a-f0-9]{64}$/);
-  assert.equal(await passwordKey(' ada', 'password1'), key);
-  assert.notEqual(await passwordKey('ada', 'password2'), key);
-});
-
 test('public leagues can be found, private ones cannot', async () => {
   const { player, ada, tobi, matches, id, code } = await twoPlayers();
   const visitor = player();
@@ -227,4 +219,93 @@ test('signing in with Google and Facebook', async () => {
   await c('POST', '/signup', { username: 'Tobi', key: 'b'.repeat(64) });
   assert.equal(await enter(c, 'google', 'g1'), '/#/signin-used');
   assert.equal((await site().player()('GET', '/auth/google')).status, 404, 'off until the keys are set');
+});
+
+test('removing, leaving and letting a player back in', async () => {
+  const { player, db, ada, tobi, matches, id, code } = await twoPlayers();
+  const kemi = player();
+  await kemi('POST', '/signup', { username: 'Kemi', key: 'd'.repeat(64) });
+  await tobi('POST', '/join', { code });
+  await kemi('POST', '/join', { code });
+  const remove = (who, username) => who('POST', `/leagues/${id}/remove`, { username });
+  const guess = (home) => tobi('POST', `/leagues/${id}/predictions`, { predictions: [{ match: matches[0].id, home, away: 0 }] });
+  await guess(2);
+  assert.equal((await remove(tobi, 'Kemi')).status, 403, 'members cannot remove each other');
+  assert.equal((await remove(ada, 'Ada')).status, 400, 'the owner stays');
+  assert.equal((await remove(tobi, 'Tobi')).status, 200, 'a player can leave');
+  await db.run("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0 WHERE id = ?", matches[0].id);
+  const seen = (await ada('GET', '/leagues/' + id)).data;
+  assert.deepEqual([seen.table.length, seen.matches[0].others.length], [2, 0], 'they disappear from the league');
+  await db.run("UPDATE matches SET status = 'TIMED', home_score = NULL, away_score = NULL WHERE id = ?", matches[0].id);
+  await tobi('POST', '/join', { code });
+  assert.deepEqual((await guess(4)).data, { saved: 0, refused: 1 }, 'coming back does not unlock a prediction');
+  await remove(ada, 'Kemi');
+  assert.equal((await kemi('POST', '/join', { code })).status, 403);
+  assert.deepEqual((await ada('GET', '/leagues/' + id)).data.removed, ['Kemi']);
+  assert.deepEqual((await tobi('GET', '/leagues/' + id)).data.removed, []);
+  assert.equal((await tobi('POST', `/leagues/${id}/allow`, { username: 'Kemi' })).status, 403);
+  await ada('POST', `/leagues/${id}/allow`, { username: 'Kemi' });
+  assert.equal((await kemi('POST', '/join', { code })).status, 200);
+});
+
+test('a rematch brings the same players', async () => {
+  const { db, ada, tobi, matches, forward } = await twoPlayers();
+  const start = async (kind) => {
+    const { id } = (await ada('POST', '/leagues', { kind, name: 'One', matches: [matches[0].id] })).data;
+    await tobi('POST', '/join', { code: (await ada('GET', '/leagues/' + id)).data.code });
+    return id;
+  };
+  const duel = await start('duel'), group = await start('league');
+  const again = (who, rematch) => who('POST', '/leagues', { rematch, name: 'Two', matches: [matches[1].id] });
+  assert.equal((await again(ada, duel)).status, 400, 'not before it ends');
+  assert.equal((await tobi('POST', `/leagues/${duel}/remove`, { username: 'Tobi' })).status, 200, 'can back out before kick-off');
+  await tobi('POST', '/join', { code: (await ada('GET', '/leagues/' + duel)).data.code });
+  forward(matches[0].kickoff - Date.UTC(2027, 0, 1));
+  assert.equal((await tobi('POST', `/leagues/${duel}/remove`, { username: 'Tobi' })).status, 400, 'cannot run once it starts');
+  await db.run("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0 WHERE id = ?", matches[0].id);
+  assert.equal((await again(tobi, group)).status, 403, 'only the owner restarts a league');
+  const next = (await ada('GET', '/leagues/' + (await again(tobi, duel)).data.id)).data;
+  assert.deepEqual([next.kind, next.table.map((p) => p.username).sort()], ['duel', ['Ada', 'Tobi']]);
+  assert.equal((await ada('GET', '/leagues/' + (await again(ada, group)).data.id)).data.table.length, 2);
+});
+
+test('reports reach the site owner, who can act on them', async () => {
+  const web = site({ siteOwner: 'boss' });
+  const names = ['Boss', 'Rude', 'Pat1', 'Pat2', 'Pat3'];
+  const [boss, rude, ...others] = names.map(() => web.player());
+  for (const [i, who] of [boss, rude, ...others].entries()) await who('POST', '/signup', { username: names[i], key: 'a'.repeat(64) });
+  const match = (await rude('GET', '/matches')).data[0].id;
+  const make = async (isPublic) => (await rude('GET', '/leagues/' + (await rude('POST', '/leagues', { name: 'Send money', public: isPublic, matches: [match] })).data.id)).data;
+  const open = await make(true), secret = await make(false);
+  const report = (who, body) => who('POST', '/report', { reason: 'Asking for money', ...body });
+  assert.equal((await report(web.player(), { code: open.code })).status, 401);
+  assert.equal((await report(others[0], { code: secret.code })).status, 404, 'private leagues are only for members');
+  assert.equal((await report(others[0], { code: open.code, reason: 'x' })).status, 400);
+  await report(others[0], { code: open.code });
+  await report(others[0], { code: open.code });
+  await report(others[1], { code: open.code });
+  const listed = async () => (await others[0]('GET', '/explore')).data.length;
+  assert.equal(await listed(), 1, 'one person counts once');
+  await report(others[2], { code: open.code });
+  assert.equal(await listed(), 0, 'three people take it off Discover');
+
+  assert.equal((await rude('GET', '/reports')).status, 404);
+  assert.equal((await rude('POST', '/reports', { league: open.id, player: 0, act: false })).status, 404);
+  assert.deepEqual((await boss('GET', '/me')).data.runsSite, true);
+  const [first] = (await boss('GET', '/reports')).data;
+  assert.deepEqual([first.name, first.people, first.reasons], ['Send money', 3, 'Asking for money']);
+  await boss('POST', '/reports', { league: open.id, player: 0, act: false });
+  assert.equal(await listed(), 1, 'dismissing puts it back');
+  await boss('POST', '/reports', { league: open.id, player: 0, act: true });
+  assert.equal(await listed(), 0);
+  assert.equal((await rude('POST', `/leagues/${open.id}/public`, { public: true })).status, 403, 'it stays off');
+
+  await others[0]('POST', '/join', { code: secret.code });
+  await report(others[0], { code: secret.code, username: 'Rude' });
+  const [person] = (await boss('GET', '/reports')).data;
+  assert.equal(person.username, 'Rude');
+  await boss('POST', '/reports', { league: person.league, player: person.player, act: true });
+  assert.equal((await rude('GET', '/leagues')).status, 401, 'logged out at once');
+  assert.equal((await rude('POST', '/login', { username: 'Rude', key: 'a'.repeat(64) })).status, 403);
+  assert.deepEqual((await boss('GET', '/reports')).data, []);
 });

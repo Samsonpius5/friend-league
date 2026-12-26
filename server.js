@@ -15,6 +15,7 @@ const REFRESH_MINUTES = 5;
 const PAGES = {
   '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'],
   '/app.js': ['app.js', 'text/javascript'], '/words.js': ['words.js', 'text/javascript'],
+  '/card.js': ['card.js', 'text/javascript'],
   '/pitch.svg': ['pitch.svg', 'image/svg+xml'],
   '/password.js': ['password.js', 'text/javascript'], '/icon.svg': ['icon.svg', 'image/svg+xml'],
 };
@@ -24,7 +25,7 @@ const SAFETY = {
 };
 
 const db = openDatabase(process.env.DATABASE || fileURLToPath(new URL('./data/league.db', import.meta.url)));
-const app = createApp({ db, useSamples: !KEY, signIn: createSignIn(process.env) });
+const app = createApp({ db, useSamples: !KEY, signIn: createSignIn(process.env), siteOwner: process.env.SITE_OWNER });
 
 const server = createServer(async (req, res) => {
   try {

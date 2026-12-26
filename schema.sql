@@ -98,3 +98,26 @@ CREATE TABLE IF NOT EXISTS newcomers (
   subject TEXT NOT NULL,
   expires INTEGER NOT NULL
 );
+
+-- Players the owner removed from a league. They cannot join it again unless the owner lets them.
+CREATE TABLE IF NOT EXISTS banned (
+  league_id INTEGER NOT NULL REFERENCES leagues(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  PRIMARY KEY (league_id, user_id)
+);
+
+-- Reports from players. One per person about the same league or player.
+CREATE TABLE IF NOT EXISTS reports (
+  id INTEGER PRIMARY KEY,
+  reporter_id INTEGER NOT NULL REFERENCES users(id),
+  league_id INTEGER NOT NULL REFERENCES leagues(id),
+  user_id INTEGER NOT NULL,          -- the player reported, or 0 for the league itself
+  reason TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  handled INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (league_id, user_id, reporter_id)
+);
+
+-- What the site owner decided: leagues kept off Discover, and players who are locked out.
+CREATE TABLE IF NOT EXISTS hidden_leagues (league_id INTEGER PRIMARY KEY REFERENCES leagues(id));
+CREATE TABLE IF NOT EXISTS suspended (user_id INTEGER PRIMARY KEY REFERENCES users(id));

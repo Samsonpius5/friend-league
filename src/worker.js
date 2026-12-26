@@ -17,7 +17,7 @@ function openD1(d1) {
 
 export default {
   fetch(request, env) {
-    return createApp({ db: openD1(env.DB), useSamples: !env.FOOTBALL_DATA_KEY, signIn: createSignIn(env) })(request);
+    return createApp({ db: openD1(env.DB), useSamples: !env.FOOTBALL_DATA_KEY, signIn: createSignIn(env), siteOwner: env.SITE_OWNER })(request);
   },
   // Cloudflare calls this every few minutes (see "crons" in wrangler.jsonc).
   async scheduled(event, env) {

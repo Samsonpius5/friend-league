@@ -202,6 +202,15 @@ footer strong { color: #fff; }
 dialog { border: 0; border-radius: 24px; padding: 26px; width: min(420px, calc(100vw - 32px)); background: var(--card); color: var(--ink); }
 dialog::backdrop { background: #050a1fb3; }
 dialog p { margin-block: 10px 22px; }
+#confirm-extra:not(:empty) { margin-bottom: 20px; }
+#confirm-extra canvas { display: block; width: auto; max-width: 100%; max-height: 52vh; margin-inline: auto; border-radius: 18px; }
+.plain { background: none; color: var(--link); min-height: 44px; padding: 6px 10px; font-weight: 600; font-size: 15px; }
+.names { display: flex; flex-wrap: wrap; gap: 12px 18px; }
+.manage ul { list-style: none; margin: 12px 0; padding: 0; }
+.manage li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.manage li > .with-face { flex: 1; overflow-wrap: anywhere; }
+.manage li .row { flex-wrap: nowrap; gap: 4px; flex: none; }
+.versus ~ .row { max-width: 620px; justify-content: center; }
 #notice { position: fixed; left: 50%; top: 78px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); background: var(--ink); color: var(--page); border-radius: 15px; padding: 13px 20px; font-weight: 600; z-index: 5; box-shadow: 0 12px 40px -8px #0a143399; }
 #notice:empty { display: none; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

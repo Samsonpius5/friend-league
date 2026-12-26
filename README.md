@@ -28,6 +28,7 @@ You need [Node.js](https://nodejs.org) version 24 or newer. Nothing else has to 
 | The points | `src/scoring.js` (first lines) |
 | The colours | `public/style.css` (first lines) |
 | The words on the main page | `public/words.js` |
+| The result picture people share | `public/card.js` |
 | The pages | `public/app.js` |
 | The rules for leagues and accounts (back end) | `src/app.js` |
 | Google and Facebook log in | `src/signin.js` |
@@ -56,6 +57,14 @@ The online site and the copy on your computer have separate players and leagues.
 Cloudflare's free plan has daily limits: if they are reached, the site stops until the next day instead of charging you.
 
 To download a backup of the online players and leagues: `npx wrangler d1 export DB --remote --output data/online-backup.sql`
+
+## Deal with reports
+
+Players can report a league or another player. Three reports from different people take a public league off Discover until you look.
+
+1. Sign up on the site, then put your username in `.env` after `SITE_OWNER=`. No such line? Add it.
+2. Double-click `put-online.bat`.
+3. On the site, open **Account > See reports**. Only you can see that page.
 
 ## Turn on "Continue with Google"
 
