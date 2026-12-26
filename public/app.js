@@ -570,19 +570,23 @@ async function create(kind, old) {
 const LABELS = { IN_PLAY: 'Playing now', PAUSED: 'Half-time', FINISHED: 'Full time', POSTPONED: 'Postponed',
   CANCELLED: 'Cancelled, no points', SUSPENDED: 'Suspended', AWARDED: 'Awarded, no points' };
 
+// A saved score can still be changed for a while. The server decides how long.
+const canEdit = (m) => m.open && !!m.mine && Date.now() < m.editUntil;
+
 function drawMatch(m) {
   const hasScore = m.homeScore !== null && m.awayScore !== null;
-  const enter = m.open && !m.mine;
-  const box = (side, team) => `<input inputmode="numeric" pattern="[0-9]*" maxlength="2" data-side="${side}" aria-label="${safe(team)} goals" autocomplete="off">`;
+  const edit = canEdit(m), enter = (m.open && !m.mine) || edit;
+  const box = (side, team) => `<input inputmode="numeric" pattern="[0-9]*" maxlength="2" data-side="${side}" aria-label="${safe(team)} goals" autocomplete="off"${edit ? ` value="${m.mine[side]}"` : ''}>`;
   const middle = enter ? `<div>${box('home', m.home)}${box('away', m.away)}</div>`
     : hasScore ? `<span class="final">${m.homeScore}-${m.awayScore}</span>` : '<span class="soft">v</span>';
   const live = ['IN_PLAY', 'PAUSED'].includes(m.status);
   const pick = (p, name) => `<li class="said"><span>${face(p.username)}${name} ${p.home}-${p.away}</span>${p.points === null ? '' : `<b class="chip p${p.points}">${p.points ? '+' : ''}${p.points}</b>`}</li>`;
-  const picks = [m.mine && pick(m.mine, m.open ? 'You locked in' : 'You said'), ...m.others.map((p) => pick(p, `${safe(p.username)} said`))].filter(Boolean);
+  const picks = [m.mine && !edit && pick(m.mine, m.open ? 'You locked in' : 'You said'), ...m.others.map((p) => pick(p, `${safe(p.username)} said`))].filter(Boolean);
   return `<article class="card match" ${enter ? `data-match="${safe(m.id)}"` : ''}>
     <p class="soft row between"><span>${safe(m.competition)}</span><span${live ? ' class="live"' : ''}>${LABELS[m.status] ?? when(m.kickoff)}</span></p>
     <div class="sides"><span>${badge(m.home)}${safe(m.home)}</span>${middle}<span>${badge(m.away)}${safe(m.away)}</span></div>
     ${!m.open && !m.mine ? '<p class="soft">You didn’t predict this one.</p>' : ''}
+    ${edit ? `<p class="soft">Saved. You can change it until ${when(m.editUntil)}.</p>` : ''}
     ${picks.length ? `<ul class="picks">${picks.join('')}</ul>` : ''}</article>`;
 }
 
@@ -635,7 +639,7 @@ async function league(id) {
               ${(duel || data.amounts) && started ? '' : `<button class="quiet small" id="leave">Leave</button>`}</div>`}</details></aside>
         <section class="stack"><h2>Matches</h2>
           <form id="predict"><div class="stack">${data.matches.map(drawMatch).join('')}</div>
-          ${open ? '<div class="bar row between"><span class="soft">Others see your scores at kick-off</span><button>Lock in predictions</button></div>' : ''}</form>
+          ${open || data.matches.some(canEdit) ? `<div class="bar row between"><span class="soft">Others see your scores at kick-off</span><button>${open ? 'Save scores' : 'Save changes'}</button></div>` : ''}</form>
           ${canPlay ? '<div class="card stack"><p class="soft">These are made-up matches. When everyone has predicted, give them random results to see the points.</p><button class="quiet" id="play">Play sample matches</button></div>' : ''}
         </section></div></div>`;
 
@@ -663,7 +667,7 @@ async function league(id) {
       notice(`${b.dataset.allow} can join again with the invite.`);
     });
     click('#leave', async () => {
-      if (!await ask(`Leave ${data.name}?`, 'You can come back with the invite. Predictions you locked stay locked.', 'Leave')) return;
+      if (!await ask(`Leave ${data.name}?`, 'You can come back with the invite. Your saved scores stay.', 'Leave')) return;
       await api(`/leagues/${data.id}/remove`, { username: me });
       go('/');
     });
@@ -680,20 +684,22 @@ async function league(id) {
     });
     onSubmit('#predict', async () => {
       const predictions = [];
+      let late = 0;
       for (const row of document.querySelectorAll('[data-match]')) {
         const [home, away] = [...row.querySelectorAll('input')].map((i) => i.value.trim());
-        if (!home && !away) continue;
+        if ([...row.querySelectorAll('input')].every((i) => i.value.trim() === i.defaultValue)) continue;
         if (!/^\d+$/.test(home) || !/^\d+$/.test(away)) {
           row.querySelector('input').focus();
           throw new Error('One match is missing a score. Fill in both sides, or clear it.');
         }
         predictions.push({ match: row.dataset.match, home: Number(home), away: Number(away) });
+        if (Date.now() >= data.matches.find((m) => m.id === row.dataset.match).editUntil) late++;
       }
-      if (!predictions.length) throw new Error('Fill in at least one score first.');
-      if (!await ask(`Lock in ${plural(predictions.length, 'prediction')}?`, 'You can’t change them after this.', 'Lock in')) return;
+      if (!predictions.length) throw new Error(open ? 'Fill in at least one score first.' : 'You haven’t changed any score.');
+      if (late && !await ask(`Save ${plural(predictions.length, 'score')}?`, `Kick-off is less than 30 minutes away for ${plural(late, 'match')}, so you can’t change ${late === 1 ? 'that score' : 'those scores'} after this.`, 'Save')) return;
       const { saved, refused } = await api(`/leagues/${data.id}/predictions`, { predictions });
       await show();
-      notice(`${plural(saved, 'prediction')} locked in.` + (refused ? ` ${refused} not saved: already locked or kicked off.` : ''));
+      notice(`${plural(saved, 'score')} saved.` + (refused ? ` ${refused} not saved: it’s too close to kick-off.` : ''));
     });
   };
 }
@@ -708,7 +714,7 @@ function keepFresh(data) {
   freshTimer = setTimeout(async () => {
     if (visit !== drawn) return;
     const busy = document.hidden || $('#confirm').open || $('.manage')?.open
-      || [...document.querySelectorAll('#predict input')].some((i) => i.value || i === document.activeElement);
+      || [...document.querySelectorAll('#predict input')].some((i) => i.value !== i.defaultValue || i === document.activeElement);
     if (busy) return keepFresh(data);
     const y = scrollY;
     try { const draw = await league(data.id); if (visit === drawn) { draw(); scrollTo(0, y); } } catch { keepFresh(data); }

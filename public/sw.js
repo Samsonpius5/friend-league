@@ -7,7 +7,7 @@ self.addEventListener('push', (event) => event.waitUntil((async () => {
     if (reply.ok) left = (await reply.json()).reduce((n, league) => n + league.todo, 0);
   } catch { /* offline: show the general words below */ }
   await self.registration.showNotification(left ? `You have ${left} ${left === 1 ? 'match' : 'matches'} left to predict` : 'Friend League', {
-    body: left ? 'Kick-off is close. Tap to lock in your scores.' : 'Reminders are on. We’ll tell you before kick-off.',
+    body: left ? 'Kick-off is close. Tap to add your scores.' : 'Reminders are on. We’ll tell you before kick-off.',
     icon: '/icon-512.png', tag: 'reminder' });
 })()));
 self.addEventListener('notificationclick', (event) => {

@@ -21,6 +21,7 @@ const isGoals = (n) => Number.isInteger(n) && n >= 0 && n <= 20;
 const tidyCode = (code) => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const REASONS = ['Offensive words', 'Asking for money', 'Spam or scam', 'Cheating', 'Something else'];
 const FORMATS = ['winner', 'top3', 'fun', 'lastfirst', 'pairs', 'split2', 'split3', 'own']; // see rules in public/words.js
+const EDIT_STOP = 30 * 60_000; // a saved score can be changed until this long before kick-off
 const BADGE_TIME = 30 * 86_400_000; // how long a trophy shows beside a player's name
 const ABOUT_LENGTH = 300;
 const MAX_AMOUNT = 1_000_000;
@@ -378,11 +379,14 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       if (!list.every((p) => p && isGoals(p.home) && isGoals(p.away))) {
         throw new Problem('Scores must be whole numbers from 0 to 20.');
       }
-      // The database checks the kick-off time as it saves, and never replaces a locked prediction.
+      // The database checks the times as it saves: new scores until kick-off, changes until 30 minutes before.
+      // "created" stays the same, so changing a score doesn't affect which league counts for Top players.
       const results = await db.batch(list.map((p) => [`INSERT INTO predictions
         SELECT x.league_id, ?, m.id, ?, ?, ? FROM league_matches x JOIN matches m ON m.id = x.match_id
         WHERE x.league_id = ? AND m.id = ? AND m.kickoff > ? AND m.status IN ('TIMED','SCHEDULED')
-        ON CONFLICT DO NOTHING`, user.id, p.home, p.away, clock(), league.id, String(p.match), clock()]));
+        ON CONFLICT DO UPDATE SET home = excluded.home, away = excluded.away
+          WHERE (SELECT kickoff FROM matches WHERE id = excluded.match_id) > ?`,
+        user.id, p.home, p.away, clock(), league.id, String(p.match), clock(), clock() + EDIT_STOP]));
       const saved = results.reduce((n, r) => n + r.changes, 0);
       return { data: { saved, refused: list.length - saved } };
     },
@@ -596,7 +600,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         const { picks } = byMatch.get(m.id);
         return {
           id: m.id, competition: m.competition, home: m.home, away: m.away, kickoff: m.kickoff,
-          status: m.status, homeScore: m.home_score, awayScore: m.away_score, sample: !!m.sample, open,
+          status: m.status, homeScore: m.home_score, awayScore: m.away_score, sample: !!m.sample, open, editUntil: m.kickoff - EDIT_STOP,
           mine: picks.find((p) => p.you) ?? null,
           // Friends' predictions stay hidden until kick-off, so nobody can copy.
           others: open ? [] : picks.filter((p) => !p.you),

@@ -12,7 +12,7 @@ Free to play: no money is involved.
 | Wrong result | 0 | 0-1 |
 
 A draw with the wrong score (1-1 when it ends 2-2) earns 3. Ties are split by the most exact scores.
-Predictions lock when submitted and close at kick-off. Cup games count the 90-minute score.
+Players can add a score until kick-off, and change a saved one until 30 minutes before it (`EDIT_STOP` in `src/app.js`). Cup games count the 90-minute score.
 
 ## Start it
 
