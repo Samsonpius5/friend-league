@@ -165,18 +165,18 @@ const playerLink = (p) => `<a class="with-face player" href="#/player/${safe(p.u
 const monthName = (month) => new Date(month + '-15').toLocaleString('en-GB', { month: 'long', year: 'numeric' });
 const PLACES = { 1: 'First', 2: 'Second', 3: 'Third' };
 
-// Who buys suya for whom, once a league with that rule is over.
-function suya(data) {
+// Who treats whom, once a league with that rule is over.
+function treats(data) {
   const pairs = { lastfirst: 1, pairs: data.table.length >= 4 ? 2 : 1 }[data.format];
   if (!data.over || !pairs || data.table.length < 2) return '';
   const alone = (p) => data.table.filter((x) => x.position === p.position).length === 1;
   const lines = [];
   for (let i = 0; i < pairs; i++) {
     const top = data.table[i], bottom = data.table.at(-1 - i);
-    if (alone(top) && alone(bottom)) lines.push(`<li>${face(bottom.username)}<span><strong>${safe(bottom.username)}</strong> buys suya for <strong>${safe(top.username)}</strong></span></li>`);
+    if (alone(top) && alone(bottom)) lines.push(`<li>${face(bottom.username)}<span><strong>${safe(bottom.username)}</strong> treats <strong>${safe(top.username)}</strong></span></li>`);
   }
-  return `<section class="card stack suya"><h2>Suya time</h2>${lines.length ? `<ul>${lines.join('')}</ul>` : ''}
-    <p>${lines.length ? 'Arrange it between yourselves.' : ''} ${lines.length < pairs ? `${lines.length ? 'The other places are' : 'It’s'} tied, so play again to settle it.` : ''}</p></section>`;
+  return `<section class="card stack treats"><h2>Who treats whom</h2>${lines.length ? `<ul>${lines.join('')}</ul>` : ''}
+    <p>${lines.length ? 'Decide the treat between yourselves.' : ''} ${lines.length < pairs ? `${lines.length ? 'The other places are' : 'It’s'} tied, so play again to settle it.` : ''}</p></section>`;
 }
 
 // "Sunday Ballers" becomes "Sunday Ballers, round 2", then round 3.
@@ -524,7 +524,7 @@ async function league(id) {
       ${hasResults ? `<button class="${canRematch ? 'ghost' : ''}" id="share">Share ${data.over ? 'the result' : 'the score'}</button>` : ''}</div>` : '';
     page.innerHTML = hero(safe(data.name), [data.about && safe(data.about), open ? `You have ${plural(open, 'match')} left to predict.` : ''].filter(Boolean).join('<br>'), (duel ? versus(data) : '') + buttons)
       + `<div class="wide"><div class="wrap split league${open || duel ? ' matches-first' : ''}">
-        <aside class="stack">${suya(data)}${duel ? '' : `<section class="card"><h2>Table</h2>
+        <aside class="stack">${treats(data)}${duel ? '' : `<section class="card"><h2>Table</h2>
           <table><thead><tr><th>#</th><th>Player</th><th>Exact</th><th>Points</th></tr></thead><tbody>
           ${data.table.map((p) => `<tr${p.you ? ' class="you"' : ''}><td><span class="place${p.points && p.position <= ({ top3: 3, pairs: 2 }[data.format] ?? 1) ? ` m${p.position}` : ''}">${p.position}</span></td><td>${playerLink(p)}</td><td>${p.exact}</td><td>${p.points}</td></tr>`).join('')}</tbody></table></section>`}
           ${canInvite ? `<section class="invite"><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2><output>${safe(data.code)}</output>

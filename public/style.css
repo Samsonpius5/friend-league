@@ -177,7 +177,7 @@ td:last-child { font-size: 22px; font-weight: 800; }
 .player:hover > span:not(.face, .cups) { text-decoration: underline; }
 .cups { display: inline-flex; align-items: center; gap: 3px; flex: none; background: var(--yellow); color: var(--night); border-radius: 8px; padding: 1px 7px; font-size: 14px; font-weight: 750; }
 .cups .icon { width: 15px; height: 15px; }
-.ranks, .wins, .cabinet, .suya ul { list-style: none; margin: 0; padding: 0; }
+.ranks, .wins, .cabinet, .treats ul { list-style: none; margin: 0; padding: 0; }
 .ranks li { display: flex; align-items: center; gap: 12px; padding: 10px; border-bottom: 1px solid var(--line); }
 .ranks li > :nth-child(2) { flex: 1; overflow-wrap: anywhere; }
 .ranks b { font-size: 22px; font-weight: 800; }
@@ -190,10 +190,10 @@ td:last-child { font-size: 22px; font-weight: 800; }
 .wins { display: grid; gap: 14px; }
 .wins li { display: flex; align-items: center; gap: 14px; font-weight: 600; }
 .wins .place { flex: none; } .wins .soft { display: block; }
-.suya { background: var(--yellow); color: var(--night); }
-.suya ul { display: grid; gap: 12px; }
-.suya li { display: flex; align-items: center; gap: 10px; font-size: 18px; overflow-wrap: anywhere; }
-.suya .face { background: var(--night); color: #fff; }
+.treats { background: var(--yellow); color: var(--night); }
+.treats ul { display: grid; gap: 12px; }
+.treats li { display: flex; align-items: center; gap: 10px; font-size: 18px; overflow-wrap: anywhere; }
+.treats .face { background: var(--night); color: #fff; }
 
 .versus { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 14px; max-width: 620px; margin-top: 28px; }
 .versus div { display: grid; justify-items: center; gap: 4px; text-align: center; }
