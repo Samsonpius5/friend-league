@@ -71,6 +71,7 @@ const ICONS = {
   find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   add: '<path d="M12 5v14M5 12h14"/>',
   cup: '<path d="M7 4h10v6a5 5 0 0 1-10 0zM7 6H4c0 3 1 5 3.500 5M17 6h3c0 3-1 5-3.500 5M12 15v5M8 20h8"/>',
+  wallet: '<path d="M18 8V5.500A1.500 1.500 0 0 0 16.500 4H6a2.500 2.500 0 0 0 0 5h13a1.500 1.500 0 0 1 1.500 1.500v8A1.500 1.500 0 0 1 19 20H6a2.500 2.500 0 0 1-2.500-2.500v-11M20.500 12.500H17a2 2 0 0 0 0 4h3.500"/>',
   person: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1-4 4-6 7.5-6s6.500 2 7.500 6"/>',
 };
 const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -252,7 +253,7 @@ function drawNav() {
   const here = location.hash.split('/')[1] ?? '';
   const link = (path, name, text) => `<a href="#/${path}"${here === path ? ' aria-current="page"' : ''}>${icon(name)}<span>${text}</span></a>`;
   $('#nav').innerHTML = me
-    ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}${link('top', 'cup', 'Top players')}<a class="me" href="#/account">${face(me)}<span>${safe(me)}</span></a>`
+    ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}${link('top', 'cup', 'Top players')}<a class="to-wallet" href="#/wallet" aria-label="Your wallet"${here === 'wallet' ? ' aria-current="page"' : ''}>${icon('wallet')}<span>Wallet</span></a><a class="me" href="#/account">${face(me)}<span>${safe(me)}</span></a>`
     : `<a class="extra" href="#/explore">Discover</a><a class="extra" href="#/top">Top players</a><a href="#/login">Log in</a><a class="button small" href="#/signup">Sign up</a>`;
   $('#tabs').innerHTML = me ? link('', 'home', 'Home') + link('explore', 'find', 'Discover') + link('new', 'add', 'Create') + link('top', 'cup', 'Top') + link('account', 'person', 'Account') : '';
   document.body.classList.toggle('tabbed', !!me);
@@ -441,7 +442,7 @@ async function myAccount() {
           <button class="quiet">Make a new code</button></form></section>
       <section class="card stack">${signIn.length ? `<h2>Quick log in</h2>${signIn.map((n) => data.connected.includes(n)
           ? `<p class="with-face">${LOGOS[n]}${NAMES[n]} is connected</p>` : `<a class="button quiet" href="/api/auth/${n}">${LOGOS[n]}Connect ${NAMES[n]}</a>`).join('')}` : ''}
-        <h2>Wallet</h2><a class="button quiet" href="#/wallet">Open my wallet</a>
+        <h2>Wallet</h2><a class="button quiet" href="#/wallet">${icon('wallet')}Open my wallet</a>
         <h2>Trophies</h2><a class="button quiet" href="#/player/${safe(me)}">See my profile</a>
         ${runsSite ? '<h2>Your site</h2><a class="button quiet" href="#/reports">See reports</a>' : ''}
         <h2>Leave this device</h2><button class="quiet" id="logout">Log out</button></section></div></div>`;
@@ -479,7 +480,7 @@ async function home() {
         `<div class="row"><a class="button" href="#/new/league">Create a league</a><a class="button ghost" href="#/new/duel">Challenge a friend</a></div>`)
       + `<div class="wide"><div class="wrap blocks">
         <form id="join" class="card joinbar"><label>Got an invite code?<input class="code" name="code" maxlength="6" autocomplete="off" placeholder="ABC123" required></label><button>Join</button></form>
-        <a class="card row between purse" href="#/wallet"><span>Your wallet<span class="soft">Play money</span></span><strong>${naira(wallet.balance)}</strong></a>
+        <a class="card row between purse" href="#/wallet"><span class="with-face"><span class="coin">${icon('wallet')}</span><span>Your wallet<span class="soft">Play money</span></span></span><strong>${naira(wallet.balance)}</strong></a>
         ${games.length && canRemind && Notification.permission === 'default' ? '<section class="card row between" id="remind-card"><p><strong>Never miss a kick-off.</strong> Get a reminder before matches you haven’t predicted.</p><button id="remind-on">Turn on reminders</button></section>' : ''}
         ${list('Your leagues', 'league', 'No leagues yet. Create one, or find a public one on Discover.')}
         ${list('Your one-on-ones', 'duel', 'No challenges yet. Pick a match and call somebody out.')}
@@ -493,16 +494,17 @@ async function home() {
 async function myWallet() {
   const { balance, playing, lines } = await api('/wallet');
   const WHAT = { add: 'Added', withdraw: 'Practice withdrawal', stake: 'Stake', back: 'Stake returned', win: 'Winnings' };
+  // Money in is a green credit, and money out is a red debit. The words and signs say it too, for people who can't tell the colours apart.
   const line = (l) => `<li><span>${WHAT[l.kind]}<span class="soft">${l.name ? (l.league ? `<a href="#/league/${l.league}">${safe(l.name)}</a>, ` : `${safe(l.name)}, `) : ''}${when(l.time)}</span></span>
-    <b${l.amount > 0 ? ' class="in"' : ''}>${l.amount > 0 ? '+' : '−'}${naira(Math.abs(l.amount))}</b></li>`;
+    <span class="${l.amount > 0 ? 'credit' : 'debit'}"><b>${l.amount > 0 ? '+' : '−'}${naira(Math.abs(l.amount))}</b><span>${l.amount > 0 ? 'Credit' : 'Debit'}</span></span></li>`;
   const form = (id, title, text, button) => `<form id="${id}" class="card stack"><h2>${title}</h2><p>${text}</p>
     <label>Amount (₦)<input name="amount" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="For example 1000" required></label><button${id === 'add' ? '' : ' class="quiet"'}>${button}</button></form>`;
   return () => {
-    page.innerHTML = hero('Your wallet', 'Play money only. None of it is real.', `<p class="balance">${naira(balance)}</p>${playing > 0 ? `<p>${naira(playing)} more is in leagues that aren’t over yet.</p>` : ''}`)
+    page.innerHTML = hero(`<span class="with-face"><span class="coin">${icon('wallet')}</span>Your wallet</span>`, 'Play money only. None of it is real.', `<p class="balance">${naira(balance)}</p>${playing > 0 ? `<p>${naira(playing)} more is in leagues that aren’t over yet.</p>` : ''}`)
       + `<div class="wide"><div class="wrap split"><div class="stack">
         ${form('add', 'Add play money', 'It’s free, and it appears straight away.', 'Add')}
         ${form('withdraw', 'Practise a withdrawal', 'This takes play money out of your wallet. Nothing is sent to a bank, and we never ask for your bank details.', 'Withdraw')}</div>
-      <section class="card stack"><h2>What happened</h2>${lines.length ? `<ul class="lines">${lines.map(line).join('')}</ul>` : ''}
+      <section class="card stack"><h2>Transactions</h2>${lines.length ? `<ul class="lines">${lines.map(line).join('')}</ul>` : ''}
         <p class="soft">${lines.length < 50 ? 'Everyone starts with ₦10,000 of play money.' : 'Showing the latest 50.'}</p></section></div></div>`;
     for (const [id, done] of [['add', 'added to your wallet.'], ['withdraw', 'taken out. This was practice, so nothing was sent.']]) {
       onSubmit('#' + id, async (f) => {
