@@ -194,3 +194,9 @@ CREATE INDEX IF NOT EXISTS wallet_league ON wallet(league_id);
 
 -- Leagues whose winners were paid, so nobody is paid twice.
 CREATE TABLE IF NOT EXISTS paid_leagues (league_id INTEGER PRIMARY KEY REFERENCES leagues(id));
+
+-- The only person who can accept a one-on-one, when its maker named them.
+CREATE TABLE IF NOT EXISTS duel_friends (
+  league_id INTEGER PRIMARY KEY REFERENCES leagues(id),
+  user_id INTEGER NOT NULL REFERENCES users(id)
+);

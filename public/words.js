@@ -9,8 +9,8 @@ export const about = `<section class="block"><h2>Two ways to play</h2>
       <p>Pick the matches, share one link and let everyone predict. The table updates as the scores come in.</p>
       <a class="button light" href="#/new/league">Create a league</a></article>
     <article class="way way-duel"><h3>One-on-one</h3>
-      <p>You against one friend, on the matches you choose. Decide what the loser has to do, then settle it.</p>
-      <a class="button dark" href="#/new/duel">Challenge a friend</a></article>
+      <p>A private bet between you and a friend you know, wherever you both are. You each put in the same play money, and the winner takes it all.</p>
+      <a class="button dark" href="#/new/duel">Challenge with a friend</a></article>
   </div></section>
 <section class="block"><h2>How it works</h2>
   <ol class="steps">
@@ -34,12 +34,6 @@ export const rules = {
     { title: 'Last pays first', text: 'The last person\u2019s money goes to first. Everyone else gets theirs back.', format: 'lastfirst', amount: true },
     { title: 'Bottom two pay the top two', text: 'Last pays first, and second-last pays second. Everyone else gets theirs back. Needs 4 players.', format: 'pairs', amount: true },
   ],
-  duel: [
-    { title: 'Bragging rights', text: 'Winner gets to talk.' },
-    { title: 'Loser buys suya', text: 'Settle it when you next meet.' },
-    { title: 'Loser wears the winner\u2019s jersey', text: 'For a whole day.' },
-    { title: 'Loser posts the winner', text: 'On their WhatsApp status, with praise.' },
-  ],
 };
 
 // What people read wherever there is an amount. The wallet only holds play money, so keep the demo line
@@ -47,6 +41,7 @@ export const rules = {
 export const pay = {
   how: 'Your stake leaves your wallet when you join. When the results are in, the site pays the winners.',
   demo: 'Play money only: no real money is taken or paid.',
+  duel: 'You both predict the score, and whoever gets more points wins. Say you pick Man United and your friend picks Chelsea: if Man United win, you take it all. If you both pick the same team, the closer score wins. A draw between you gives you both your money back.',
   own: 'The site can\u2019t tell who wins with your own rules, so everyone gets their stake back at the end.',
 };
 

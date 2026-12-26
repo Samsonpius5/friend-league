@@ -84,6 +84,10 @@ Your own public leagues come first, marked "Yours". The rest are ordered by acti
 - People see the amount and must agree before they join. It can't change once a second person is in, and nobody can join, leave or be removed after the first match starts.
 - The highest amount allowed is `MAX_AMOUNT` in `src/app.js`.
 
+## One-on-one
+
+"Challenge with a friend" is always a private play-money bet between two people. Both put in the same amount, and whoever scores more points takes it all. A draw gives both their money back. It is never listed on Discover. The maker can type a friend's username, and then only that person can accept. Without one, the first person with the link can. For more than two people, make a league.
+
 ## The play-money wallet
 
 - Everyone starts with ₦10,000 of play money and can add more for free. Nothing is real, and no bank details are asked for.
