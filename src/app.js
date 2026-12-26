@@ -20,16 +20,16 @@ const isGoals = (n) => Number.isInteger(n) && n >= 0 && n <= 20;
 
 const tidyCode = (code) => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const REASONS = ['Offensive words', 'Asking for money', 'Spam or scam', 'Cheating', 'Something else'];
-const FORMATS = ['winner', 'top3', 'fun', 'lastfirst', 'pairs']; // see rules in public/words.js
+const FORMATS = ['winner', 'top3', 'fun', 'lastfirst', 'pairs', 'split2', 'split3']; // see rules in public/words.js
 const BADGE_TIME = 30 * 86_400_000; // how long a trophy shows beside a player's name
 const ABOUT_LENGTH = 300;
 const MAX_AMOUNT = 1_000_000;
 const REPORTS_TO_HIDE = 3; // this many people reporting a league takes it off Discover until the site owner looks
 const NO_PASSWORD = 'none$none'; // for people who only use Google or Facebook
 
-// Reads the amounts for the two "treats" rules. Gives null when there are none.
+// Reads the amounts for the "treats" rules, or what each person puts in for the "share it" rules. Gives null when there are none.
 function readAmounts(format, amounts) {
-  if (!['lastfirst', 'pairs'].includes(format) || !Array.isArray(amounts)) return null;
+  if (!['lastfirst', 'pairs', 'split2', 'split3'].includes(format) || !Array.isArray(amounts)) return null;
   const list = [amounts[0] ?? 0, format === 'pairs' ? amounts[1] ?? 0 : 0];
   if (!list.every((n) => Number.isInteger(n) && n >= 0 && n <= MAX_AMOUNT)) {
     throw new Problem('Amounts must be whole numbers up to \u20A61,000,000.');
@@ -336,6 +336,10 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       if (duel && await db.get(`SELECT 1 FROM league_matches x JOIN matches m ON m.id = x.match_id
         WHERE x.league_id = ? AND m.kickoff <= ?`, league.id, clock())) {
         throw new Problem('This challenge has already started, so nobody can accept it now.');
+      }
+      if (!duel && await db.get(`SELECT 1 FROM league_amounts a JOIN league_matches x ON x.league_id = a.league_id
+        JOIN matches m ON m.id = x.match_id WHERE a.league_id = ? AND m.kickoff <= ?`, league.id, clock())) {
+        throw new Problem('The first match has started, so nobody can join this league now.');
       }
       await db.run(`INSERT INTO members SELECT ?, ?, ? WHERE
         (SELECT COUNT(*) FROM members WHERE league_id = ?) < ? ON CONFLICT DO NOTHING`,

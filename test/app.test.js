@@ -504,3 +504,30 @@ test('amounts are for private leagues only', async () => {
   await ada('POST', `/leagues/${closed}/rules`, { format: 'lastfirst', about: 'x', amounts: null });
   assert.equal((await ada('POST', `/leagues/${closed}/public`, { public: true })).status, 200, 'fine without an amount');
 });
+
+test('sharing rules split the total, and ties share equally', async () => {
+  const { sharesOf, shareOut } = await import('../public/words.js');
+  const get = (format, places) => shareOut(sharesOf(format), places.map((position, i) => ({ username: 'p' + i, position }))).map((p) => p.percent);
+  assert.deepEqual(get('split2', [1, 2, 3, 4]), [60, 40]);
+  assert.deepEqual(get('split3', [1, 2, 3, 4]), [60, 30, 10]);
+  assert.deepEqual(get('split2', [1, 1, 3]), [50, 50]);
+  assert.deepEqual(get('split2', [1, 2, 2, 4]), [60, 20, 20]);
+  assert.deepEqual(get('split3', [1, 2, 2, 4]), [60, 20, 20]);
+  assert.deepEqual(get('split3', [1, 1, 1, 1]), [25, 25, 25, 25]);
+
+  const { ada, tobi, player, matches, forward } = await twoPlayers();
+  const make = (options) => ada('POST', '/leagues', { name: 'Shared', matches: [matches[0].id], format: 'split3', ...options });
+  assert.equal((await make({ public: true, amounts: [1000] })).status, 400);
+  const { id } = (await make({ amounts: [1000, 700] })).data;
+  const league = (await ada('GET', '/leagues/' + id)).data;
+  assert.equal(league.format, 'split3');
+  assert.deepEqual(league.amounts, [1000, 0]);
+  const invite = (await player()('GET', '/invite/' + league.code)).data;
+  assert.equal(invite.format, 'split3');
+  assert.equal((await tobi('POST', '/join', { code: league.code })).status, 200);
+  const kemi = player();
+  assert.equal((await kemi('POST', '/signup', { username: 'Kemi', key: 'c'.repeat(64) })).status, 200);
+  forward(matches[0].kickoff - Date.UTC(2027, 0, 1));
+  assert.equal((await kemi('POST', '/join', { code: league.code })).status, 400, 'the total is fixed once it starts');
+  assert.equal((await tobi('POST', '/join', { code: league.code })).status, 200, 'members can still open their link');
+});

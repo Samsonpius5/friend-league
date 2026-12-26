@@ -1,7 +1,7 @@
 // The front end: draws the pages and talks to /api/...
 import { drawCard } from './card.js';
 import { passwordKey } from './password.js';
-import { about, footer, headline, intro, points, rules } from './words.js';
+import { about, footer, headline, intro, points, rules, sharesOf, shareOut } from './words.js';
 
 const $ = (selector) => document.querySelector(selector);
 const page = $('#page');
@@ -119,7 +119,9 @@ async function shareCard(data) {
 
 // The ready-made rules, with "Write my own" at the end. now: the text already chosen, if any.
 const naira = (n) => '₦' + n.toLocaleString('en-NG');
-const amountWords = (amounts) => [amounts?.[0] && `Last gives first ${naira(amounts[0])}.`, amounts?.[1] && `Second-last gives second ${naira(amounts[1])}.`].filter(Boolean).join(' ');
+const amountWords = (format, amounts) => (sharesOf(format) ? [amounts?.[0] && `Each person puts in ${naira(amounts[0])}.`] : [amounts?.[0] && `Last gives first ${naira(amounts[0])}.`, amounts?.[1] && `Second-last gives second ${naira(amounts[1])}.`]).filter(Boolean).join(' ');
+// The same, with who gets what, for people who have not joined yet.
+const dealWords = (format, amounts) => [amountWords(format, amounts), sharesOf(format) && rules.league.find((x) => x.format === format).text].filter(Boolean).join(' ');
 const SETTLE = 'Players settle this themselves. This site doesn’t collect, hold or pay money. 18+ only.';
 
 function ruleChoices(kind, now = '', format = null, amounts = null) {
@@ -142,7 +144,7 @@ function readRule(kind) {
       if (text && !/^\d+$/.test(text)) { box.focus(); throw new Error('Write amounts as whole numbers, like 1000.'); }
       return Number(text);
     });
-    return { about: [`${rule.title}. ${rule.text}`, amountWords(amounts)].filter(Boolean).join(' '), format: rule.format, amounts };
+    return { about: [`${rule.title}. ${rule.text}`, amountWords(rule.format, amounts)].filter(Boolean).join(' '), format: rule.format, amounts };
   }
   return rule ? { about: `${rule.title}. ${rule.text}`, format: rule.format } : { about: $('[name=own]').value.trim() };
 }
@@ -191,6 +193,23 @@ function treats(data) {
   }
   return `<section class="card stack treats"><h2>Who treats whom</h2>${lines.length ? `<ul>${lines.join('')}</ul>` : ''}
     <p>${!lines.length ? '' : data.amounts ? 'Settle it between yourselves. This site doesn’t handle money.' : 'Decide the treat between yourselves.'} ${lines.length < pairs ? `${lines.length ? 'The other places are' : 'It’s'} tied, so play again to settle it.` : ''}</p></section>`;
+}
+
+// What each winner gets, when everyone puts in the same amount.
+function sharing(data) {
+  const shares = sharesOf(data.format), players = data.table.length;
+  if (!shares) return '';
+  const total = (data.amounts?.[0] ?? 0) * players;
+  const worth = (percent) => (total ? naira(Math.floor(total * percent / 100)) : `${Number(percent.toFixed(1))}%`);
+  const enough = players >= shares.length;
+  if (!total && !data.over) return '';
+  const lines = data.over
+    ? shareOut(shares, data.table).map((p) => `<li>${face(p.username)}<span><strong>${safe(p.username)}</strong> gets ${worth(p.percent)}</span></li>`)
+    : shares.map((percent, i) => `<li><span><strong>${PLACES[i + 1]}</strong> gets ${worth(percent)}</span></li>`);
+  return `<section class="card stack treats"><h2>Who gets what</h2>
+    ${total ? `<p>${players} ${players === 1 ? 'player' : 'players'} × ${naira(data.amounts[0])} = <strong>${naira(total)}</strong></p>` : ''}
+    ${enough ? `<ul>${lines.join('')}</ul>` : `<p>This rule needs at least ${shares.length} players.</p>`}
+    <p>${data.over ? 'Ties share equally.' : 'Agree who will collect the money before the first match.'}${total ? ' This site doesn’t handle money.' : ''}</p></section>`;
 }
 
 // "Sunday Ballers" becomes "Sunday Ballers, round 2", then round 3.
@@ -365,7 +384,7 @@ async function myAccount() {
 
 async function join(code) {
   const invite = await api('/invite/' + encodeURIComponent(code));
-  if (invite.amounts && !invite.joined && !await ask(`Join ${invite.name}?`, `${amountWords(invite.amounts)} ${SETTLE}`, 'I agree, join')) return go('/');
+  if (invite.amounts && !invite.joined && !await ask(`Join ${invite.name}?`, `${dealWords(invite.format, invite.amounts)} ${SETTLE}`, 'I agree, join')) return go('/');
   const { id } = await api('/join', { code });
   notice('You’re in. Now predict your scores.');
   go('/league/' + id);
@@ -527,7 +546,7 @@ async function league(id) {
     const duel = isDuel(data);
     const link = `${location.origin}/#/join/${data.code}`;
     const message = duel ? `I’m challenging you on Friend League: "${data.name}".${data.about ? ` ${data.about}.` : ''} Think you know ball? ${link}`
-      : `Join my league "${data.name}" on Friend League and predict the scores.${data.amounts ? ` ${amountWords(data.amounts)}` : ''} Code: ${data.code} ${link}`;
+      : `Join my league "${data.name}" on Friend League and predict the scores.${data.amounts ? ` ${dealWords(data.format, data.amounts)}` : ''} Code: ${data.code} ${link}`;
     const open = data.matches.filter((m) => m.open && !m.mine).length;
     const canPlay = data.owner && data.matches.some((m) => m.sample && m.status === 'TIMED');
     const canInvite = !data.over && (!duel || (data.table.length < 2 && data.matches.every((m) => m.kickoff > Date.now())));
@@ -540,9 +559,9 @@ async function league(id) {
       ${hasResults ? `<button class="${canRematch ? 'ghost' : ''}" id="share">Share ${data.over ? 'the result' : 'the score'}</button>` : ''}</div>` : '';
     page.innerHTML = hero(safe(data.name), [data.about && safe(data.about), open ? `You have ${plural(open, 'match')} left to predict.` : ''].filter(Boolean).join('<br>'), (duel ? versus(data) : '') + buttons)
       + `<div class="wide"><div class="wrap split league${open || duel ? ' matches-first' : ''}">
-        <aside class="stack">${treats(data)}${duel ? '' : `<section class="card"><h2>Table</h2>
+        <aside class="stack">${treats(data)}${sharing(data)}${duel ? '' : `<section class="card"><h2>Table</h2>
           <table><thead><tr><th>#</th><th>Player</th><th>Exact</th><th>Points</th></tr></thead><tbody>
-          ${data.table.map((p) => `<tr${p.you ? ' class="you"' : ''}><td><span class="place${p.points && p.position <= ({ top3: 3, pairs: 2 }[data.format] ?? 1) ? ` m${p.position}` : ''}">${p.position}</span></td><td>${playerLink(p)}</td><td>${p.exact}</td><td>${p.points}</td></tr>`).join('')}</tbody></table></section>`}
+          ${data.table.map((p) => `<tr${p.you ? ' class="you"' : ''}><td><span class="place${p.points && p.position <= ({ top3: 3, pairs: 2, split2: 2, split3: 3 }[data.format] ?? 1) ? ` m${p.position}` : ''}">${p.position}</span></td><td>${playerLink(p)}</td><td>${p.exact}</td><td>${p.points}</td></tr>`).join('')}</tbody></table></section>`}
           ${canInvite ? `<section class="invite"><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2><output>${safe(data.code)}</output>
             <div class="row"><a class="button" href="https://wa.me/?text=${encodeURIComponent(message)}" target="_blank" rel="noopener">Share on WhatsApp</a>
             <button class="ghost" id="copy">Copy link</button></div></section>` : ''}
