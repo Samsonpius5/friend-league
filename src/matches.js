@@ -1,6 +1,21 @@
 // Where matches come from: football-data.org if there is a key, otherwise samples.
+// The German cup comes from OpenLigaDB, which is free and needs no key.
 // To use a different score provider, change syncMatches().
 const DAY = 86_400_000;
+
+// The competitions people can pick, grouped by country. Add or remove a line to change them.
+// The short codes are football-data.org's. Its free plan has no other cups.
+export const COMPETITIONS = {
+  PL: ['England', 'Premier League'],
+  PD: ['Spain', 'La Liga'],
+  SA: ['Italy', 'Serie A'],
+  BL1: ['Germany', 'Bundesliga'],
+  DFB: ['Germany', 'DFB-Pokal'],
+  FL1: ['France', 'Ligue 1'],
+  CL: ['Champions League', 'Champions League'],
+  WC: ['World Cup', 'World Cup'],
+};
+export const countryOf = (name) => Object.values(COMPETITIONS).find((c) => c[1] === name)?.[0];
 const isoDay = (time) => new Date(time).toISOString().slice(0, 10);
 
 // Saves a whole list of matches in one go, and only writes the ones that changed.
@@ -10,38 +25,72 @@ const SAVE = `INSERT INTO matches (id, competition, home, away, kickoff, status,
   ON CONFLICT(id) DO UPDATE SET competition = excluded.competition, home = excluded.home,
     away = excluded.away, kickoff = excluded.kickoff, status = excluded.status,
     home_score = excluded.home_score, away_score = excluded.away_score
-  WHERE (kickoff, status, home, away) != (excluded.kickoff, excluded.status, excluded.home, excluded.away)
+  WHERE (kickoff, status, home, away, competition) != (excluded.kickoff, excluded.status, excluded.home, excluded.away, excluded.competition)
     OR home_score IS NOT excluded.home_score OR away_score IS NOT excluded.away_score`;
 
 export function readMatch(m) {
   // Cup games that go to extra time are scored on the 90-minute result.
   const extra = m.score?.duration && m.score.duration !== 'REGULAR';
   const result = (extra && m.score.regularTime) || m.score?.fullTime || {};
-  return ['fd-' + m.id, m.competition.name, m.homeTeam?.shortName || m.homeTeam?.name,
+  return ['fd-' + m.id, COMPETITIONS[m.competition.code]?.[1] ?? m.competition.name, m.homeTeam?.shortName || m.homeTeam?.name,
     m.awayTeam?.shortName || m.awayTeam?.name, Date.parse(m.utcDate), m.status,
     result.home ?? null, result.away ?? null, 0];
 }
 
+async function askFootballData(path, key, get) {
+  const reply = await get('https://api.football-data.org/v4' + path, {
+    headers: { 'X-Auth-Token': key }, signal: AbortSignal.timeout(20_000),
+  });
+  if (!reply.ok) throw new Error(`football-data.org answered ${reply.status}`);
+  return (await reply.json()).matches ?? [];
+}
+
+// Knockout games appear before the teams are known: skip those until they are.
+async function save(db, rows) {
+  const known = rows.filter((r) => r[2] && r[3]);
+  if (known.length) await db.run(SAVE, JSON.stringify(known));
+  return known.length;
+}
+
+// The matches around today, with their scores.
 export async function syncMatches(db, key, now = Date.now(), get = fetch) {
-  const ask = async (query) => {
-    const reply = await get('https://api.football-data.org/v4/matches?' + query, {
-      headers: { 'X-Auth-Token': key }, signal: AbortSignal.timeout(20_000),
-    });
-    if (!reply.ok) throw new Error(`football-data.org answered ${reply.status}`);
-    return (await reply.json()).matches ?? [];
-  };
+  const ask = (query) => askFootballData('/matches?' + query, key, get);
   const found = await ask(`dateFrom=${isoDay(now - 2 * DAY)}&dateTo=${isoDay(now + 7 * DAY)}`);
 
   // Catch up on league matches that finished while the site was switched off.
   const old = await db.all(`SELECT DISTINCT m.id FROM matches m JOIN league_matches l ON l.match_id = m.id
-    WHERE m.sample = 0 AND m.kickoff < ? AND m.status NOT IN ('FINISHED','CANCELLED','AWARDED')
+    WHERE m.id LIKE 'fd-%' AND m.kickoff < ? AND m.status NOT IN ('FINISHED','CANCELLED','AWARDED')
     ORDER BY m.kickoff DESC LIMIT 20`, now - 2 * DAY);
   if (old.length) found.push(...await ask('ids=' + old.map((m) => m.id.slice(3)).join(',')));
 
-  // Knockout games appear before the teams are known: skip those until they are.
-  const rows = found.map(readMatch).filter((r) => r[2] && r[3]);
-  await db.run(SAVE, JSON.stringify(rows));
-  return rows.length;
+  // Other competitions are ignored, except for matches saved before: a league may be using them.
+  const saved = new Set((await db.all('SELECT id FROM matches WHERE kickoff > ?', now - 4 * DAY)).map((m) => m.id));
+  return save(db, found.filter((m) => COMPETITIONS[m.competition.code] || saved.has('fd-' + m.id)).map(readMatch));
+}
+
+// The rest of the season, a small piece at a time: one competition and 60 days per visit.
+const LATER = Object.keys(COMPETITIONS).filter((c) => c !== 'DFB').flatMap((code) => [0, 1, 2].map((part) => [code, part]));
+export async function syncLater(db, key, turn, now = Date.now(), get = fetch) {
+  const [code, part] = LATER[turn % LATER.length];
+  const from = now + (7 + part * 60) * DAY;
+  const found = await askFootballData(`/competitions/${code}/matches?dateFrom=${isoDay(from)}&dateTo=${isoDay(from + 60 * DAY)}`, key, get);
+  return save(db, found.map(readMatch));
+}
+
+export function readCupMatch(m, now) {
+  // Result type 2 is the score after 90 minutes. Extra time and penalties are separate.
+  const result = m.matchResults?.find((r) => r.resultTypeID === 2);
+  const kickoff = Date.parse(m.matchDateTimeUTC), done = m.matchIsFinished && result;
+  const name = (team) => team?.shortName?.length > 3 ? team.shortName : team?.teamName;
+  return ['ol-' + m.matchID, 'DFB-Pokal', name(m.team1), name(m.team2), kickoff,
+    done ? 'FINISHED' : kickoff <= now ? 'IN_PLAY' : 'TIMED', done ? result.pointsTeam1 : null, done ? result.pointsTeam2 : null, 0];
+}
+
+export async function syncGermanCup(db, now = Date.now(), get = fetch) {
+  const day = new Date(now), season = day.getUTCFullYear() - (day.getUTCMonth() < 6 ? 1 : 0); // seasons start in July
+  const reply = await get(`https://api.openligadb.de/getmatchdata/dfb/${season}`, { signal: AbortSignal.timeout(20_000) });
+  if (!reply.ok) throw new Error(`OpenLigaDB answered ${reply.status}`);
+  return save(db, (await reply.json()).map((m) => readCupMatch(m, now)));
 }
 
 // Is a real match being played now, or about to start?

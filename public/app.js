@@ -14,6 +14,9 @@ let signIn = []; // which of Google and Facebook are switched on
 const safe = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : word.endsWith('h') ? 'es' : 's'}`;
 const when = (time) => new Date(time).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+// Far-ahead matches have a day but no time yet. The score service marks them SCHEDULED at midnight.
+const noTime = (m) => m.status === 'SCHEDULED' && m.kickoff % 86_400_000 === 0;
+const starts = (m) => noTime(m) ? new Date(m.kickoff).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) + ', time not set yet' : when(m.kickoff);
 
 async function api(path, body) {
   let reply;
@@ -530,6 +533,51 @@ function choose() {
     <article class="way way-duel"><h2>One-on-one</h2><p>You against one person. Winner takes the bragging rights.</p><a class="button dark" href="#/new/duel">Challenge a friend</a></article></div></div>`;
 }
 
+// Country first, then competition, then its matches. Picks are kept when you move between them.
+const COUNTRIES = ['England', 'Spain', 'Italy', 'Germany', 'France', 'Champions League', 'World Cup'];
+const PICK_PAGE = 20;
+function matchPicker(box, matches, picked, changed) {
+  let country = '', competition = '', shown = PICK_PAGE;
+  const countries = COUNTRIES.filter((c) => matches.some((m) => m.country === c));
+  const inside = (c) => [...new Set(matches.filter((m) => m.country === c).map((m) => m.competition))]
+    .sort((a, b) => matches.filter((m) => m.competition === b).length - matches.filter((m) => m.competition === a).length);
+  const pill = (kind, value, text, on) => `<button type="button" class="pill" data-${kind}="${safe(value)}" aria-pressed="${on}">${safe(text)}</button>`;
+  const draw = () => {
+    const mine = country === 'picked';
+    const list = matches.filter((m) => mine ? picked.has(m.id) : m.competition === competition);
+    box.innerHTML = `<div class="row filters" role="group" aria-label="Country">${countries.map((c) => pill('country', c, c, c === country)).join('')}
+        ${picked.size || mine ? pill('country', 'picked', 'My picks', mine) : ''}</div>
+      ${!country ? '<p class="card empty">Choose a country to see its matches.</p>' : `
+      ${mine || competition === country ? '' : `<div class="row filters" role="group" aria-label="Competition">${inside(country).map((c) => pill('competition', c, c, c === competition)).join('')}</div>`}
+      <p class="soft">${mine ? 'The matches you picked' : plural(list.length, 'match') + ' to come'}</p>
+      <ul class="matches">${list.slice(0, shown).map((m) => `<li><label class="card pick">
+        <input type="checkbox" value="${safe(m.id)}"${picked.has(m.id) ? ' checked' : ''}><span>${safe(m.home)} v ${safe(m.away)}
+        <span class="soft">${mine ? safe(m.competition) + ', ' : ''}${starts(m)}</span></span></label></li>`).join('')}</ul>
+      ${list.length > shown ? '<button type="button" class="quiet" data-more>Show more matches</button>' : ''}`}`;
+  };
+  box.onclick = (e) => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    const { country: c, competition: k } = button.dataset, before = shown;
+    if (c) { country = c; competition = inside(c)[0]; shown = PICK_PAGE; }
+    else if (k) { competition = k; shown = PICK_PAGE; }
+    else shown += PICK_PAGE;
+    draw();
+    // Drawing again loses the keyboard's place, so put it back.
+    (c || k ? [...box.querySelectorAll('.pill')].find((p) => c ? p.dataset.country === c : p.dataset.competition === k)
+      : box.querySelectorAll('.matches input')[before])?.focus({ preventScroll: true });
+  };
+  box.onchange = (e) => {
+    const { value, checked } = e.target;
+    if (checked) picked.add(value); else picked.delete(value);
+    changed();
+    const tab = box.querySelector('[data-country=picked]');
+    if (!tab && picked.size) box.querySelector('.filters').insertAdjacentHTML('beforeend', pill('country', 'picked', 'My picks', false));
+    else if (tab && !picked.size && country !== 'picked') tab.remove();
+  };
+  draw();
+}
+
 // old: the ID of a finished league, when this is a rematch.
 async function create(kind, old) {
   if (kind !== 'duel') kind = 'league';
@@ -537,7 +585,6 @@ async function create(kind, old) {
   const duel = kind === 'duel';
   const again = last ? last.table.filter((p) => !p.you).map((p) => p.username) : [];
   return () => {
-    const competitions = [...new Set(matches.map((m) => m.competition))].sort();
     page.innerHTML = hero(last ? 'Play again' : duel ? 'Challenge a friend' : 'Create a league', last ? 'Same players, new matches. Everyone starts from zero.' : duel ? 'You against one person. Most points wins.' : 'Pick the matches, then invite everyone.')
       + `<div class="wide"><form id="new" class="wrap stack">
       <div class="split"><section class="card stack">
@@ -549,21 +596,13 @@ async function create(kind, old) {
         <label class="pick"><input type="radio" name="who" value="private" checked><span>Private<span class="soft">Only people with your link or code</span></span></label>
         <label class="pick"><input type="radio" name="who" value="public"><span>Public<span class="soft">${duel ? 'Listed on Discover. The first person to accept plays you' : 'Listed on Discover, so anyone can find it and join'}</span></span></label></fieldset>`}</div>
       <div class="row between"><h2>Pick the matches</h2>${samples ? '<span class="soft">Made-up sample matches</span>' : ''}</div>
-      ${matches.length ? `<label>Competition<select id="filter"><option value="">All competitions</option>
-        ${competitions.map((c) => `<option>${safe(c)}</option>`).join('')}</select></label>
-      <ul class="matches">${matches.map((m) => `<li data-competition="${safe(m.competition)}"><label class="card pick">
-        <input type="checkbox" value="${safe(m.id)}"><span>${safe(m.home)} v ${safe(m.away)}
-        <span class="soft">${safe(m.competition)}, ${when(m.kickoff)}</span></span></label></li>`).join('')}</ul>`
-        : '<p class="card empty">No matches in the next 7 days yet. Check back soon.</p>'}
+      ${matches.length ? '<div id="picker" class="stack"></div>' : '<p class="card empty">No matches to pick yet. Check back soon.</p>'}
       <div class="bar row between"><strong id="count">0 matches picked</strong><button>${last ? 'Start next round' : duel ? 'Create challenge' : 'Create league'}</button></div>
     </form></div>`;
-    const picked = () => [...document.querySelectorAll('.matches input:checked')].map((box) => box.value);
-    $('#new').addEventListener('change', () => { $('#count').textContent = plural(picked().length, 'match') + ' picked'; });
-    if (matches.length) $('#filter').onchange = (e) => document.querySelectorAll('[data-competition]').forEach((row) => {
-      row.hidden = e.target.value && row.dataset.competition !== e.target.value;
-    });
+    const picked = new Set();
+    if (matches.length) matchPicker($('#picker'), matches, picked, () => { $('#count').textContent = plural(picked.size, 'match') + ' picked'; });
     onSubmit('#new', async (form) => go('/league/' + (await api('/leagues', {
-      kind, rematch: last?.id, name: form.name, ...readRule(kind), public: form.who === 'public', matches: picked() })).id));
+      kind, rematch: last?.id, name: form.name, ...readRule(kind), public: form.who === 'public', matches: [...picked] })).id));
   };
 }
 
@@ -583,7 +622,7 @@ function drawMatch(m) {
   const pick = (p, name) => `<li class="said"><span>${face(p.username)}${name} ${p.home}-${p.away}</span>${p.points === null ? '' : `<b class="chip p${p.points}">${p.points ? '+' : ''}${p.points}</b>`}</li>`;
   const picks = [m.mine && !edit && pick(m.mine, m.open ? 'You locked in' : 'You said'), ...m.others.map((p) => pick(p, `${safe(p.username)} said`))].filter(Boolean);
   return `<article class="card match" ${enter ? `data-match="${safe(m.id)}"` : ''}>
-    <p class="soft row between"><span>${safe(m.competition)}</span><span${live ? ' class="live"' : ''}>${LABELS[m.status] ?? when(m.kickoff)}</span></p>
+    <p class="soft row between"><span>${safe(m.competition)}</span><span${live ? ' class="live"' : ''}>${LABELS[m.status] ?? starts(m)}</span></p>
     <div class="sides"><span>${badge(m.home)}${safe(m.home)}</span>${middle}<span>${badge(m.away)}${safe(m.away)}</span></div>
     ${!m.open && !m.mine ? '<p class="soft">You didn’t predict this one.</p>' : ''}
     ${edit ? `<p class="soft">Saved. You can change it until ${when(m.editUntil)}.</p>` : ''}

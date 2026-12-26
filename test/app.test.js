@@ -123,7 +123,7 @@ test('only the owner can play sample matches', async () => {
 
 test('reading football-data.org matches', async () => {
   const db = openDatabase(':memory:');
-  const base = { id: 7, utcDate: '2027-01-02T15:00:00Z', status: 'TIMED', competition: { name: 'Premier League' },
+  const base = { id: 7, utcDate: '2027-01-02T15:00:00Z', status: 'TIMED', competition: { code: 'PL', name: 'Premier League' },
     homeTeam: { shortName: 'Chelsea' }, awayTeam: { shortName: 'Arsenal' }, score: { duration: 'REGULAR', fullTime: { home: null, away: null } } };
   const reply = (matches) => async () => Response.json({ matches });
   const now = Date.UTC(2027, 0, 1);
@@ -392,19 +392,41 @@ test('push addresses must belong to a real push service', () => {
 test('scores are fetched every minute only while a match is on', async () => {
   const db = openDatabase(':memory:');
   const now = Date.UTC(2027, 0, 1, 12);
-  let asked = 0;
-  const get = async () => { asked++; return Response.json({ matches: [] }); };
+  const asked = [], isNear = (url) => url.includes('/v4/matches?');
+  const get = async (url) => { asked.push(url); return Response.json({ matches: [] }); };
   await tick(db, 'key', 1, now, get);
-  assert.equal(asked, 0);
+  assert.equal(asked.filter(isNear).length, 0);
   await tick(db, 'key', 5, now, get);
-  assert.equal(asked, 1);
+  assert.equal(asked.filter(isNear).length, 1);
   await db.run("INSERT INTO matches VALUES ('fd-1', 'L', 'A', 'B', ?, 'IN_PLAY', 0, 0, 0)", now - 3_600_000);
   await tick(db, 'key', 6, now, get);
-  assert.equal(asked, 2);
+  assert.equal(asked.filter(isNear).length, 2);
   await db.run("UPDATE matches SET status = 'FINISHED'");
   await tick(db, 'key', 7, now, get);
-  assert.equal(asked, 2);
+  assert.equal(asked.filter(isNear).length, 2);
   await tick(db, 'key', 10, now, async () => { throw new Error('offline'); });
+});
+
+test('the season is loaded bit by bit, and only the chosen competitions are offered', async () => {
+  const db = openDatabase(':memory:'), now = Date.UTC(2027, 0, 1, 12), asked = new Set();
+  const team = (n) => ({ shortName: n }), score = { duration: 'REGULAR', fullTime: { home: null, away: null } };
+  const game = (id, code, name, utcDate) => ({ id, utcDate, status: 'TIMED', competition: { code, name }, homeTeam: team('A' + id), awayTeam: team('B' + id), score });
+  const get = async (url) => {
+    asked.add(url);
+    if (url.includes('openligadb')) return Response.json([
+      { matchID: 1, matchDateTimeUTC: '2027-02-02T19:45:00Z', matchIsFinished: false, matchResults: [], team1: { teamName: 'Holstein Kiel', shortName: 'Kiel' }, team2: { teamName: 'VfB Stuttgart', shortName: 'VfB' } },
+      { matchID: 2, matchDateTimeUTC: '2026-08-22T13:30:00Z', matchIsFinished: true, team1: { teamName: 'Home' }, team2: { teamName: 'Away' },
+        matchResults: [{ resultTypeID: 1, pointsTeam1: 0, pointsTeam2: 0 }, { resultTypeID: 2, pointsTeam1: 1, pointsTeam2: 1 }, { resultTypeID: 5, pointsTeam1: 3, pointsTeam2: 5 }] }]);
+    if (url.includes('/v4/matches?')) return Response.json({ matches: [game(1, 'PL', 'Premier League', '2027-01-03T15:00:00Z'), game(2, 'ELC', 'Championship', '2027-01-03T15:00:00Z')] });
+    return Response.json({ matches: url.includes('/PD/') ? [game(3, 'PD', 'Primera Division', '2027-05-30T00:00:00Z')] : [] });
+  };
+  for (let minute = 0; minute < 105; minute++) await tick(db, 'key', minute, now, get);
+  assert.equal([...asked].filter((u) => u.includes('/competitions/')).length, 21, 'every competition, for three stretches of 60 days');
+  assert.ok([...asked].some((u) => u.endsWith('/dfb/2026')), 'January belongs to the season that began last year');
+  const cup = await db.get("SELECT * FROM matches WHERE id = 'ol-2'");
+  assert.deepEqual([cup.status, cup.home_score, cup.away_score], ['FINISHED', 1, 1], 'the 90-minute score counts');
+  assert.deepEqual((await db.all('SELECT home, away, competition FROM matches WHERE kickoff > ? ORDER BY kickoff', now)).map((m) => [m.home, m.away, m.competition]),
+    [['A1', 'B1', 'Premier League'], ['Kiel', 'VfB Stuttgart', 'DFB-Pokal'], ['A3', 'B3', 'La Liga']], 'no Championship');
 });
 
 test('the database scores exactly like the rules', async () => {

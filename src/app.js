@@ -1,6 +1,6 @@
 // The back end: every request to /api/... is answered here.
 import { checkKey, hashKey, hashToken, newCode, newToken } from './auth.js';
-import { addSamples, randomGoals } from './matches.js';
+import { addSamples, COMPETITIONS, countryOf, randomGoals } from './matches.js';
 import { isPushAddress, pushKey, sendPush } from './push.js';
 import { rank, score } from './scoring.js';
 import { monthOf, topPlayers } from './trophies.js';
@@ -278,9 +278,11 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     'GET /api/matches': async ({ user }) => {
       needs(user);
       if (useSamples) await addSamples(db, clock());
-      return { data: await db.all(`SELECT id, competition, home, away, kickoff FROM matches
-        WHERE kickoff > ? AND status IN ('TIMED','SCHEDULED') AND sample = ? ORDER BY kickoff, home`,
-        clock(), useSamples ? 1 : 0) };
+      const names = Object.values(COMPETITIONS).map((c) => c[1]);
+      const list = await db.all(`SELECT id, competition, home, away, kickoff, status FROM matches
+        WHERE kickoff > ? AND status IN ('TIMED','SCHEDULED') AND sample = ? AND competition IN (${names.map(() => '?')})
+        ORDER BY kickoff, home`, clock(), useSamples ? 1 : 0, ...names);
+      return { data: list.map((m) => ({ ...m, country: countryOf(m.competition) })) };
     },
 
     'GET /api/leagues': async ({ user }) => {
