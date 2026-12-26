@@ -132,8 +132,8 @@ function ruleChoices(kind, now = '', format = null, amounts = null) {
   const found = format === 'own' ? -1 : list.findIndex((r) => r.about === now || (r.format && r.format === format));
   const picked = found >= 0 ? found : now ? list.length : 0;
   const choice = (i, title, text) => `<label class="pick${i === list.length ? ' write' : ''}"><input type="radio" name="rule" value="${i}"${i === picked ? ' checked' : ''}><span>${title}<span class="soft">${text}</span></span></label>`;
-  const box = (i) => `<div class="amounts stack"><label>Each person puts in (₦)<input inputmode="numeric" data-amount="${i}" maxlength="9" autocomplete="off" placeholder="Leave empty for no amount" value="${i === picked && amounts?.[0] ? amounts[0] : ''}"></label>
-    <p class="soft">For private leagues only. ${PAY}</p></div>`;
+  const box = (i) => `<div class="amounts stack"><label>Each person puts in (₦)<input inputmode="numeric" data-amount="${i}" maxlength="9" autocomplete="off" placeholder="For example 1000" value="${i === picked && amounts?.[0] ? amounts[0] : ''}"></label>
+    <p class="soft">${PAY}</p></div>`;
   return `<div class="stack rules">${list.map((r, i) => choice(i, r.title, r.text) + (r.amount ? box(i) : '')).join('')}${choice(list.length, 'Write my own', 'Up to 300 characters')}
     <label class="own">Your rules<textarea name="own" maxlength="300" rows="3">${found >= 0 ? '' : safe(now)}</textarea>
       <span class="soft">No real money is taken or paid yet.</span></label>${kind === 'league' ? box(list.length) : ''}</div>`;
@@ -145,7 +145,8 @@ function readRule(kind) {
   const box = $(`[data-amount="${i}"]`);
   if (!box) return { about, format: rule?.format };
   const text = box.value.replace(/[₦,\s]/g, '');
-  if (text && !/^\d+$/.test(text)) { box.focus(); throw new Error('Write the amount as a whole number, like 1000.'); }
+  if (!Number(text) && /^\d*$/.test(text)) { box.focus(); throw new Error('Type how much each person puts in, or choose “Just for fun”.'); }
+  if (!/^\d+$/.test(text)) { box.focus(); throw new Error('Write the amount as a whole number, like 1000.'); }
   return { about, format: rule?.format ?? 'own', amounts: [Number(text)] };
 }
 
@@ -255,7 +256,7 @@ const example = `<div class="example" aria-hidden="true">
     <div class="said"><span>${face('Kemi')}Kemi said 0-2</span><b class="chip p0">0</b></div></div></div>`;
 
 const openCard = (l) => `<li class="card game${l.mine ? ' mine' : ''}"><div class="row between"><span class="kind ${l.kind}">${isDuel(l) ? 'One-on-one' : 'League'}</span>${l.mine ? '<span class="own-tag">★ Yours</span>' : ''}
-    <span class="soft">${isDuel(l) ? 'Starts' : 'Open until'} ${when(isDuel(l) ? l.first : l.last)}</span></div>
+    <span class="soft">${isDuel(l) ? 'Starts' : 'Open until'} ${when(isDuel(l) || l.amounts ? l.first : l.last)}</span></div>
   <h3>${safe(l.name)}</h3>${l.about ? `<p>${safe(l.about)}</p>` : ''}
   ${facts(l)}<p class="soft with-face">${face(l.owner)}${safe(l.owner)}</p>
   <a class="button quiet" href="#/${l.mine ? `league/${l.id}` : `join/${safe(l.code)}`}">${l.mine ? (isDuel(l) ? 'Open challenge' : 'Open league') : isDuel(l) ? 'Accept challenge' : 'Join league'}</a>

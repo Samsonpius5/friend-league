@@ -29,14 +29,14 @@ const DAY = 86_400_000;
 const REPORTS_TO_HIDE = 3; // this many people reporting a league takes it off Discover until the site owner looks
 const NO_PASSWORD = 'none$none'; // for people who only use Google or Facebook
 
-// Reads what each person puts in. Gives null for no amount, and "Just for fun" never has one.
+// Reads what each person puts in. "Just for fun" never has an amount, and every other rule needs one.
 function readAmounts(format, amounts) {
-  if (!FORMATS.includes(format) || format === 'fun' || !Array.isArray(amounts)) return null;
-  const n = amounts[0] ?? 0;
+  if (!FORMATS.includes(format) || format === 'fun') return null;
+  const n = Array.isArray(amounts) ? amounts[0] ?? 0 : 0;
   if (!Number.isInteger(n) || n < 0 || n > MAX_AMOUNT) throw new Problem('The amount must be a whole number up to \u20A61,000,000.');
-  return n ? [n, 0] : null;
+  if (!n) throw new Problem('Type how much each person puts in, or choose \u201CJust for fun\u201D.');
+  return [n, 0];
 }
-const PRIVATE_ONLY = 'Amounts are for private leagues only. Make the league private, or clear the amounts.';
 const AMOUNTS = '(SELECT json_array(first, second) FROM league_amounts WHERE league_id = l.id) amounts';
 
 export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn(), siteOwner = '', get = fetch }) {
@@ -266,7 +266,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
           AND NOT EXISTS (SELECT 1 FROM suspended WHERE user_id = l.owner_id)
           AND (SELECT COUNT(*) FROM reports WHERE league_id = l.id AND user_id = 0 AND handled = 0) < ?
         GROUP BY l.id)
-        WHERE CASE kind WHEN 'duel' THEN first > ? AND members < 2 ELSE last > ? AND members < ? END
+        WHERE CASE kind WHEN 'duel' THEN first > ? AND members < 2
+          ELSE CASE WHEN amounts IS NULL THEN last ELSE first END > ? AND members < ? END
         ORDER BY mine DESC, score DESC, created DESC, id DESC LIMIT ? OFFSET ?`,
         now - DAY, now + DAY, me, now - 2 * DAY, now, kind, kind, me, me, me, REPORTS_TO_HIDE,
         now, now, MAX_MEMBERS, DISCOVER_PAGE, skip);
@@ -310,7 +311,6 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const about = String(body.about ?? '').trim().slice(0, ABOUT_LENGTH);
       const format = kind === 'league' && FORMATS.includes(body.format) ? body.format : null;
       const amounts = readAmounts(format, body.amounts);
-      if (amounts && body.public === true) throw new Problem(PRIVATE_ONLY);
       const ids = [...new Set(Array.isArray(body.matches) ? body.matches.map(String) : [])];
       if (name.length < 2) throw new Problem(`Give your ${kind === 'duel' ? 'challenge' : 'league'} a name.`);
       if (!ids.length) throw new Problem('Pick at least one match.');
@@ -393,9 +393,6 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const league = await findLeague(id, user);
       if (league.owner_id !== user.id) throw new Problem('Only the person who made this can do that.', 403);
       const on = body.public === true ? 1 : 0;
-      if (on && await db.get('SELECT 1 FROM league_amounts WHERE league_id = ?', league.id)) {
-        throw new Problem('This league has an amount in its rules, so it has to stay private.');
-      }
       if (on && await db.get('SELECT 1 FROM hidden_leagues WHERE league_id = ?', league.id)) {
         throw new Problem('The site owner has kept this one off Discover.', 403);
       }
@@ -414,7 +411,6 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       }
       const about = String(body.about ?? '').trim().slice(0, ABOUT_LENGTH);
       const amounts = readAmounts(body.format, body.amounts);
-      if (amounts && league.public) throw new Problem(PRIVATE_ONLY);
       const { n } = await db.get('SELECT COUNT(*) n FROM members WHERE league_id = ?', league.id);
       if (n > 1 && (league.amounts || amounts)) {
         throw new Problem('Someone has joined already, so rules with an amount can\u2019t change now.');

@@ -73,10 +73,10 @@ Your own public leagues come first, marked "Yours". The rest are ordered by acti
 
 ## Amounts in the rules
 
-- Every league rule except "Just for fun" can show what each person puts in. **This is a demo.** The page describes the plan (players pay in, the site holds the money and pays the winners), but there is no wallet and no payment yet, and every amount says so. The words are in `pay` in `public/words.js`. Keep the demo line until real payments work.
+- Every league rule except "Just for fun" shows what each person puts in. **This is a demo.** The page describes the plan (players pay in, the site holds the money and pays the winners), but there is no wallet and no payment yet, and every amount says so. The words are in `pay` in `public/words.js`. Keep the demo line until real payments work.
 - The page shows the total and who gets what. Change the rules and percentages in `public/words.js`. Where places are shared out, players who tie split them equally.
 - In "Last pays first" and "Bottom two pay the top two", everyone else gets their money back. If the places are tied, that money goes back too.
-- Amounts work in private leagues only. A league with an amount can't be made public.
+- Every rule except "Just for fun" needs an amount, in public and private leagues. Leagues made before this rule existed can still have none, and show "Free".
 - People see the amount and must agree before they join. It can't change once a second person is in, and nobody can join, leave or be removed after the first match starts.
 - The highest amount allowed is `MAX_AMOUNT` in `src/app.js`.
 

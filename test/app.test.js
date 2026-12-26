@@ -317,13 +317,14 @@ test('reports reach the site owner, who can act on them', async () => {
 test('league rules can be set, shown and changed until the first kick-off', async () => {
   const { ada, tobi, player, matches, code, id, forward } = await twoPlayers();
   assert.equal((await ada('GET', '/leagues/' + id)).data.format, null, 'older leagues have none');
-  const made = (await ada('POST', '/leagues', { name: 'Rules', public: true, format: 'top3', about: 'Be kind', matches: [matches[0].id] })).data;
+  const made = (await ada('POST', '/leagues', { name: 'Rules', public: true, format: 'top3', amounts: [500], about: 'Be kind', matches: [matches[0].id] })).data;
   assert.equal((await player()('GET', '/explore')).data[0].format, 'top3');
   await tobi('POST', '/join', { code });
   assert.equal((await tobi('POST', `/leagues/${id}/rules`, { about: 'x' })).status, 403);
-  await ada('POST', `/leagues/${id}/rules`, { format: 'winner', about: 'One winner' });
+  assert.equal((await ada('POST', `/leagues/${id}/rules`, { format: 'winner', amounts: [500], about: 'One winner' })).status, 400, 'a free league with players cannot start costing money');
+  await ada('POST', `/leagues/${id}/rules`, { format: 'fun', about: 'For laughs' });
   const seen = (await tobi('GET', '/leagues/' + id)).data;
-  assert.deepEqual([seen.format, seen.about, seen.public], ['winner', 'One winner', false]);
+  assert.deepEqual([seen.format, seen.about, seen.public], ['fun', 'For laughs', false]);
   await ada('POST', `/leagues/${made.id}/rules`, { format: 'silly', about: '' });
   assert.equal((await ada('GET', '/leagues/' + made.id)).data.format, null, 'your own words need no format');
   forward(matches[0].kickoff - Date.UTC(2027, 0, 1));
@@ -424,8 +425,8 @@ test('trophies and the monthly list', async () => {
     }
     return id;
   };
-  const five = await play({ public: true, format: 'pairs' }, all.slice(0, 5));
-  await play({ format: 'winner' }, all);                 // private, only first counts
+  const five = await play({ public: true, format: 'pairs', amounts: [500] }, all.slice(0, 5));
+  await play({ format: 'winner', amounts: [500] }, all);                 // private, only first counts
   await play({ name: 'Tiny' }, [ada, tobi]);             // too small for a trophy
   await play({ kind: 'duel', name: 'Face me' }, [tobi, kemi]);
   const now = match.kickoff + 2 * 3_600_000;
@@ -487,23 +488,29 @@ test('amounts are agreed before joining and cannot move afterwards', async () =>
   assert.equal((await tobi('POST', `/leagues/${id}/remove`, { username: 'Tobi' })).status, 400, 'nobody leaves once it starts');
   assert.equal((await ada('POST', `/leagues/${id}/remove`, { username: 'Tobi' })).status, 400);
   await db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0 WHERE id = ?", matches[0].id);
-  const again = async (list) => (await see(ada, (await make({ rematch: id, format: 'lastfirst', matches: [matches[1].id], amounts: list })).data.id)).table.length;
+  const again = async (list) => (await see(ada, (await make({ rematch: id, format: list ? 'lastfirst' : 'fun', matches: [matches[1].id], amounts: list })).data.id)).table.length;
   assert.equal(await again([1000]), 1, 'with an amount, players must agree again');
   assert.equal(await again(null), 2);
 });
 
-test('amounts are for private leagues only', async () => {
-  const { ada, matches } = await twoPlayers();
+test('every rule but "just for fun" needs an amount, public or private', async () => {
+  const { player, ada, tobi, matches } = await twoPlayers();
   const make = (options) => ada('POST', '/leagues', { name: 'Naira', matches: [matches[0].id], format: 'lastfirst', ...options });
-  assert.equal((await make({ public: true, amounts: [1000] })).status, 400);
-  const open = (await make({ public: true })).data.id;
-  assert.equal((await ada('POST', `/leagues/${open}/rules`, { format: 'lastfirst', about: 'x', amounts: [1000] })).status, 400);
-  assert.equal((await ada('GET', '/leagues/' + open)).data.amounts, null);
+  for (const open of [true, false]) for (const format of ['winner', 'split2', 'split3', 'top3', 'lastfirst', 'pairs', 'own']) {
+    for (const amounts of [undefined, null, [], [0]]) {
+      assert.equal((await make({ public: open, format, amounts })).status, 400, `${format} ${amounts}`);
+    }
+  }
+  assert.equal((await make({ public: true, format: 'fun' })).status, 200);
+  const { id } = (await make({ name: 'Open money', public: true, amounts: [1000] })).data;
+  const seen = (await player()('GET', '/explore')).data.find((l) => l.name === 'Open money');
+  assert.deepEqual(seen.amounts, [1000, 0], 'the price shows on Discover');
+  assert.equal((await ada('POST', `/leagues/${id}/rules`, { format: 'winner', about: 'x', amounts: null })).status, 400);
+  assert.equal((await ada('POST', `/leagues/${id}/rules`, { format: 'winner', about: 'x', amounts: [2000] })).status, 200);
   const closed = (await make({ amounts: [1000] })).data.id;
-  assert.equal((await ada('POST', `/leagues/${closed}/public`, { public: true })).status, 400);
-  assert.equal((await ada('GET', '/leagues/' + closed)).data.public, false);
-  await ada('POST', `/leagues/${closed}/rules`, { format: 'lastfirst', about: 'x', amounts: null });
-  assert.equal((await ada('POST', `/leagues/${closed}/public`, { public: true })).status, 200, 'fine without an amount');
+  assert.equal((await ada('POST', `/leagues/${closed}/public`, { public: true })).status, 200, 'a money league can go public');
+  assert.equal((await tobi('POST', '/join', { code: seen.code })).status, 200);
+  assert.equal((await ada('POST', `/leagues/${id}/rules`, { format: 'winner', about: 'x', amounts: [9000] })).status, 400, 'fixed once someone joins');
 });
 
 test('sharing rules split the total, and ties share equally', async () => {
@@ -518,7 +525,6 @@ test('sharing rules split the total, and ties share equally', async () => {
 
   const { ada, tobi, player, matches, forward } = await twoPlayers();
   const make = (options) => ada('POST', '/leagues', { name: 'Shared', matches: [matches[0].id], format: 'split3', ...options });
-  assert.equal((await make({ public: true, amounts: [1000] })).status, 400);
   const { id } = (await make({ amounts: [1000, 700] })).data;
   const league = (await ada('GET', '/leagues/' + id)).data;
   assert.equal(league.format, 'split3');
@@ -583,4 +589,15 @@ test('every rule but "just for fun" pays out exactly what went in', async () => 
   }
   const mine = (await ada('GET', '/leagues')).data.filter((l) => l.name.startsWith('Pay'));
   assert.deepEqual(mine.map((l) => [l.about, l.amounts[0], l.members]), Array(3).fill(['My rule', 500, 1]), 'cards show the rule, price and players');
+});
+
+test('a league with an amount leaves Discover when its first match starts', async () => {
+  const { player, ada, matches, forward } = await twoPlayers();
+  const all = matches.map((m) => m.id);
+  await ada('POST', '/leagues', { name: 'Paid', public: true, format: 'winner', amounts: [1000], matches: all });
+  await ada('POST', '/leagues', { name: 'Fun', public: true, format: 'fun', matches: all });
+  const names = async () => (await player()('GET', '/explore')).data.map((l) => l.name).sort();
+  assert.deepEqual(await names(), ['Fun', 'Paid']);
+  forward(Math.min(...matches.map((m) => m.kickoff)) - Date.UTC(2027, 0, 1));
+  assert.deepEqual(await names(), ['Fun'], 'nobody can join the paid one now, so it is not offered');
 });
