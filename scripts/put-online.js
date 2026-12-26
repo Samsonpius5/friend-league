@@ -19,6 +19,7 @@ if (!key) {
   console.error('Your football-data.org key is missing. Paste it into the .env file after FOOTBALL_DATA_KEY= and save.');
   process.exit(1);
 }
+console.log('Checking your Cloudflare sign-in. This can take half a minute...');
 const known = spawnSync(process.execPath, [tool, 'whoami', '--json'], { cwd: root, stdio: 'ignore' });
 if (known.status !== 0) {
   console.log('Your browser will open. Sign in to Cloudflare and approve.\n');
