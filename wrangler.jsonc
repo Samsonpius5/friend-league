@@ -1,0 +1,10 @@
+// Settings for hosting on Cloudflare. Nothing here is secret.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "friend-league",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-25",
+  "assets": { "directory": "./public", "run_worker_first": ["/api/*"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "friend-league" }],
+  "triggers": { "crons": ["*/5 * * * *"] }
+}

@@ -3,11 +3,15 @@
 const DAY = 86_400_000;
 const isoDay = (time) => new Date(time).toISOString().slice(0, 10);
 
+// Saves a whole list of matches in one go, and only writes the ones that changed.
 const SAVE = `INSERT INTO matches (id, competition, home, away, kickoff, status, home_score, away_score, sample)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  SELECT value->>0, value->>1, value->>2, value->>3, value->>4, value->>5, value->>6, value->>7, value->>8
+  FROM json_each(?) WHERE true
   ON CONFLICT(id) DO UPDATE SET competition = excluded.competition, home = excluded.home,
     away = excluded.away, kickoff = excluded.kickoff, status = excluded.status,
-    home_score = excluded.home_score, away_score = excluded.away_score`;
+    home_score = excluded.home_score, away_score = excluded.away_score
+  WHERE (kickoff, status, home, away) != (excluded.kickoff, excluded.status, excluded.home, excluded.away)
+    OR home_score IS NOT excluded.home_score OR away_score IS NOT excluded.away_score`;
 
 export function readMatch(m) {
   // Cup games that go to extra time are scored on the 90-minute result.
@@ -36,7 +40,7 @@ export async function syncMatches(db, key, now = Date.now(), get = fetch) {
 
   // Knockout games appear before the teams are known: skip those until they are.
   const rows = found.map(readMatch).filter((r) => r[2] && r[3]);
-  await db.batch(rows.map((r) => [SAVE, ...r]));
+  await db.run(SAVE, JSON.stringify(rows));
   return rows.length;
 }
 
@@ -55,8 +59,8 @@ export async function addSamples(db, now = Date.now()) {
     `SELECT COUNT(*) n FROM matches WHERE sample = 1 AND status = 'TIMED' AND kickoff > ?`, now);
   if (n >= 10) return;
   const firstHour = Math.ceil(now / 3_600_000) * 3_600_000 + DAY;
-  await db.batch(SAMPLES.map(([competition, home, away], i) => [SAVE, `sample-${now}-${i}`, competition,
-    home, away, firstHour + Math.floor(i / 4) * DAY + (i % 4) * 2 * 3_600_000, 'TIMED', null, null, 1]));
+  await db.run(SAVE, JSON.stringify(SAMPLES.map(([competition, home, away], i) => [`sample-${now}-${i}`, competition,
+    home, away, firstHour + Math.floor(i / 4) * DAY + (i % 4) * 2 * 3_600_000, 'TIMED', null, null, 1])));
 }
 
 export const randomGoals = () => [0, 0, 1, 1, 1, 2, 2, 3, 4][Math.floor(Math.random() * 9)];

@@ -1,4 +1,6 @@
 // The front end: draws the pages and talks to /api/...
+import { passwordKey } from './password.js';
+
 const $ = (selector) => document.querySelector(selector);
 const page = $('#page');
 let me = null;
@@ -89,7 +91,8 @@ function welcome(code, invite) {
     $('#password').autocomplete = signup ? 'new-password' : 'current-password';
   };
   onSubmit('#account', async (form) => {
-    me = (await api(signup ? '/signup' : '/login', form)).username;
+    me = (await api(signup ? '/signup' : '/login',
+      { username: form.username, key: await passwordKey(form.username, form.password) })).username;
     drawNav();
     if (code) await join(code); else go('/');
   });

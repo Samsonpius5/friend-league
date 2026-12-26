@@ -1,5 +1,5 @@
 // The back end: every request to /api/... is answered here.
-import { checkPassword, hashPassword, hashToken, newCode, newToken } from './auth.js';
+import { checkKey, hashKey, hashToken, newCode, newToken } from './auth.js';
 import { addSamples, randomGoals } from './matches.js';
 import { rank, score } from './scoring.js';
 
@@ -11,11 +11,10 @@ class Problem extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
 }
 const isOpen = (m, now) => now < m.kickoff && ['TIMED', 'SCHEDULED'].includes(m.status);
+const isKey = (key) => /^[a-f0-9]{64}$/.test(key); // made by public/password.js
 const isGoals = (n) => Number.isInteger(n) && n >= 0 && n <= 20;
 
 export function createApp({ db, useSamples = true, clock = Date.now }) {
-  const failures = new Map(); // wrong password attempts, per username
-
   async function startSession(request, userId) {
     const token = newToken();
     await db.run('DELETE FROM sessions WHERE expires < ?', clock());
@@ -38,28 +37,27 @@ export function createApp({ db, useSamples = true, clock = Date.now }) {
   const routes = {
     'POST /api/signup': async ({ request, body }) => {
       const username = String(body.username ?? '').trim();
-      const password = String(body.password ?? '');
       if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) {
         throw new Problem('Pick a username of 3 to 20 letters, numbers or underscores.');
       }
-      if (password.length < 8 || password.length > 200) throw new Problem('Use a password of at least 8 characters.');
+      if (!isKey(body.key)) throw new Problem('Refresh the page and try again.');
       const { id, changes } = await db.run(`INSERT INTO users (username, password, created) VALUES (?, ?, ?)
-        ON CONFLICT DO NOTHING`, username, await hashPassword(password), clock());
+        ON CONFLICT DO NOTHING`, username, await hashKey(body.key), clock());
       if (!changes) throw new Problem('That username is taken. Try another one.');
       return { data: { username }, cookie: await startSession(request, id) };
     },
 
     'POST /api/login': async ({ request, body }) => {
       const name = String(body.username ?? '').trim().toLowerCase().slice(0, 40);
-      const recent = (failures.get(name) ?? []).filter((t) => t > clock() - 15 * 60_000);
-      if (recent.length >= 10) throw new Problem('Too many wrong tries. Wait 15 minutes, then try again.', 429);
+      await db.run('DELETE FROM failures WHERE time < ?', clock() - 15 * 60_000);
+      const { n } = await db.get('SELECT COUNT(*) n FROM failures WHERE username = ?', name);
+      if (n >= 10) throw new Problem('Too many wrong tries. Wait 15 minutes, then try again.', 429);
       const user = await db.get('SELECT * FROM users WHERE username = ?', name);
-      if (!user || !await checkPassword(String(body.password ?? '').slice(0, 200), user.password)) {
-        if (failures.size > 10_000) failures.clear();
-        failures.set(name, [...recent, clock()]);
+      if (!user || !isKey(body.key) || !await checkKey(body.key, user.password)) {
+        await db.run('INSERT INTO failures VALUES (?, ?)', name, clock());
         throw new Problem('Wrong username or password.', 401);
       }
-      failures.delete(name);
+      await db.run('DELETE FROM failures WHERE username = ?', name);
       return { data: { username: user.username }, cookie: await startSession(request, user.id) };
     },
 

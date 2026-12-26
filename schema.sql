@@ -14,6 +14,13 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires INTEGER NOT NULL
 );
 
+-- Wrong password attempts, to slow down guessing.
+CREATE TABLE IF NOT EXISTS failures (
+  username TEXT NOT NULL,
+  time INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS failures_username ON failures(username, time);
+
 CREATE TABLE IF NOT EXISTS matches (
   id TEXT PRIMARY KEY,
   competition TEXT NOT NULL,

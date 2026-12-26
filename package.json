@@ -8,6 +8,8 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
     "test": "node --test",
+    "put-online": "node --env-file-if-exists=.env scripts/put-online.js",
     "reset-password": "node --env-file-if-exists=.env scripts/reset-password.js"
-  }
+  },
+  "devDependencies": { "wrangler": "4.177.0" }
 }

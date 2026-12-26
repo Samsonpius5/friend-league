@@ -4,6 +4,7 @@ import { createApp } from '../src/app.js';
 import { openDatabase } from '../src/db.js';
 import { readMatch, syncMatches } from '../src/matches.js';
 import { rank, score } from '../src/scoring.js';
+import { passwordKey } from '../public/password.js';
 
 const s = (a, b, c, d) => score({ home: a, away: b }, { home: c, away: d });
 
@@ -41,8 +42,8 @@ function site() {
 async function twoPlayers() {
   const web = site();
   const ada = web.player(), tobi = web.player();
-  await ada('POST', '/signup', { username: 'Ada', password: 'password1' });
-  await tobi('POST', '/signup', { username: 'Tobi', password: 'password2' });
+  await ada('POST', '/signup', { username: 'Ada', key: 'a'.repeat(64) });
+  await tobi('POST', '/signup', { username: 'Tobi', key: 'b'.repeat(64) });
   const matches = (await ada('GET', '/matches')).data.slice(0, 3);
   const { id } = (await ada('POST', '/leagues', { name: 'Lagos Boys', matches: matches.map((m) => m.id) })).data;
   const league = (await ada('GET', '/leagues/' + id)).data;
@@ -85,11 +86,11 @@ test('predictions lock on submit and close at kick-off', async () => {
 test('accounts', async () => {
   const web = site(), a = web.player(), b = web.player();
   assert.equal((await a('GET', '/leagues')).status, 401);
-  assert.equal((await a('POST', '/signup', { username: 'Ada', password: 'short' })).status, 400);
-  await a('POST', '/signup', { username: 'Ada', password: 'password1' });
-  assert.equal((await b('POST', '/signup', { username: 'ADA', password: 'password1' })).status, 400);
-  assert.equal((await b('POST', '/login', { username: 'ada', password: 'wrong-one' })).status, 401);
-  assert.equal((await b('POST', '/login', { username: 'ada', password: 'password1' })).data.username, 'Ada');
+  assert.equal((await a('POST', '/signup', { username: 'Ada', key: 'short' })).status, 400);
+  await a('POST', '/signup', { username: 'Ada', key: 'a'.repeat(64) });
+  assert.equal((await b('POST', '/signup', { username: 'ADA', key: 'a'.repeat(64) })).status, 400);
+  assert.equal((await b('POST', '/login', { username: 'ada', key: 'c'.repeat(64) })).status, 401);
+  assert.equal((await b('POST', '/login', { username: 'ada', key: 'a'.repeat(64) })).data.username, 'Ada');
   await b('POST', '/logout', {});
   assert.equal((await b('GET', '/me')).data.username, null);
   assert.equal((await a('GET', '/me')).data.username, 'Ada');
@@ -116,4 +117,21 @@ test('reading football-data.org matches', async () => {
   assert.deepEqual([all[0].status, all[0].home_score, all[0].away_score], ['FINISHED', 2, 1]);
   const extra = readMatch({ ...base, score: { duration: 'EXTRA_TIME', fullTime: { home: 2, away: 1 }, regularTime: { home: 1, away: 1 } } });
   assert.deepEqual(extra.slice(6, 8), [1, 1]);
+});
+
+test('ten wrong passwords pause that account for 15 minutes', async () => {
+  const web = site(), a = web.player(), b = web.player();
+  await a('POST', '/signup', { username: 'Ada', key: 'a'.repeat(64) });
+  for (let i = 0; i < 10; i++) await b('POST', '/login', { username: 'ada', key: 'c'.repeat(64) });
+  const right = () => b('POST', '/login', { username: 'Ada', key: 'a'.repeat(64) });
+  assert.equal((await right()).status, 429);
+  web.forward(15 * 60_000 + 1);
+  assert.equal((await right()).status, 200);
+});
+
+test('password keys ignore username capitals but not password changes', async () => {
+  const key = await passwordKey('Ada', 'password1');
+  assert.match(key, /^[a-f0-9]{64}$/);
+  assert.equal(await passwordKey(' ada', 'password1'), key);
+  assert.notEqual(await passwordKey('ada', 'password2'), key);
 });
