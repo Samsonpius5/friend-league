@@ -111,7 +111,8 @@ Players can report a league or another player. Three reports from different peop
 
 1. Sign up on the site, then put your username in `.env` after `SITE_OWNER=`. No such line? Add it.
 2. Double-click `put-online.bat`.
-3. On the site, open **Account > See reports**. Only you can see that page.
+3. On the site, open **Account > Open admin**. Only you and the admins you choose can see that page.
+   You add admins there by username, and only you can add or remove them.
 
 ## Turn on log in with email
 

@@ -517,8 +517,8 @@ test('reports reach the site owner, who can act on them', async () => {
 
   assert.equal((await rude('GET', '/reports')).status, 404);
   assert.equal((await rude('POST', '/reports', { league: open.id, player: 0, act: false })).status, 404);
-  assert.deepEqual((await boss('GET', '/me')).data.runsSite, true);
-  const [first] = (await boss('GET', '/reports')).data;
+  assert.deepEqual((await boss('GET', '/me')).data.role, 'owner');
+  const [first] = (await boss('GET', '/reports')).data.reports;
   assert.deepEqual([first.name, first.people, first.reasons], ['Send money', 3, 'Asking for money']);
   await boss('POST', '/reports', { league: open.id, player: 0, act: false });
   assert.equal(await listed(), 1, 'dismissing puts it back');
@@ -528,12 +528,12 @@ test('reports reach the site owner, who can act on them', async () => {
 
   await others[0]('POST', '/join', { code: secret.code });
   await report(others[0], { code: secret.code, username: 'Rude' });
-  const [person] = (await boss('GET', '/reports')).data;
+  const [person] = (await boss('GET', '/reports')).data.reports;
   assert.equal(person.username, 'Rude');
   await boss('POST', '/reports', { league: person.league, player: person.player, act: true });
   assert.equal((await rude('GET', '/leagues')).status, 401, 'logged out at once');
   assert.equal((await rude('POST', '/login', { username: 'Rude', key: 'a'.repeat(64) })).status, 403);
-  assert.deepEqual((await boss('GET', '/reports')).data, []);
+  assert.deepEqual((await boss('GET', '/reports')).data.reports, []);
 });
 
 test('league rules can be set, shown and changed until the first kick-off', async () => {
@@ -1089,4 +1089,52 @@ test('people see the matches, players and timing before they join, but a taken b
   assert.equal((await see(kemi, free.code)).closed, null, 'free leagues stay open');
   await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0");
   assert.match((await see(kemi, free.code)).closed, /over/);
+});
+
+test('the site owner can choose admins, and admins have limits', async () => {
+  const web = site({ siteOwner: 'boss' }), key = 'a'.repeat(64);
+  const [boss, helper, second, rude] = await Promise.all(['Boss', 'Helper', 'Second', 'Rude'].map(async (username) => {
+    const who = web.player(); await who('POST', '/signup', { username, key }); return who;
+  }));
+  const make = (who, username, on = true) => who('POST', '/admins', { username, on });
+  assert.equal((await make(helper, 'Helper')).status, 404, 'nobody can promote themselves');
+  assert.equal((await make(web.player(), 'Helper')).status, 404);
+  assert.equal((await make(boss, 'Nobody')).status, 400);
+  assert.equal((await make(boss, 'boss')).status, 400);
+  assert.equal((await make(boss, 'helper')).data.username, 'Helper');
+  await make(boss, 'Second');
+  assert.equal((await helper('GET', '/me')).data.role, 'admin');
+  assert.equal((await rude('GET', '/me')).data.role, null);
+  assert.equal((await make(helper, 'Rude')).status, 404, 'an admin cannot make admins');
+  assert.equal((await make(helper, 'Second', false)).status, 404, 'or remove them');
+  assert.deepEqual((await helper('GET', '/reports')).data.admins, [], 'or see who they are');
+  assert.equal((await rude('POST', '/unlock', { username: 'Rude' })).status, 404);
+
+  const match = (await helper('GET', '/matches')).data[0].id;
+  const { id } = (await helper('POST', '/leagues', { name: 'Mine', matches: [match], public: true })).data;
+  const { code } = (await helper('GET', '/leagues/' + id)).data;
+  const ids = {};
+  for (const [name, who] of Object.entries({ Boss: boss, Second: second, Rude: rude })) await who('POST', '/join', { code });
+  for (const u of await web.db.all('SELECT id, username FROM users')) ids[u.username] = u.id;
+  for (const player of [0, ids.Boss, ids.Helper, ids.Second, ids.Rude]) {
+    await web.db.run("INSERT INTO reports (reporter_id, league_id, user_id, reason, created) VALUES (?, ?, ?, 'Cheating', 0)", ids.Rude, id, player);
+  }
+  const act = (who, player, yes = true) => who('POST', '/reports', { league: id, player, act: yes });
+  assert.equal((await act(helper, 0, false)).status, 403, 'not their own league');
+  assert.equal((await act(helper, ids.Helper, false)).status, 403, 'not a report about them');
+  assert.equal((await act(helper, ids.Boss)).status, 403, 'not the owner');
+  assert.equal((await act(helper, ids.Second)).status, 403, 'not another admin');
+  assert.equal((await act(helper, ids.Rude)).status, 200);
+  assert.equal((await rude('GET', '/me')).data.username, null);
+  assert.deepEqual((await helper('GET', '/reports')).data.locked, ['Rude']);
+  assert.equal((await make(boss, 'Rude')).status, 400, 'a locked player cannot become an admin');
+  await helper('POST', '/unlock', { username: 'Rude' });
+  assert.equal((await rude('POST', '/login', { username: 'Rude', key })).status, 200);
+
+  await act(boss, ids.Second);
+  await boss('POST', '/unlock', { username: 'Second' });
+  await second('POST', '/login', { username: 'Second', key });
+  assert.equal((await second('GET', '/me')).data.role, null, 'locking an admin ends their powers');
+  await make(boss, 'Helper', false);
+  assert.equal((await helper('GET', '/reports')).status, 404, 'removing works at once');
 });

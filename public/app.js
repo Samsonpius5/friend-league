@@ -7,7 +7,7 @@ const $ = (selector) => document.querySelector(selector);
 const page = $('#page');
 let me = null;
 let samples = false;
-let runsSite = false; // true for the person who runs the site
+let role = null; // 'owner' for the person who runs the site, 'admin' for people they chose
 let signIn = []; // which of Google, Facebook and Apple are switched on
 let mail = false; // true once the site can send emails, so people log in with their email
 let hasEmail = false;
@@ -382,7 +382,7 @@ async function explore() {
 const saveInvite = (code) => { try { code ? sessionStorage.setItem('invite', code) : sessionStorage.removeItem('invite'); } catch { /* storage is off */ } };
 const savedInvite = () => { try { return sessionStorage.getItem('invite'); } catch { return null; } };
 async function enter() {
-  ({ runsSite, hasEmail } = await api('/me'));
+  ({ role, hasEmail } = await api('/me'));
   const code = savedInvite();
   saveInvite('');
   go(code ? '/join/' + code : '/');
@@ -540,10 +540,12 @@ function pickUsername() {
   onSubmit('#pick', async (form) => { me = (await api('/username', { username: form.username })).username; await enter(); });
 }
 
+const ROLES = { owner: 'Site owner', admin: 'Admin' };
 async function myAccount() {
   const [data, reminding] = await Promise.all([api('/account'), device().catch(() => null)]);
   return () => {
-    page.innerHTML = hero(`<span class="with-face">${face(me)}${safe(me)}</span>`, '') + `<div class="wide"><div class="wrap split">
+    page.innerHTML = hero(`<span class="with-face">${face(me)}${safe(me)}</span>`, '', role ? `<span class="kind duel">${ROLES[role]}</span>` : '') + `<div class="wide"><div class="wrap split">
+      ${role ? `<section class="card stack"><h2>${role === 'owner' ? 'You run this site' : 'You’re an admin'}</h2><p>${role === 'owner' ? 'Answer reports, lock players out and choose who helps you.' : 'Answer reports and lock players out.'} Nobody else sees this.</p><a class="button" href="#/admin">Open admin</a></section>` : ''}
       <section class="card stack"><h2>Reminders</h2>
         <p>${reminding ? 'On for this device. We’ll tell you about an hour before a match you haven’t predicted.'
           : canRemind ? 'Get a notification about an hour before a match you haven’t predicted.'
@@ -565,7 +567,6 @@ async function myAccount() {
           ? `<p class="with-face">${LOGOS[n]}${NAMES[n]} is connected</p>` : `<a class="button quiet" href="/api/auth/${n}">${LOGOS[n]}Connect ${NAMES[n]}</a>`).join('')}` : ''}
         <h2>Wallet</h2><a class="button quiet" href="#/wallet">${icon('wallet')}Open my wallet</a>
         <h2>Trophies</h2><a class="button quiet" href="#/player/${safe(me)}">See my profile</a>
-        ${runsSite ? '<h2>Your site</h2><a class="button quiet" href="#/reports">See reports</a>' : ''}
         <h2>Leave this device</h2><button class="quiet" id="logout">Log out</button>
         <button class="plain" id="delete">Delete my account</button></section></div></div>`;
     if ($('#add-email')) onSubmit('#add-email', async (form) => {
@@ -636,7 +637,7 @@ async function look(code) {
 }
 
 async function home() {
-  const [games, wallet] = await Promise.all([api('/leagues'), api('/wallet')]);
+  const [games, wallet, admin] = await Promise.all([api('/leagues'), api('/wallet'), role && api('/reports').catch(() => null)]);
   return () => {
     const todo = games.reduce((n, g) => n + g.todo, 0);
     const row = (g) => `<li><a class="card game" href="#/league/${g.id}"><div class="row between">
@@ -651,6 +652,7 @@ async function home() {
         `<div class="row"><a class="button" href="#/new/league">Create a league</a><a class="button ghost" href="#/new/duel">Challenge your friend</a></div>`)
       + `<div class="wide"><div class="wrap blocks">
         <form id="join" class="card joinbar"><label>Got an invite code?<input class="code" name="code" maxlength="6" autocomplete="off" placeholder="ABC123" required></label><button>Join</button></form>
+        ${admin ? `<a class="card row between purse" href="#/admin"><span>${ROLES[admin.role]}<span class="soft">Look after the site</span></span><strong>${admin.reports.length ? plural(admin.reports.length, 'report') : 'No reports'}</strong></a>` : ''}
         <a class="card row between purse" href="#/wallet"><span class="with-face"><span class="coin">${icon('wallet')}</span><span>Your wallet<span class="soft">Play money</span></span></span><strong>${naira(wallet.balance)}</strong></a>
         ${mail && !hasEmail ? '<section class="card row between"><p><strong>Add your email.</strong> You’ll log in with it, and it’s how you get back in if you forget your password.</p><a class="button" href="#/account">Add my email</a></section>' : ''}
         ${games.length && canRemind && Notification.permission === 'default' ? '<section class="card row between" id="remind-card"><p><strong>Never miss a kick-off.</strong> Get a reminder before matches you haven’t predicted.</p><button id="remind-on">Turn on reminders</button></section>' : ''}
@@ -726,19 +728,45 @@ async function player(name) {
 }
 
 // Only opens for the person named as SITE_OWNER in .env.
-async function reports() {
-  const list = await api('/reports');
+async function adminPage() {
+  const { role: mine, reports: list, locked, admins } = await api('/reports');
   return () => {
-    page.innerHTML = hero('Reports', 'Only you can see this page.') + `<div class="wide"><div class="wrap">${list.length ? `<ul class="cards">${list.map((r, i) => `<li class="card game">
+    const names = (all, act, text) => `<ul class="staff">${all.map((n) => `<li class="row between"><span class="with-face">${face(n)}${safe(n)}</span><button class="quiet" data-${act}="${safe(n)}">${text}</button></li>`).join('')}</ul>`;
+    page.innerHTML = hero('Admin', mine === 'owner' ? 'You run this site.' : 'You help run this site.', `<span class="kind duel">${ROLES[mine]}</span>`) + `<div class="wide"><div class="wrap blocks">
+      <section class="block"><h2>Reports</h2>${list.length ? `<ul class="cards">${list.map((r, i) => `<li class="card game">
         <div class="row between"><span class="kind">${r.player ? 'Player' : 'League or challenge'}</span><span class="todo">${plural(r.people, 'report')}</span></div>
         <h3>${safe(r.player ? r.username : r.name)}</h3>${r.about && !r.player ? `<p>${safe(r.about)}</p>` : ''}
         <p class="soft">${safe(r.reasons.replaceAll(',', ', '))}</p><p class="soft">${r.player ? `In ${safe(r.name)}` : `Made by ${safe(r.owner)}`}</p>
         <button data-act="${i}">${r.player ? 'Lock this account' : 'Keep off Discover'}</button><button class="quiet" data-ignore="${i}">Ignore</button></li>`).join('')}</ul>`
-      : '<div class="card empty"><h2>No reports</h2><p>Anything players report will show up here.</p></div>'}</div></div>`;
+      : '<p class="card empty">No reports. Anything players report will show up here.</p>'}</section>
+      <section class="block"><h2>Locked out</h2><div class="card">${locked.length ? names(locked, 'unlock', 'Unlock') : '<p>Nobody is locked out.</p>'}</div></section>
+      ${mine === 'owner' ? `<section class="block"><h2>Admins</h2><div class="card stack">
+        <p>Admins can answer reports and lock or unlock players. They can’t lock you, see emails or passwords, or add other admins.</p>
+        ${admins.length ? names(admins, 'remove', 'Remove') : ''}
+        <form id="add-admin" class="stack"><label>Their username<input name="username" autocomplete="off" autocapitalize="none" maxlength="20" required></label><button>Make admin</button></form></div></section>` : ''}</div></div>`;
+    if ($('#add-admin')) onSubmit('#add-admin', async ({ username }) => {
+      if (!await ask(`Make ${username.trim()} an admin?`, 'They can answer reports and lock players out of the site. Choose someone you trust. You can remove them any time.', 'Make admin')) return;
+      const added = await api('/admins', { username, on: true });
+      await show();
+      notice(`${added.username} is now an admin.`);
+    });
+    const each = (name, action) => document.querySelectorAll(`[data-${name}]`).forEach((b) => { b.onclick = () => attempt(b, () => action(b.dataset[name])); });
+    each('remove', async (username) => {
+      if (!await ask(`Remove ${username} as an admin?`, 'They become an ordinary player again.', 'Remove')) return;
+      await api('/admins', { username, on: false });
+      await show();
+      notice('Done.');
+    });
+    each('unlock', async (username) => {
+      if (!await ask(`Unlock ${username}?`, 'They can log in again.', 'Unlock')) return;
+      await api('/unlock', { username });
+      await show();
+      notice('Done.');
+    });
     const answer = (button, act) => attempt(button, async () => {
       const r = list[act ? button.dataset.act : button.dataset.ignore];
       if (act && !await ask(r.player ? `Lock ${r.username} out?` : `Keep ${r.name} off Discover?`,
-        r.player ? 'They will be logged out and can’t log in again.' : 'Its players can still use it, but strangers won’t find it.', r.player ? 'Lock account' : 'Keep it off')) return;
+        r.player ? 'They will be logged out and can’t log in until an admin unlocks them.' : 'Its players can still use it, but strangers won’t find it.', r.player ? 'Lock account' : 'Keep it off')) return;
       await api('/reports', { league: r.league, player: r.player, act });
       await show();
       notice('Done.');
@@ -1018,11 +1046,11 @@ async function show() {
     else if (name === 'signin-used') throw new Error('That account is already connected to another player.');
     else if (me) {
       if (savedInvite()) return await enter();
-      draw = await (name === 'league' ? league(id) : name === 'account' ? myAccount() : name === 'wallet' ? myWallet() : name === 'reports' ? reports() : name === 'player' && id ? player(id)
+      draw = await (name === 'league' ? league(id) : name === 'account' ? myAccount() : name === 'wallet' ? myWallet() : name === 'admin' || name === 'reports' ? adminPage() : name === 'player' && id ? player(id)
         : name === 'new' ? (id ? create(id, extra) : choose) : home());
     } else if (name === 'username') draw = pickUsername;
     else if (name === 'email') draw = newcomerEmail;
-    else if (name === 'login' || name === 'signup' || ['new', 'league', 'account', 'wallet', 'reports', 'player'].includes(name)) {
+    else if (name === 'login' || name === 'signup' || ['new', 'league', 'account', 'wallet', 'admin', 'reports', 'player'].includes(name)) {
       const invite = savedInvite();
       const details = invite && await api('/invite/' + encodeURIComponent(invite)).catch(() => null);
       draw = () => account(name === 'signup' || name === 'new', details);
@@ -1038,6 +1066,6 @@ async function show() {
 }
 window.addEventListener('hashchange', async () => { await show(); window.scrollTo(0, 0); page.focus({ preventScroll: true }); });
 
-try { ({ username: me, samples, signIn, runsSite, mail, hasEmail } = await api('/me')); } catch (error) { notice(error.message); }
+try { ({ username: me, samples, signIn, role, mail, hasEmail } = await api('/me')); } catch (error) { notice(error.message); }
 $('#footer').innerHTML = footer;
 show();

@@ -226,3 +226,9 @@ CREATE INDEX IF NOT EXISTS wallet_league ON wallet(league_id);
 
 -- Leagues whose winners were paid, and bets that were called off, so nobody is paid twice.
 CREATE TABLE IF NOT EXISTS paid_leagues (league_id INTEGER PRIMARY KEY REFERENCES leagues(id));
+
+-- Players the site owner chose to help look after the site. The owner is not here: that is SITE_OWNER in .env.
+CREATE TABLE IF NOT EXISTS admins (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  added INTEGER NOT NULL
+);

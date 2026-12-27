@@ -52,6 +52,8 @@ const AMOUNTS = '(SELECT json_array(first, second) FROM league_amounts WHERE lea
 
 export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn(), siteOwner = '', get = fetch, mail = null, background = (work) => work }) {
   const runsSite = (user) => !!user && !!siteOwner && user.username.toLowerCase() === siteOwner.trim().toLowerCase();
+  // 'owner' for the one person named in SITE_OWNER, 'admin' for people the owner chose, or null.
+  const roleOf = async (user) => (runsSite(user) ? 'owner' : user && await db.get('SELECT 1 FROM admins WHERE user_id = ?', user.id) ? 'admin' : null);
 
   async function startSession(request, userId) {
     const token = newToken();
@@ -205,7 +207,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       await checkPassword(user, body.key);
       const email = await emailOf(user.id);
       await db.batch([
-        ...['sessions', 'identities', 'emails', 'recovery', 'devices', 'reminded'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]),
+        ...['sessions', 'identities', 'emails', 'recovery', 'devices', 'reminded', 'admins'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]),
         ['DELETE FROM email_codes WHERE email = ?', email],
         ['DELETE FROM email_sends WHERE email = ?', email],
         ['DELETE FROM failures WHERE username IN (?, ?)', email, user.username.toLowerCase()],
@@ -314,7 +316,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     },
 
     'GET /api/me': async ({ user }) => ({ data: { mail: !!mail, hasEmail: !!user && !!await emailOf(user.id),
-      username: user?.username ?? null, samples: useSamples, signIn: signIn.names, runsSite: runsSite(user) } }),
+      username: user?.username ?? null, samples: useSamples, signIn: signIn.names, role: await roleOf(user) } }),
 
     'GET /api/account': async ({ user }) => {
       needs(user);
@@ -773,25 +775,54 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
 
     // The next two are only for the person who runs the site (SITE_OWNER in .env).
     'GET /api/reports': async ({ user }) => {
-      needsSiteOwner(user);
-      return { data: await db.all(`SELECT r.league_id league, r.user_id player, l.name, COALESCE(i.about, '') about,
+      const role = await needsAdmin(user);
+      const reports = await db.all(`SELECT r.league_id league, r.user_id player, l.name, COALESCE(i.about, '') about,
           o.username owner, u.username, COUNT(*) people, GROUP_CONCAT(DISTINCT r.reason) reasons, MAX(r.created) latest
         FROM reports r JOIN leagues l ON l.id = r.league_id JOIN users o ON o.id = l.owner_id
           LEFT JOIN league_info i ON i.league_id = l.id LEFT JOIN users u ON u.id = r.user_id
-        WHERE r.handled = 0 GROUP BY r.league_id, r.user_id ORDER BY people DESC, latest DESC LIMIT 100`) };
+        WHERE r.handled = 0 GROUP BY r.league_id, r.user_id ORDER BY people DESC, latest DESC LIMIT 100`);
+      const locked = await db.all('SELECT u.username FROM suspended s JOIN users u ON u.id = s.user_id ORDER BY u.username LIMIT 200');
+      const admins = role === 'owner' ? await db.all('SELECT u.username FROM admins a JOIN users u ON u.id = a.user_id ORDER BY a.added') : [];
+      return { data: { role, reports, locked: locked.map((u) => u.username), admins: admins.map((u) => u.username) } };
     },
 
     'POST /api/reports': async ({ user, body }) => {
-      needsSiteOwner(user);
+      const role = await needsAdmin(user);
       const league = Number(body.league) || 0, player = Number(body.player) || 0;
       if (!await db.get('SELECT 1 FROM reports WHERE league_id = ? AND user_id = ?', league, player)) throw new Problem('Not found.', 404);
       if (body.act === true && player === user.id) throw new Problem('You can\u2019t lock your own account.');
+      if (role !== 'owner') {
+        const { owner_id } = await db.get('SELECT owner_id FROM leagues WHERE id = ?', league);
+        if (player ? player === user.id : owner_id === user.id) throw new Problem('This report is about you, so someone else has to decide.', 403);
+        if (body.act === true && player && await roleOf(await db.get('SELECT id, username FROM users WHERE id = ?', player))) throw new Problem('Only the site owner can lock an admin.', 403);
+      }
       const action = body.act !== true ? []
-        : player ? [['INSERT INTO suspended VALUES (?) ON CONFLICT DO NOTHING', player], ['DELETE FROM sessions WHERE user_id = ?', player]]
+        : player ? [['INSERT INTO suspended VALUES (?) ON CONFLICT DO NOTHING', player], ['DELETE FROM sessions WHERE user_id = ?', player], ['DELETE FROM admins WHERE user_id = ?', player]]
           : [['INSERT INTO hidden_leagues VALUES (?) ON CONFLICT DO NOTHING', league],
             ['UPDATE league_info SET public = 0 WHERE league_id = ?', league]];
       await db.batch([...action, ['UPDATE reports SET handled = 1 WHERE league_id = ? AND user_id = ?', league, player]]);
       return { data: {} };
+    },
+
+    // Lets a locked-out player log in again.
+    'POST /api/unlock': async ({ user, body }) => {
+      await needsAdmin(user);
+      await db.run('DELETE FROM suspended WHERE user_id = (SELECT id FROM users WHERE username = ?)', String(body.username ?? '').trim());
+      return { data: {} };
+    },
+
+    // Only the site owner can add or remove admins, so an admin can never make more of them.
+    'POST /api/admins': async ({ user, body }) => {
+      if (!runsSite(user)) throw new Problem('Not found.', 404);
+      const person = await db.get('SELECT id, username FROM users WHERE username = ?', String(body.username ?? '').trim());
+      if (!person) throw new Problem('No player has that username.');
+      if (runsSite(person)) throw new Problem('You already run the site.');
+      if (body.on !== true) await db.run('DELETE FROM admins WHERE user_id = ?', person.id);
+      else {
+        if (await db.get('SELECT 1 FROM suspended WHERE user_id = ?', person.id)) throw new Problem('That player is locked out. Unlock them first.');
+        await db.run('INSERT INTO admins VALUES (?, ?) ON CONFLICT DO NOTHING', person.id, clock());
+      }
+      return { data: { username: person.username } };
     },
 
     // Testing only: gives the made-up matches random results.
@@ -809,7 +840,11 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
   };
 
   function needs(user) { if (!user) throw new Problem('Please log in first.', 401); }
-  function needsSiteOwner(user) { if (!runsSite(user)) throw new Problem('Not found.', 404); }
+  async function needsAdmin(user) {
+    const role = await roleOf(user);
+    if (!role) throw new Problem('Not found.', 404);
+    return role;
+  }
   const isOver = (matches) => matches.every((m) => ['FINISHED', 'CANCELLED', 'AWARDED'].includes(m.status));
   const matchesOf = (id) => db.all(`SELECT m.* FROM matches m JOIN league_matches x ON x.match_id = m.id
     WHERE x.league_id = ? ORDER BY m.kickoff, m.home`, id);
