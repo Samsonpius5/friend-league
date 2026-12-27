@@ -273,11 +273,179 @@ test('signing in with Google and Facebook', async () => {
   assert.equal(await enter(b, 'google', 'g1'), '/#/', 'the second time goes straight in');
   assert.equal((await b('GET', '/me')).data.username, 'Ada');
   assert.equal(await enter(a, 'facebook', 'f'), '/#/account', 'connects while logged in');
-  assert.deepEqual((await a('GET', '/account')).data, { hasPassword: false, connected: ['google', 'facebook'], hasCode: false });
+  assert.deepEqual((await a('GET', '/account')).data, { email: null, hasPassword: false, connected: ['google', 'facebook'], hasCode: false });
   assert.equal((await c('POST', '/login', { username: 'Ada', key: 'a'.repeat(64) })).status, 401, 'no password login without a password');
   await c('POST', '/signup', { username: 'Tobi', key: 'b'.repeat(64) });
   assert.equal(await enter(c, 'google', 'g1'), '/#/signin-used');
   assert.equal((await site().player()('GET', '/auth/google')).status, 404, 'off until the keys are set');
+});
+
+// A site that can send emails. The emails land in a list instead of an inbox.
+function mailSite(options = {}) {
+  const inbox = [], waiting = [];
+  const web = site({ mail: async (letter) => { inbox.push(letter); }, background: (work) => waiting.push(work), ...options });
+  const codeFor = async (email) => { await Promise.all(waiting); return inbox.findLast((x) => x.to === email)?.code; };
+  const join = async (email, username, key) => {
+    const who = web.player();
+    assert.equal((await who('POST', '/email/code', { email, reason: 'signup' })).status, 200);
+    assert.equal((await who('POST', '/email/confirm', { email, reason: 'signup', code: await codeFor(email), key })).status, 200);
+    assert.equal((await who('GET', '/me')).data.username, null, 'no account until there is a username');
+    assert.equal((await who('POST', '/username', { username })).data.username, username);
+    return who;
+  };
+  return { ...web, inbox, codeFor, join };
+}
+const A = 'a'.repeat(64), B = 'b'.repeat(64), C = 'c'.repeat(64);
+
+test('signing up and logging in with an email', async () => {
+  const web = mailSite(), b = web.player();
+  const a = await web.join('ada@mail.com', 'Ada', A);
+  assert.deepEqual((await a('GET', '/account')).data, { email: 'ada@mail.com', hasPassword: true, connected: [], hasCode: false });
+  assert.equal((await b('POST', '/signup', { username: 'Sneak', key: B })).status, 400, 'no way round the email');
+  assert.equal((await b('POST', '/login', { username: ' ADA@mail.com ', key: A })).data.username, 'Ada');
+  assert.equal((await b('POST', '/login', { username: 'ada@mail.com', key: B })).status, 401);
+  assert.equal((await b('POST', '/login', { username: 'Ada', key: A })).status, 401, 'the username is only a name now');
+  for (const email of ['', 'ada', 'a b@c.com', 'a@b', 'a@b.com,c@d.com', '<a@b.com>']) assert.equal((await b('POST', '/email/code', { email, reason: 'signup' })).status, 400, email);
+
+  const c = web.player(), before = web.inbox.length;
+  assert.deepEqual(await c('POST', '/email/code', { email: 'new@mail.com', reason: 'signup' }).then((r) => r.data), {});
+  web.forward(60_000);
+  assert.deepEqual(await c('POST', '/email/code', { email: 'Ada@mail.com', reason: 'signup' }).then((r) => r.data), {}, 'the answer never says the email is taken');
+  assert.equal(web.inbox.length, before + 2);
+  assert.equal(web.inbox.at(-1).code, undefined, 'only the owner hears about it, without a code');
+  const text = JSON.stringify([(await b('GET', '/top')).data, (await b('GET', '/players/Ada')).data]);
+  assert.ok(!text.includes('mail.com'), 'other players never get an email address');
+});
+
+test('emailed codes are hard to guess and cannot flood an inbox', async () => {
+  const web = mailSite(), a = web.player(), email = 'ada@mail.com';
+  const ask = () => a('POST', '/email/code', { email, reason: 'signup' });
+  const tryCode = (code) => a('POST', '/email/confirm', { email, reason: 'signup', code, key: A });
+  await ask();
+  const first = await web.codeFor(email), wrong = first === '111111' ? '222222' : '111111';
+  assert.match(first, /^\d{6}$/);
+  assert.equal((await a('POST', '/email/confirm', { email, reason: 'reset', code: first, key: A })).status, 401, 'a code works for one purpose');
+  for (let i = 0; i < 5; i++) assert.equal((await tryCode(wrong)).status, 401);
+  assert.equal((await tryCode(first)).status, 401, 'after five wrong tries even the right code is dead');
+  assert.equal((await ask()).status, 429, 'not twice in a row');
+  web.forward(60_000); await ask();
+  const second = await web.codeFor(email);
+  web.forward(16 * 60_000);
+  assert.equal((await tryCode(second)).status, 401, 'too old');
+  await ask();
+  assert.equal((await tryCode(await web.codeFor(email))).status, 200);
+  assert.equal((await tryCode(await web.codeFor(email))).status, 401, 'works once');
+  for (let i = 0; i < 2; i++) { web.forward(60_000); assert.equal((await ask()).status, 200); }
+  web.forward(60_000);
+  assert.equal((await ask()).status, 429, 'five an hour');
+});
+
+test('resetting a password by email', async () => {
+  const web = mailSite(), a = await web.join('ada@mail.com', 'Ada', A), b = web.player();
+  web.forward(60_000);
+  const known = await b('POST', '/email/code', { email: 'ada@mail.com', reason: 'reset' });
+  const stranger = await b('POST', '/email/code', { email: 'nobody@mail.com', reason: 'reset' });
+  assert.deepEqual(known, stranger, 'nobody can find out who has an account');
+  assert.equal(await web.codeFor('nobody@mail.com'), undefined);
+  const code = await web.codeFor('ada@mail.com');
+  assert.equal((await b('POST', '/email/confirm', { email: 'ada@mail.com', reason: 'reset', code, key: B })).data.username, 'Ada');
+  assert.equal((await b('GET', '/me')).data.username, 'Ada');
+  assert.equal((await a('GET', '/me')).data.username, null, 'other devices are logged out');
+  assert.equal((await a('POST', '/login', { username: 'ada@mail.com', key: A })).status, 401);
+  assert.equal((await a('POST', '/login', { username: 'ada@mail.com', key: B })).status, 200);
+});
+
+test('a player from before emails adds one, then changes it', async () => {
+  const web = mailSite(), a = web.player(), b = await web.join('tobi@mail.com', 'Tobi', B);
+  const { hashKey } = await import('../src/auth.js');
+  await web.db.run('INSERT INTO users (username, password, created) VALUES (?, ?, 0)', 'Ada', await hashKey(A));
+  assert.equal((await a('POST', '/login', { username: 'Ada', key: A })).status, 200, 'the username still works until then');
+  assert.equal((await a('GET', '/me')).data.hasEmail, false);
+  const add = async (email, key, newKey) => {
+    web.forward(60_000);
+    const asked = await a('POST', '/email/code', { email, reason: 'add', key });
+    if (asked.status !== 200) return asked.status;
+    return (await a('POST', '/email/confirm', { email, reason: 'add', key, newKey, code: await web.codeFor(email) ?? '000000' })).status;
+  };
+  assert.equal(await add('ada@mail.com', C, B), 403, 'needs the password');
+  assert.equal(await add('tobi@mail.com', A, C), 401, 'someone else’s email');
+  assert.equal(await add('ada@mail.com', A, C), 200);
+  assert.equal((await a('POST', '/login', { username: 'Ada', key: A })).status, 401);
+  assert.equal((await a('POST', '/login', { username: 'ada@mail.com', key: C })).status, 200);
+  assert.equal(await add('ada@new.com', C, A), 200);
+  assert.equal(web.inbox.at(-1).to, 'ada@mail.com', 'the old address is told');
+  assert.equal((await a('POST', '/login', { username: 'ada@mail.com', key: C })).status, 401);
+  assert.equal((await a('POST', '/login', { username: 'ada@new.com', key: A })).status, 200);
+  assert.equal((await b('GET', '/me')).data.username, 'Tobi');
+});
+
+test('Google, Facebook and Apple with emails', async () => {
+  const people = {
+    g1: { sub: 'g1', email: 'Ada@gmail.com', email_verified: true }, g2: { sub: 'g2', email: 'tobi@mail.com', email_verified: true },
+    g3: { sub: 'g3', email: 'tobi@gmail.com', email_verified: false }, a1: { sub: 'a1', email: 'ada@icloud.com', email_verified: 'true' },
+  };
+  let appleSecret;
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const pem = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey))));
+  const get = async (url, options) => {
+    if (url.includes('facebook')) return Response.json(url.includes('/me?') ? { id: 'fb1' } : { access_token: 't' });
+    if (url.includes('apple')) appleSecret = options.body.get('client_secret');
+    const aud = url.includes('apple') ? 'aid' : 'gid';
+    return Response.json({ id_token: `x.${btoa(JSON.stringify({ aud, ...people[options.body.get('code')] }))}.x` });
+  };
+  const signIn = createSignIn({ GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 's', FACEBOOK_CLIENT_ID: 'fid', FACEBOOK_CLIENT_SECRET: 's',
+    APPLE_CLIENT_ID: 'aid', APPLE_TEAM_ID: 'team', APPLE_KEY_ID: 'kid', APPLE_PRIVATE_KEY: `-----BEGIN PRIVATE KEY-----\\n${pem}\\n-----END PRIVATE KEY-----` }, get);
+  assert.deepEqual(signIn.names, ['google', 'facebook', 'apple']);
+  const web = mailSite({ signIn });
+  const enter = async (who, name, code) => {
+    const to = new URL((await who('GET', '/auth/' + name)).to);
+    return (await who('GET', `/auth/${name}/back?code=${code}&state=${to.searchParams.get('state')}`)).to;
+  };
+  const a = web.player(), b = web.player();
+  assert.equal(await enter(a, 'google', 'g1'), '/#/username', 'Google already checked the email');
+  await a('POST', '/username', { username: 'Ada' });
+  assert.deepEqual((await a('GET', '/account')).data, { email: 'ada@gmail.com', hasPassword: false, connected: ['google'], hasCode: false });
+  assert.equal((await b('POST', '/login', { username: 'ada@gmail.com', key: A })).status, 401);
+  await b('POST', '/email/code', { email: 'ada@gmail.com', reason: 'reset' });
+  await b('POST', '/email/confirm', { email: 'ada@gmail.com', reason: 'reset', code: await web.codeFor('ada@gmail.com'), key: A });
+  assert.equal((await b('POST', '/login', { username: 'ada@gmail.com', key: A })).data.username, 'Ada', 'a first password, made by email');
+
+  await web.join('tobi@mail.com', 'Tobi', B);
+  assert.equal(await enter(web.player(), 'google', 'g2'), '/#/signin-exists', 'Google does not run that mailbox, so it proves nothing');
+  await web.join('tobi@gmail.com', 'Tobi2', B);
+  assert.equal(await enter(web.player(), 'google', 'g3'), '/#/email', 'an unchecked email is ignored');
+
+  const f = web.player();
+  assert.equal(await enter(f, 'facebook', 'x'), '/#/email');
+  assert.equal((await f('POST', '/username', { username: 'Face' })).status, 400, 'email first');
+  await f('POST', '/email/code', { email: 'face@mail.com', reason: 'link' });
+  assert.deepEqual((await f('POST', '/email/confirm', { email: 'face@mail.com', reason: 'link', code: await web.codeFor('face@mail.com') })).data, {});
+  assert.equal((await f('POST', '/username', { username: 'Face' })).data.username, 'Face');
+  assert.equal((await f('GET', '/account')).data.email, 'face@mail.com');
+
+  const p = web.player(), to = new URL((await p('GET', '/auth/apple')).to);
+  assert.equal(to.searchParams.get('response_mode'), 'form_post');
+  assert.equal(await enter(p, 'apple', 'a1'), '/#/username');
+  const [head, body, signature] = appleSecret.split('.'), bytes = (x) => Uint8Array.from(Buffer.from(x, 'base64url'));
+  assert.equal(JSON.parse(Buffer.from(head, 'base64url')).alg, 'ES256');
+  assert.ok(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pair.publicKey, bytes(signature), new TextEncoder().encode(`${head}.${body}`)));
+});
+
+test('Apple’s form is turned into an ordinary link', async () => {
+  const app = createApp({ db: site().db });
+  const r = await app(new Request('https://site/api/auth/apple/back', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'code=a%26b&state=s1&user=x' }));
+  assert.equal(r.status, 303);
+  assert.equal(r.headers.get('location'), '/api/auth/apple/back?code=a%26b&state=s1');
+});
+
+test('deleting an account', async () => {
+  const web = mailSite(), a = await web.join('ada@mail.com', 'Ada', A);
+  assert.equal((await a('POST', '/delete-account', { key: B })).status, 403);
+  assert.equal((await a('POST', '/delete-account', { key: A })).status, 200);
+  assert.equal((await a('GET', '/me')).data.username, null);
+  assert.equal((await a('POST', '/login', { username: 'ada@mail.com', key: A })).status, 401);
+  web.forward(60_000);
+  await web.join('ada@mail.com', 'Ada', B);
 });
 
 test('removing, leaving and letting a player back in', async () => {

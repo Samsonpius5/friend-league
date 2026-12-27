@@ -113,6 +113,20 @@ Players can report a league or another player. Three reports from different peop
 2. Double-click `put-online.bat`.
 3. On the site, open **Account > See reports**. Only you can see that page.
 
+## Turn on log in with email
+
+Until this is done, people sign up and log in with a username. Once it is on, everyone new uses an email, proves it with
+a six-digit code, then picks a username. Players who joined earlier still get in with their username, and are asked to add an email.
+
+1. Make a free account at https://www.brevo.com (300 emails a day).
+2. Under **Senders, Domains**, add your own domain and follow its steps. A Gmail address also works for trying it out,
+   but Brevo swaps the address and many of those emails land in spam.
+3. Under **SMTP & API > API keys**, make a key.
+4. In `.env`, put the key after `BREVO_API_KEY=` and your sender address after `EMAIL_FROM=`. No such lines? Add them.
+5. Double-click `put-online.bat`.
+
+Turn it on for good: once people have joined with an email, those emails are how they log in.
+
 ## Turn on "Continue with Google"
 
 Free, and optional. The button stays hidden until this is done.
@@ -127,8 +141,13 @@ Free, and optional. The button stays hidden until this is done.
 6. Under **Audience**, publish the app so everyone can use it, not only test users.
 7. Double-click `put-online.bat`.
 
-Facebook works the same way at https://developers.facebook.com, with `/api/auth/facebook/back` at the end of the address,
-but Facebook also asks for a privacy page before the public can use it.
+**Facebook** works the same way at https://developers.facebook.com, with `/api/auth/facebook/back` at the end of the address.
+Its privacy page is `/privacy` on your site, and its data deletion page is `/privacy#delete`. Facebook may also ask to verify a business
+before the public can use it. The site asks Facebook users for their email itself.
+
+**Apple** needs the paid Apple Developer Program. There, make an App ID with Sign in with Apple, a Services ID with
+your address and `/api/auth/apple/back` as the return URL, and a key. Fill in the four `APPLE_` lines in `.env`:
+the Services ID, your Team ID, the key's ID, and the text of the key file on one line. Apple doesn't work on localhost.
 
 ## Back up and move
 
@@ -138,8 +157,9 @@ but Facebook also asks for a privacy page before the public can use it.
 
 ## If a friend forgets their password
 
-Players get a recovery code when they sign up, and can use it under **Forgot password?**. If they lost the code too,
+With email turned on, **Forgot password?** sends them a code. Without it, players get a recovery code when they sign up and use that instead. If neither works,
 type `npm run reset-password -- theirname`. It shows a new password to give them. For the online site, add `--online` at the end.
+This also takes their email off the account, so they log in with their username and add an email again.
 
 ## Rights
 

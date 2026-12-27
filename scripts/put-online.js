@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { EMAIL_SETTINGS } from '../src/email.js';
 import { SIGN_IN_SETTINGS } from '../src/signin.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -35,7 +36,7 @@ if (exists) prepare();
 cloudflare(['deploy']);
 if (!exists) prepare();
 console.log('\n2 of 2: saving your keys privately');
-for (const name of ['FOOTBALL_DATA_KEY', 'SITE_OWNER', ...SIGN_IN_SETTINGS]) {
+for (const name of ['FOOTBALL_DATA_KEY', 'SITE_OWNER', ...EMAIL_SETTINGS, ...SIGN_IN_SETTINGS]) {
   const value = process.env[name]?.trim();
   if (value) cloudflare(['secret', 'put', name], value);
 }

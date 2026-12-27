@@ -1,6 +1,7 @@
 // Runs the same site on Cloudflare. server.js does this job on an ordinary computer.
 import { createApp } from './app.js';
 import { createSignIn } from './signin.js';
+import { createMail } from './email.js';
 import { tick } from './tick.js';
 
 // Same four functions as src/db.js, using Cloudflare's SQLite database (D1).
@@ -16,8 +17,9 @@ function openD1(d1) {
 }
 
 export default {
-  fetch(request, env) {
-    return createApp({ db: openD1(env.DB), useSamples: !env.FOOTBALL_DATA_KEY, signIn: createSignIn(env), siteOwner: env.SITE_OWNER })(request);
+  fetch(request, env, context) {
+    return createApp({ db: openD1(env.DB), useSamples: !env.FOOTBALL_DATA_KEY, signIn: createSignIn(env), siteOwner: env.SITE_OWNER,
+      mail: createMail(env), background: (work) => context.waitUntil(work) })(request);
   },
   // Cloudflare calls this every minute (see "crons" in wrangler.jsonc).
   async scheduled(event, env) {

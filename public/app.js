@@ -8,7 +8,9 @@ const page = $('#page');
 let me = null;
 let samples = false;
 let runsSite = false; // true for the person who runs the site
-let signIn = []; // which of Google and Facebook are switched on
+let signIn = []; // which of Google, Facebook and Apple are switched on
+let mail = false; // true once the site can send emails, so people log in with their email
+let hasEmail = false;
 
 // Always put names and other people's text through safe() before adding it to a page.
 const safe = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -80,8 +82,9 @@ const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"
 const LOGOS = {
   google: '<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.540 0 6.710 1.220 9.210 3.600l6.850-6.850C35.900 2.380 30.470 0 24 0 14.620 0 6.510 5.380 2.560 13.220l7.980 6.190C12.430 13.720 17.740 9.500 24 9.500z"/><path fill="#4285F4" d="M46.980 24.550c0-1.570-.150-3.090-.380-4.550H24v9.020h12.940c-.580 2.960-2.260 5.480-4.780 7.180l7.730 6c4.510-4.180 7.090-10.360 7.090-17.650z"/><path fill="#FBBC05" d="M10.530 28.590a14.500 14.500 0 0 1 0-9.180l-7.980-6.190a24 24 0 0 0 0 21.560l7.980-6.190z"/><path fill="#34A853" d="M24 48c6.480 0 11.930-2.130 15.890-5.810l-7.730-6c-2.150 1.450-4.920 2.300-8.160 2.300-6.260 0-11.570-4.220-13.470-9.910l-7.980 6.190C6.510 42.620 14.620 48 24 48z"/></svg>',
   facebook: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#1877F2"/><path fill="#fff" d="M16.700 15.500l.500-3.500h-3.300V9.800c0-1 .500-1.900 2-1.900h1.500v-3s-1.400-.200-2.700-.200c-2.700 0-4.500 1.700-4.500 4.700V12h-3v3.500h3V24h3.700v-8.500z"/></svg>',
+  apple: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M16.700 12.600c0-2.300 1.900-3.400 2-3.500-1.100-1.600-2.800-1.800-3.400-1.800-1.400-.150-2.800.850-3.500.850s-1.850-.830-3-.800c-1.550.020-3 .900-3.800 2.290-1.620 2.810-.410 6.970 1.170 9.250.770 1.110 1.690 2.360 2.900 2.320 1.160-.050 1.600-.750 3-.750s1.800.750 3.030.730c1.250-.020 2.040-1.140 2.810-2.260.880-1.290 1.250-2.550 1.270-2.610-.030-.010-2.440-.940-2.460-3.720zM14.400 5.850c.640-.780 1.070-1.860.950-2.930-.920.040-2.040.610-2.700 1.390-.590.690-1.110 1.790-.970 2.840 1.030.080 2.080-.520 2.720-1.300z"/></svg>',
 };
-const NAMES = { google: 'Google', facebook: 'Facebook' };
+const NAMES = { google: 'Google', facebook: 'Facebook', apple: 'Apple' };
 
 // A coloured circle with the player's first letter.
 const face = (name) => `<span class="face f${[...String(name)].reduce((n, c) => n + c.charCodeAt(0), 0) % 6}" aria-hidden="true">${safe(String(name)[0].toUpperCase())}</span>`;
@@ -379,7 +382,7 @@ async function explore() {
 const saveInvite = (code) => { try { code ? sessionStorage.setItem('invite', code) : sessionStorage.removeItem('invite'); } catch { /* storage is off */ } };
 const savedInvite = () => { try { return sessionStorage.getItem('invite'); } catch { return null; } };
 async function enter() {
-  ({ runsSite } = await api('/me'));
+  ({ runsSite, hasEmail } = await api('/me'));
   const code = savedInvite();
   saveInvite('');
   go(code ? '/join/' + code : '/');
@@ -389,22 +392,87 @@ const inviteCard = (l) => `<div class="card invited"><span class="kind ${l.kind}
   <h2>${safe(l.owner)} ${isDuel(l) ? 'is challenging you' : 'wants you in'}${isDuel(l) ? '' : ` ${safe(l.name)}`}</h2>${l.about ? `<p>${safe(l.about)}</p>` : ''}
   ${facts(l)}</div>`;
 
+const quickButtons = () => (signIn.length ? `${signIn.map((n) => `<a class="button quiet" href="/api/auth/${n}">${LOGOS[n]}Continue with ${NAMES[n]}</a>`).join('')}<p class="or">${mail ? 'or use your email' : 'or'}</p>` : '');
+const newPassword = (label) => `<label>${label}<input name="password" type="password" autocomplete="new-password" minlength="8" required><span class="soft">At least 8 characters</span></label>`;
+
+// Phones often reload a page after a look at the inbox. This remembers which email we sent a code to, so people
+// come back to the code page. The password is never kept, so a new account types it again.
+function saveAsk(ask) {
+  try { if (ask) sessionStorage.setItem('code', JSON.stringify({ email: ask.email, reason: ask.reason, until: Date.now() + 15 * 60_000 })); else sessionStorage.removeItem('code'); } catch {}
+}
+function savedAsk(reason) {
+  try {
+    const { until, ...ask } = JSON.parse(sessionStorage.getItem('code')) ?? {};
+    return ask.reason === reason && until > Date.now() ? ask : null;
+  } catch { return null; }
+}
+
+function signupCode(ask, key) {
+  codePage({ ask, title: 'Check your email', fields: key ? '' : newPassword('Password'), finish: async (code, form) => {
+    await api('/email/confirm', { ...ask, code, key: key ?? await passwordKey(ask.email, form.password) });
+    go('/username');
+  } });
+}
+
 function account(signup, invite) {
+  const byEmail = signup && mail, waiting = byEmail && savedAsk('signup');
+  if (waiting) return signupCode(waiting);
   page.innerHTML = `<div class="stage"><div class="stack narrow">${invite ? inviteCard(invite) : ''}
     <section class="card stack"><h1>${signup ? 'Create your account' : 'Welcome back'}</h1>
-      ${signIn.length ? `${signIn.map((n) => `<a class="button quiet" href="/api/auth/${n}">${LOGOS[n]}Continue with ${NAMES[n]}</a>`).join('')}<p class="or">or</p>` : ''}
+      ${quickButtons()}
       <form id="account" class="stack">
-        <label>Username<input name="username" autocomplete="username" autocapitalize="none" maxlength="20" required></label>
-        <label>Password<input name="password" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" minlength="8" required>
-          ${signup ? '<span class="soft">At least 8 characters</span>' : ''}</label>
-        <button>${signup ? 'Sign up' : 'Log in'}</button></form>
+        ${byEmail ? '<label>Email<input name="username" type="email" autocomplete="username" maxlength="254" required></label>'
+          : `<label>${mail ? 'Email' : 'Username'}<input name="username" ${mail ? 'inputmode="email" maxlength="254"' : 'maxlength="20"'} autocomplete="username" autocapitalize="none" required>
+            ${mail ? '<span class="soft">Joined before we used emails? Type your username.</span>' : ''}</label>`}
+        ${signup ? newPassword('Password') : '<label>Password<input name="password" type="password" autocomplete="current-password" minlength="8" required></label>'}
+        <button>${byEmail ? 'Continue' : signup ? 'Sign up' : 'Log in'}</button></form>
       <div class="row between links"><a href="#/${signup ? 'login' : 'signup'}">${signup ? 'I already have an account' : 'Create an account'}</a>
         ${signup ? '' : '<a href="#/forgot">Forgot password?</a>'}</div></section></div></div>`;
   onSubmit('#account', async (form) => {
-    const done = await api(signup ? '/signup' : '/login',
-      { username: form.username, key: await passwordKey(form.username, form.password) });
+    const key = await passwordKey(form.username, form.password);
+    if (byEmail) {
+      const ask = { email: form.username.trim(), reason: 'signup' };
+      await api('/email/code', ask);
+      return signupCode(ask, key);
+    }
+    const done = await api(signup ? '/signup' : '/login', { username: form.username, key });
     me = done.username;
     if (signup) showCode(done.recovery); else await enter();
+  });
+}
+
+// Asks for the six-digit code we just emailed. ask is what to send again for another code.
+function codePage({ ask, title, text = '', fields = '', button = 'Continue', finish }) {
+  page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>${title}</h1>
+    <p>${text || `We sent a six-digit code to <strong>${safe(ask.email)}</strong>. It works for 15 minutes.`} Can’t see it? Look in your spam folder.</p>
+    <form id="code" class="stack">${fields ? `<input type="text" name="username" value="${safe(ask.email)}" autocomplete="username" hidden>` : ''}
+      <label>Code<input class="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="123456" required></label>
+      ${fields}<button>${button}</button></form>
+    <button class="plain" id="again">Send a new code</button><button class="plain" id="other">Use a different email</button></section></div>`;
+  if (ask.reason !== 'add') saveAsk(ask);
+  window.scrollTo(0, 0);
+  $('#code [name=code]').focus({ preventScroll: true });
+  onSubmit('#code', async (form) => { await finish(form.code, form); saveAsk(null); });
+  $('#again').onclick = (e) => attempt(e.target, async () => { await api('/email/code', ask); notice('Sent. Use the newest code.'); });
+  $('#other').onclick = () => { saveAsk(null); show(); };
+}
+
+// For someone new whose sign-in company gave us no email.
+function newcomerEmail() {
+  const askCode = (ask) => codePage({ ask, title: 'Check your email', finish: async (code) => {
+    const done = await api('/email/confirm', { ...ask, code });
+    if (!done.username) return go('/username');
+    me = done.username;
+    await enter();
+  } });
+  const waiting = savedAsk('link');
+  if (waiting) return askCode(waiting);
+  page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>What’s your email?</h1><p>You’ll use it to get back in, and for important messages about your account. Other players never see it.</p>
+    <form id="email" class="stack"><label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label><button>Continue</button></form></section></div>`;
+  onSubmit('#email', async (form) => {
+    const ask = { email: form.email.trim(), reason: 'link' };
+    await api('/email/code', ask);
+    askCode(ask);
   });
 }
 
@@ -423,7 +491,31 @@ async function copy(text, done) {
   try { await navigator.clipboard.writeText(text); notice(done); } catch { notice('Copy this: ' + text); }
 }
 
-function forgot() {
+// Forgotten password, or a first password for someone who joined with Google, Facebook or Apple.
+function forgot(email = '') {
+  const askCode = (ask) => codePage({ ask, title: 'Choose a new password', text: `If <strong>${safe(ask.email)}</strong> has an account, a six-digit code is on its way. It works for 15 minutes.`,
+    fields: newPassword('New password'), button: 'Save password',
+    finish: async (code, { password }) => {
+      me = (await api('/email/confirm', { ...ask, code, key: await passwordKey(ask.email, password) })).username;
+      await enter();
+      notice('Password saved. Other devices were logged out.');
+    } });
+  const waiting = savedAsk('reset');
+  if (waiting) return askCode(waiting);
+  page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>${me ? 'Choose a password' : 'Reset your password'}</h1>
+    <p>We’ll email you a code, then you choose a new password.${signIn.length && !me ? ` This also works if you joined with ${signIn.map((n) => NAMES[n]).join(', ').replace(/, ([^,]*)$/, ' or $1')} and want a password.` : ''}</p>
+    <form id="forgot" class="stack"><label>Email<input name="email" type="email" autocomplete="username" maxlength="254" value="${safe(email)}" required></label><button>Email me a code</button></form>
+    ${me ? '<button class="plain" id="back">Back to my account</button>' : '<div class="row between links"><a href="#/login">Back to log in</a><a href="#/forgot/code">No email on my account</a></div>'}</section></div>`;
+  if (me) $('#back').onclick = () => go('/account');
+  onSubmit('#forgot', async (form) => {
+    const ask = { email: form.email.trim(), reason: 'reset' };
+    await api('/email/code', ask);
+    askCode(ask);
+  });
+}
+
+// The older way back in, for accounts without an email.
+function useRecoveryCode() {
   page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>Reset your password</h1>
     <p>Enter the recovery code you saved when you signed up.</p>
     <form id="reset" class="stack">
@@ -432,7 +524,7 @@ function forgot() {
       <label>New password<input name="password" type="password" autocomplete="new-password" minlength="8" required><span class="soft">At least 8 characters</span></label>
       <button>Change password</button></form>
     <p class="soft">${signIn.length ? `Connected ${signIn.map((n) => NAMES[n]).join(' or ')}? Log in with it instead. ` : ''}No code? Ask the person who runs this site to reset it for you.</p>
-    <a href="#/login">Back to log in</a></section></div>`;
+    <a href="#/${mail ? 'forgot' : 'login'}">${mail ? 'Use my email instead' : 'Back to log in'}</a></section></div>`;
   onSubmit('#reset', async (form) => {
     const done = await api('/reset', { username: form.username, code: form.code, key: await passwordKey(form.username, form.password) });
     me = done.username;
@@ -442,7 +534,7 @@ function forgot() {
 }
 
 function pickUsername() {
-  page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>Pick a username</h1><p>This is the name your friends will see.</p>
+  page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>Pick a username</h1><p>This is the name other players know you by.${mail ? ' You’ll still log in with your email.' : ''}</p>
     <form id="pick" class="stack"><label>Username<input name="username" autocomplete="off" autocapitalize="none" maxlength="20" required></label>
     <button>Start playing</button></form></section></div>`;
   onSubmit('#pick', async (form) => { me = (await api('/username', { username: form.username })).username; await enter(); });
@@ -458,22 +550,52 @@ async function myAccount() {
           : 'This browser can’t show reminders. On iPhone, open the site in Safari, tap Share, then Add to Home Screen, and open it from there.'}</p>
         ${reminding ? '<div class="row"><button class="quiet" id="remind-test">Send a test</button><button class="quiet" id="remind-off">Turn off</button></div>'
           : canRemind ? '<button id="remind-on">Turn on reminders</button>' : ''}</section>
-      <section class="card stack"><h2>Recovery code</h2>
+      ${data.email || mail ? `<section class="card stack"><h2>Email and password</h2>
+        <p>${data.email ? `You log in with <strong>${safe(data.email)}</strong>. Only you can see it.` : 'Add your email so you can log in with it, reset your password and get important messages. Other players never see it.'}</p>
+        ${mail ? `<details${data.email ? '' : ' open'}><summary>${data.email ? 'Change my email' : 'Add my email'}</summary><form id="add-email" class="stack">
+          <label>${data.email ? 'New email' : 'Email'}<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+          ${data.hasPassword ? '<label>Your password<input name="password" type="password" autocomplete="current-password" required></label>' : ''}<button>Email me a code</button></form></details>
+          ${data.email ? `<button class="quiet" id="password">${data.hasPassword ? 'Change my password' : 'Create a password'}</button>` : ''}` : ''}</section>` : ''}
+      ${data.email ? '' : `<section class="card stack"><h2>Recovery code</h2>
         <p>${data.hasCode ? 'You have one saved. Lost it? Make a new one and the old one stops working.' : 'You don’t have one yet. Make one so you can get back in if you forget your password.'}</p>
         <form id="recovery" class="stack">${data.hasPassword ? `<input type="text" name="username" value="${safe(me)}" autocomplete="username" hidden>
           <label>Your password<input name="password" type="password" autocomplete="current-password" required></label>` : ''}
-          <button class="quiet">Make a new code</button></form></section>
+          <button class="quiet">Make a new code</button></form></section>`}
       <section class="card stack">${signIn.length ? `<h2>Quick log in</h2>${signIn.map((n) => data.connected.includes(n)
           ? `<p class="with-face">${LOGOS[n]}${NAMES[n]} is connected</p>` : `<a class="button quiet" href="/api/auth/${n}">${LOGOS[n]}Connect ${NAMES[n]}</a>`).join('')}` : ''}
         <h2>Wallet</h2><a class="button quiet" href="#/wallet">${icon('wallet')}Open my wallet</a>
         <h2>Trophies</h2><a class="button quiet" href="#/player/${safe(me)}">See my profile</a>
         ${runsSite ? '<h2>Your site</h2><a class="button quiet" href="#/reports">See reports</a>' : ''}
-        <h2>Leave this device</h2><button class="quiet" id="logout">Log out</button></section></div></div>`;
-    onSubmit('#recovery', async (form) => showCode((await api('/recovery', data.hasPassword ? { key: await passwordKey(me, form.password) } : {})).recovery));
+        <h2>Leave this device</h2><button class="quiet" id="logout">Log out</button>
+        <button class="plain" id="delete">Delete my account</button></section></div></div>`;
+    if ($('#add-email')) onSubmit('#add-email', async (form) => {
+      // A password is scrambled together with the name it logs in with, so a new email needs it scrambled again.
+      const ask = { email: form.email.trim(), reason: 'add', ...(data.hasPassword ? { key: await passwordKey(data.email ?? me, form.password) } : {}) };
+      const newKey = data.hasPassword ? await passwordKey(ask.email, form.password) : undefined;
+      await api('/email/code', ask);
+      codePage({ ask, title: 'Check your email', finish: async (code) => {
+        await api('/email/confirm', { ...ask, code, newKey });
+        hasEmail = true;
+        go('/account');
+        notice('Saved. Log in with this email from now on.');
+      } });
+    });
+    if ($('#password')) $('#password').onclick = () => { forgot(data.email); window.scrollTo(0, 0); };
+    if ($('#recovery')) onSubmit('#recovery', async (form) => showCode((await api('/recovery', data.hasPassword ? { key: await passwordKey(me, form.password) } : {})).recovery));
     const press = (selector, action) => { if ($(selector)) $(selector).onclick = (e) => attempt(e.target, action); };
     press('#remind-on', async () => { await remindersOn(); await show(); });
     press('#remind-off', async () => { await remindersOff(); await show(); notice('Reminders are off.'); });
     press('#remind-test', async () => { await api('/push/test', { endpoint: reminding.endpoint }); notice('Sent. It should appear in a few seconds.'); });
+    $('#delete').onclick = (e) => attempt(e.target, async () => {
+      if (!await ask('Delete your account?', 'Your email, password and wallet stop working straight away, and other players will see “deleted” instead of your name. You can’t undo this.', 'Delete my account',
+        data.hasPassword ? '<label>Your password<input id="delete-password" type="password" autocomplete="current-password"></label>' : '')) return;
+      const key = data.hasPassword ? await passwordKey(data.email ?? me, $('#delete-password').value) : undefined;
+      await remindersOff().catch(() => {});
+      await api('/delete-account', { key });
+      me = null;
+      go('/');
+      notice('Your account is deleted.');
+    });
     $('#logout').onclick = (e) => attempt(e.target, async () => { await remindersOff().catch(() => {}); await api('/logout', {}); me = null; go('/'); });
   };
 }
@@ -530,6 +652,7 @@ async function home() {
       + `<div class="wide"><div class="wrap blocks">
         <form id="join" class="card joinbar"><label>Got an invite code?<input class="code" name="code" maxlength="6" autocomplete="off" placeholder="ABC123" required></label><button>Join</button></form>
         <a class="card row between purse" href="#/wallet"><span class="with-face"><span class="coin">${icon('wallet')}</span><span>Your wallet<span class="soft">Play money</span></span></span><strong>${naira(wallet.balance)}</strong></a>
+        ${mail && !hasEmail ? '<section class="card row between"><p><strong>Add your email.</strong> You’ll log in with it, and it’s how you get back in if you forget your password.</p><a class="button" href="#/account">Add my email</a></section>' : ''}
         ${games.length && canRemind && Notification.permission === 'default' ? '<section class="card row between" id="remind-card"><p><strong>Never miss a kick-off.</strong> Get a reminder before matches you haven’t predicted.</p><button id="remind-on">Turn on reminders</button></section>' : ''}
         ${list('Your leagues', 'league', 'No leagues yet. Create one, or find a public one on Discover.')}
         ${list('Your one-on-ones', 'duel', 'No challenges yet. Pick a match and bet with a friend you know.')}
@@ -889,14 +1012,16 @@ async function show() {
       draw = await look(decodeURIComponent(id));
     } else if (name === 'explore') draw = await explore();
     else if (name === 'top') draw = await topList();
-    else if (name === 'signin-failed') throw new Error('Signing in didn’t finish. Try again, or use a username and password.');
+    else if (name === 'signin-failed') throw new Error(`Signing in didn’t finish. Try again, or use your ${mail ? 'email' : 'username'} and password.`);
+    else if (name === 'signin-exists') throw new Error('You already have an account with that email. Log in to it first, then connect this one on your Account page.');
+    else if (name === 'forgot') draw = mail && id !== 'code' ? () => forgot() : useRecoveryCode;
     else if (name === 'signin-used') throw new Error('That account is already connected to another player.');
     else if (me) {
       if (savedInvite()) return await enter();
       draw = await (name === 'league' ? league(id) : name === 'account' ? myAccount() : name === 'wallet' ? myWallet() : name === 'reports' ? reports() : name === 'player' && id ? player(id)
         : name === 'new' ? (id ? create(id, extra) : choose) : home());
     } else if (name === 'username') draw = pickUsername;
-    else if (name === 'forgot') draw = forgot;
+    else if (name === 'email') draw = newcomerEmail;
     else if (name === 'login' || name === 'signup' || ['new', 'league', 'account', 'wallet', 'reports', 'player'].includes(name)) {
       const invite = savedInvite();
       const details = invite && await api('/invite/' + encodeURIComponent(invite)).catch(() => null);
@@ -913,6 +1038,6 @@ async function show() {
 }
 window.addEventListener('hashchange', async () => { await show(); window.scrollTo(0, 0); page.focus({ preventScroll: true }); });
 
-try { ({ username: me, samples, signIn, runsSite } = await api('/me')); } catch (error) { notice(error.message); }
+try { ({ username: me, samples, signIn, runsSite, mail, hasEmail } = await api('/me')); } catch (error) { notice(error.message); }
 $('#footer').innerHTML = footer;
 show();

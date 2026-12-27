@@ -99,6 +99,37 @@ CREATE TABLE IF NOT EXISTS newcomers (
   expires INTEGER NOT NULL
 );
 
+-- What we already know about a newcomer: a checked email, and a password if they chose one.
+CREATE TABLE IF NOT EXISTS newcomer_details (
+  token_hash TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  password TEXT                      -- scrambled; empty for Google, Facebook and Apple
+);
+
+-- Each player's email. Only emails that were proved with a code, or by Google or Apple, are saved here.
+CREATE TABLE IF NOT EXISTS emails (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE
+);
+
+-- The six-digit codes we email. Scrambled, and gone once used.
+CREATE TABLE IF NOT EXISTS email_codes (
+  email TEXT NOT NULL,
+  reason TEXT NOT NULL,              -- 'signup', 'reset', 'add' or 'link'
+  code_hash TEXT NOT NULL,
+  expires INTEGER NOT NULL,
+  tries INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (email, reason)
+);
+
+-- Emails asked for in the last day, so nobody can flood an inbox or use up the free daily amount.
+CREATE TABLE IF NOT EXISTS email_sends (
+  email TEXT NOT NULL,
+  source TEXT NOT NULL,              -- a scrambled internet address
+  time INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS email_sends_time ON email_sends(time);
+
 -- Players the owner removed from a league. They cannot join it again unless the owner lets them.
 CREATE TABLE IF NOT EXISTS banned (
   league_id INTEGER NOT NULL REFERENCES leagues(id),

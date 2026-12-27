@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from './src/app.js';
 import { openDatabase } from './src/db.js';
 import { createSignIn } from './src/signin.js';
+import { createMail } from './src/email.js';
 import { tick } from './src/tick.js';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -14,6 +15,7 @@ const KEY = process.env.FOOTBALL_DATA_KEY?.trim();
 const PAGES = {
   '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'],
   '/app.js': ['app.js', 'text/javascript'], '/words.js': ['words.js', 'text/javascript'],
+  '/privacy': ['privacy.html', 'text/html'],
   '/card.js': ['card.js', 'text/javascript'],
   '/sw.js': ['sw.js', 'text/javascript'], '/manifest.json': ['manifest.json', 'application/manifest+json'],
   '/icon-180.png': ['icon-180.png', 'image/png'], '/icon-512.png': ['icon-512.png', 'image/png'],
@@ -26,7 +28,7 @@ const SAFETY = {
 };
 
 const db = openDatabase(process.env.DATABASE || fileURLToPath(new URL('./data/league.db', import.meta.url)));
-const app = createApp({ db, useSamples: !KEY, signIn: createSignIn(process.env), siteOwner: process.env.SITE_OWNER });
+const app = createApp({ db, useSamples: !KEY, signIn: createSignIn(process.env), siteOwner: process.env.SITE_OWNER, mail: createMail(process.env) });
 
 const server = createServer(async (req, res) => {
   try {

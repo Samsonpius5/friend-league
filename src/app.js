@@ -30,7 +30,10 @@ const MAX_AMOUNT = 1_000_000;
 const DISCOVER_PAGE = 12; // leagues loaded each time someone scrolls down; public/app.js uses the same number
 const DAY = 86_400_000;
 const REPORTS_TO_HIDE = 3; // this many people reporting a league takes it off Discover until the site owner looks
-const NO_PASSWORD = 'none$none'; // for people who only use Google or Facebook
+const NO_PASSWORD = 'none$none'; // for people who only use Google, Facebook or Apple
+const CODE_TIME = 15 * 60_000; // how long an emailed code works
+const CODE_TRIES = 5;
+const EMAILS_A_DAY = 280; // for the whole site. Brevo's free plan stops at 300.
 
 // Reads what each person puts in. "Just for fun" never has an amount, and every other rule needs one.
 function readAmounts(format, amounts) {
@@ -47,7 +50,7 @@ function readBet(amounts) {
 }
 const AMOUNTS = '(SELECT json_array(first, second) FROM league_amounts WHERE league_id = l.id) amounts';
 
-export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn(), siteOwner = '', get = fetch }) {
+export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn(), siteOwner = '', get = fetch, mail = null, background = (work) => work }) {
   const runsSite = (user) => !!user && !!siteOwner && user.username.toLowerCase() === siteOwner.trim().toLowerCase();
 
   async function startSession(request, userId) {
@@ -97,10 +100,80 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       throw new Problem(`You only have \u20A6${(await balanceOf(db, user.id)).toLocaleString('en-NG')} play money. Add more in your wallet first.`);
     }
   }
+  function readEmail(value) {
+    const email = String(value ?? '').trim().toLowerCase();
+    if (email.length > 254 || !/^[^\s@<>,;:"()[\]\\]{1,64}@[a-z0-9.-]+\.[a-z]{2,}$/.test(email)) throw new Problem('That email doesn\u2019t look right. Check it and try again.');
+    return email;
+  }
+  const ownerOf = (email) => db.get('SELECT u.* FROM emails e JOIN users u ON u.id = e.user_id WHERE e.email = ?', email);
+  const emailOf = async (id) => (await db.get('SELECT email FROM emails WHERE user_id = ?', id))?.email ?? null;
+
+  // Counts every request for an email, even when nothing is sent, so the answer never gives away who has an account.
+  async function countEmail(request, email) {
+    const now = clock(), hour = now - 3_600_000;
+    const source = await hashToken('from:' + (request.headers.get('cf-connecting-ip') ?? 'here'));
+    await db.run('DELETE FROM email_sends WHERE time < ?', now - DAY);
+    const n = await db.get(`SELECT COUNT(*) everyone, COALESCE(SUM(email = ? AND time > ?), 0) hour, COALESCE(MAX(CASE WHEN email = ? THEN time END), 0) last,
+      COALESCE(SUM(source = ?), 0) source FROM email_sends`, email, hour, email, source);
+    if (n.last > now - 45_000) throw new Problem('We just sent one. Wait a minute, then try again.', 429);
+    if (n.hour >= 5 || n.source >= 40) throw new Problem('That\u2019s a lot of emails. Try again in an hour.', 429);
+    if (n.everyone >= EMAILS_A_DAY) throw new Problem('We can\u2019t send more emails today. Try again tomorrow.', 429);
+    await db.run('INSERT INTO email_sends VALUES (?, ?, ?)', email, source, now);
+  }
+  const codeHash = (email, reason, code) => hashToken(`${email}:${reason}:${code}`);
+  async function sendCode(email, reason) {
+    const code = String(100_000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900_000);
+    await db.run(`INSERT INTO email_codes VALUES (?, ?, ?, ?, 0) ON CONFLICT(email, reason)
+      DO UPDATE SET code_hash = excluded.code_hash, expires = excluded.expires, tries = 0`, email, reason, await codeHash(email, reason, code), clock() + CODE_TIME);
+    await mail({ to: email, subject: `${code} is your Friend League code`, code,
+      lines: [reason === 'reset' ? 'Use this code to choose a new password:' : 'Use this code to confirm your email:',
+        'It works for 15 minutes. Never share it: we will not ask you for it.', 'Didn\u2019t ask for this? You can ignore this email.'] });
+  }
+  // Each try is counted before the code is looked at, so guessing many at once doesn't help. A right code works once.
+  async function useCode(email, reason, code) {
+    const wrong = new Problem('That code is wrong or too old. Check it, or ask for a new one.', 401);
+    const { changes } = await db.run('UPDATE email_codes SET tries = tries + 1 WHERE email = ? AND reason = ? AND expires > ? AND tries < ?',
+      email, reason, clock(), CODE_TRIES);
+    if (!changes) throw wrong;
+    const used = await db.run('DELETE FROM email_codes WHERE email = ? AND reason = ? AND code_hash = ?',
+      email, reason, await codeHash(email, reason, String(code ?? '').replace(/\D/g, '')));
+    if (!used.changes) throw wrong;
+  }
+  async function checkPassword(user, key) {
+    const { password } = await db.get('SELECT password FROM users WHERE id = ?', user.id);
+    if (password !== NO_PASSWORD && !(isKey(key) && await checkKey(key, password))) throw new Problem('That password is wrong.', 403);
+    return password !== NO_PASSWORD;
+  }
+
+  // Someone who has proved who they are and still has to pick a username.
+  async function addNewcomer(request, provider, subject, email, password = null) {
+    const token = newToken(), hash = await hashToken(token);
+    await db.batch([
+      ['DELETE FROM newcomer_details WHERE token_hash IN (SELECT token_hash FROM newcomers WHERE expires < ?)', clock()],
+      ['DELETE FROM newcomers WHERE expires < ?', clock()],
+      ['INSERT INTO newcomers VALUES (?, ?, ?, ?)', hash, provider, subject, clock() + SIGN_IN_TIME],
+      ...(email ? [['INSERT INTO newcomer_details VALUES (?, ?, ?)', hash, email, password]] : []),
+    ]);
+    return cookie(request, 'newcomer', token, SIGN_IN_TIME / 1000);
+  }
+  async function newcomerOf(request) {
+    const token = readCookie(request, 'newcomer');
+    const person = token && await db.get(`SELECT n.*, d.email, d.password FROM newcomers n LEFT JOIN newcomer_details d ON d.token_hash = n.token_hash
+      WHERE n.token_hash = ? AND n.expires > ?`, await hashToken(token), clock());
+    if (!person) throw new Problem('That took too long. Go back and sign in again.', 401);
+    return person;
+  }
+  // Saves the email Google or Apple gave us for a player without one. Players with a password add it themselves,
+  // because their password is scrambled together with the name they log in with.
+  const keepEmail = (userId, email) => email && db.run(`INSERT INTO emails SELECT id, ? FROM users WHERE id = ? AND password = ? ON CONFLICT DO NOTHING`,
+    email, userId, NO_PASSWORD);
+
   const backAddress = (request, name) => `${new URL(request.url).origin}/api/auth/${name}/back`;
 
   const routes = {
+    // The simple way in, used only while the site has no email service.
     'POST /api/signup': async ({ request, body }) => {
+      if (mail) throw new Problem('Refresh the page, then sign up with your email.');
       const username = readUsername(body);
       if (!isKey(body.key)) throw new Problem('Refresh the page and try again.');
       const id = await addUser(username, await hashKey(body.key));
@@ -108,20 +181,37 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     },
 
     'POST /api/login': async ({ request, body }) => {
-      const name = String(body.username ?? '').trim().toLowerCase().slice(0, 40);
+      const name = String(body.username ?? '').trim().toLowerCase().slice(0, 254), byEmail = name.includes('@');
       await db.run('DELETE FROM failures WHERE time < ?', clock() - 15 * 60_000);
       const { n } = await db.get('SELECT COUNT(*) n FROM failures WHERE username = ?', name);
       if (n >= 10) throw new Problem('Too many wrong tries. Wait 15 minutes, then try again.', 429);
-      const user = await db.get('SELECT * FROM users WHERE username = ?', name);
+      const user = byEmail ? await ownerOf(name) : await db.get('SELECT * FROM users WHERE username = ?', name);
+      if (user && !byEmail && await emailOf(user.id)) throw new Problem('This account logs in with its email now, not the username.', 401);
       if (!user || !isKey(body.key) || !await checkKey(body.key, user.password)) {
         await db.run('INSERT INTO failures VALUES (?, ?)', name, clock());
-        throw new Problem('Wrong username or password.', 401);
+        throw new Problem(byEmail ? 'Wrong email or password.' : 'Wrong username or password.', 401);
       }
       if (await db.get('SELECT 1 FROM suspended WHERE user_id = ?', user.id)) {
         throw new Problem('This account has been locked by the site owner.', 403);
       }
       await db.run('DELETE FROM failures WHERE username = ?', name);
       return { data: { username: user.username }, cookie: await startSession(request, user.id) };
+    },
+
+    // Takes away everything that says who the person is. Their old predictions stay, so friends' tables still add up.
+    'POST /api/delete-account': async ({ request, user, body }) => {
+      needs(user);
+      if (runsSite(user)) throw new Problem('This account runs the site, so it can\u2019t be deleted here.');
+      await checkPassword(user, body.key);
+      const email = await emailOf(user.id);
+      await db.batch([
+        ...['sessions', 'identities', 'emails', 'recovery', 'devices', 'reminded'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]),
+        ['DELETE FROM email_codes WHERE email = ?', email],
+        ['DELETE FROM email_sends WHERE email = ?', email],
+        ['DELETE FROM failures WHERE username IN (?, ?)', email, user.username.toLowerCase()],
+        [`UPDATE users SET username = 'deleted-' || id, password = ? WHERE id = ?`, NO_PASSWORD, user.id],
+      ]);
+      return { data: {}, cookie: cookie(request, 'session', '', 0) };
     },
 
     'POST /api/logout': async ({ request }) => {
@@ -134,7 +224,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     'POST /api/reset': async ({ request, body }) => {
       if (!isKey(body.key)) throw new Problem('Refresh the page and try again.');
       const user = await db.get(`SELECT u.id, u.username FROM users u JOIN recovery r ON r.user_id = u.id
-        WHERE u.username = ? AND r.code_hash = ?`, String(body.username ?? '').trim(), await hashToken(tidyCode(body.code)));
+        WHERE u.username = ? AND r.code_hash = ? AND NOT EXISTS (SELECT 1 FROM emails WHERE user_id = u.id)`, String(body.username ?? '').trim(), await hashToken(tidyCode(body.code)));
       if (!user) throw new Problem('That username and recovery code don\u2019t match.', 401);
       await db.batch([
         ['UPDATE users SET password = ? WHERE id = ?', await hashKey(body.key), user.id],
@@ -145,27 +235,103 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         cookie: await startSession(request, user.id) };
     },
 
-    'GET /api/me': async ({ user }) => ({ data: {
+    // Emails a six-digit code. reason: 'signup', 'reset' (forgotten password, or a first one), 'add' (a player adding
+    // or changing their email) or 'link' (someone new whose sign-in company gave us no email).
+    'POST /api/email/:id': async ({ request, id, user, body }) => {
+      if (!mail) throw new Problem('Not found.', 404);
+      const email = readEmail(body.email), reason = body.reason;
+      if (id === 'code') {
+        if (reason === 'add') { needs(user); await checkPassword(user, body.key); }
+        else if (reason === 'link') await newcomerOf(request);
+        else if (!['signup', 'reset'].includes(reason)) throw new Problem('Not found.', 404);
+        await countEmail(request, email);
+        const owner = await ownerOf(email);
+        // The answer is the same whether or not the email has an account. Only its owner finds out, in their inbox.
+        const work = reason === 'reset' ? (owner ? () => sendCode(email, reason) : null)
+          : owner && reason !== 'link' ? () => mail({ to: email, subject: 'You already have a Friend League account',
+            lines: [`Someone tried to use this email on Friend League, but it already belongs to ${owner.username}.`, 'If that was you, log in with this email. Forgot the password? Choose \u201CForgot password?\u201D on the log in page.', 'If it wasn\u2019t you, you can ignore this email.'] })
+            : () => sendCode(email, reason);
+        // Resetting answers before the email goes, so the time it takes gives nothing away either.
+        if (reason === 'reset') background((async () => work?.())().catch((error) => console.error(error.message)));
+        else {
+          try { await work(); } catch (error) {
+            console.error(error.message);
+            throw new Problem('We couldn\u2019t send the email. Try again in a minute.', 502);
+          }
+        }
+        return { data: {} };
+      }
+      if (id !== 'confirm') throw new Problem('Not found.', 404);
+
+      if (reason === 'signup') {
+        if (!isKey(body.key)) throw new Problem('Refresh the page and try again.');
+        await useCode(email, reason, body.code);
+        return { data: {}, cookie: await addNewcomer(request, 'email', email, email, await hashKey(body.key)) };
+      }
+      if (reason === 'reset') {
+        if (!isKey(body.key)) throw new Problem('Refresh the page and try again.');
+        await useCode(email, reason, body.code);
+        const owner = await ownerOf(email);
+        if (!owner) throw new Problem('That code is wrong or too old. Check it, or ask for a new one.', 401);
+        await db.batch([
+          ['UPDATE users SET password = ? WHERE id = ?', await hashKey(body.key), owner.id],
+          ['DELETE FROM sessions WHERE user_id = ?', owner.id],
+          ['DELETE FROM failures WHERE username IN (?, ?)', email, owner.username.toLowerCase()],
+        ]);
+        return { data: { username: owner.username }, cookie: await startSession(request, owner.id) };
+      }
+      if (reason === 'link') {
+        const person = await newcomerOf(request);
+        await useCode(email, reason, body.code);
+        const owner = await ownerOf(email);
+        if (owner) { // they proved they own that account's email, so this is a second way into it
+          await db.batch([
+            ['INSERT INTO identities VALUES (?, ?, ?) ON CONFLICT DO NOTHING', person.provider, person.subject, owner.id],
+            ['DELETE FROM newcomers WHERE token_hash = ?', person.token_hash],
+          ]);
+          return { data: { username: owner.username }, cookie: await startSession(request, owner.id) };
+        }
+        await db.run('INSERT INTO newcomer_details VALUES (?, ?, NULL) ON CONFLICT(token_hash) DO UPDATE SET email = excluded.email', person.token_hash, email);
+        return { data: {} };
+      }
+      if (reason !== 'add') throw new Problem('Not found.', 404);
+      needs(user);
+      const hasPassword = await checkPassword(user, body.key), old = await emailOf(user.id);
+      if (hasPassword && !isKey(body.newKey)) throw new Problem('Refresh the page and try again.');
+      await useCode(email, reason, body.code);
+      const owner = await ownerOf(email);
+      if (owner && owner.id !== user.id) throw new Problem('That email already belongs to another account.');
+      await db.batch([
+        ['INSERT INTO emails VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET email = excluded.email', user.id, email],
+        ...(hasPassword ? [['UPDATE users SET password = ? WHERE id = ?', await hashKey(body.newKey), user.id]] : []),
+        ['DELETE FROM recovery WHERE user_id = ?', user.id], // the email replaces the recovery code
+      ]);
+      if (old && old !== email) {
+        background(mail({ to: old, subject: 'Your Friend League email was changed',
+          lines: [`${user.username} now uses a different email on Friend League.`, 'If that wasn\u2019t you, tell the person who runs the site.'] }).catch((error) => console.error(error.message)));
+      }
+      return { data: { email } };
+    },
+
+    'GET /api/me': async ({ user }) => ({ data: { mail: !!mail, hasEmail: !!user && !!await emailOf(user.id),
       username: user?.username ?? null, samples: useSamples, signIn: signIn.names, runsSite: runsSite(user) } }),
 
     'GET /api/account': async ({ user }) => {
       needs(user);
       const { password } = await db.get('SELECT password FROM users WHERE id = ?', user.id);
       const connected = await db.all('SELECT provider FROM identities WHERE user_id = ?', user.id);
-      return { data: { hasPassword: password !== NO_PASSWORD, connected: connected.map((c) => c.provider),
+      return { data: { email: await emailOf(user.id), hasPassword: password !== NO_PASSWORD, connected: connected.map((c) => c.provider),
         hasCode: !!await db.get('SELECT 1 FROM recovery WHERE user_id = ?', user.id) } };
     },
 
     'POST /api/recovery': async ({ user, body }) => {
       needs(user);
-      const { password } = await db.get('SELECT password FROM users WHERE id = ?', user.id);
-      if (password !== NO_PASSWORD && !(isKey(body.key) && await checkKey(body.key, password))) {
-        throw new Problem('That password is wrong.', 403);
-      }
+      if (await emailOf(user.id)) throw new Problem('You have an email saved, so you don\u2019t need a recovery code.');
+      await checkPassword(user, body.key);
       return { data: { recovery: await newRecoveryCode(user.id) } };
     },
 
-    // Sends the visitor to Google or Facebook. The random state proves they come back from our own link.
+    // Sends the visitor to Google, Facebook or Apple. The random state proves they come back from our own link.
     'GET /api/auth/:id': async ({ request, id }) => {
       if (!signIn.has(id)) throw new Problem('Not found.', 404);
       const state = newToken();
@@ -178,39 +344,44 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const query = new URL(request.url).searchParams;
       const state = readCookie(request, 'state');
       if (!state || query.get('state') !== state || !query.get('code')) return { redirect: '/#/signin-failed' };
-      let subject;
-      try { subject = await signIn.whoIs(id, query.get('code'), backAddress(request, id)); }
+      let person;
+      try { person = await signIn.whoIs(id, query.get('code'), backAddress(request, id)); }
       catch (error) { console.error(error.message); return { redirect: '/#/signin-failed' }; }
 
+      const { subject, email, sure } = person;
       const known = await db.get('SELECT user_id FROM identities WHERE provider = ? AND subject = ?', id, subject);
       if (user) { // already logged in: connect it to this account
         if (known && known.user_id !== user.id) return { redirect: '/#/signin-used' };
         await db.run('INSERT INTO identities VALUES (?, ?, ?) ON CONFLICT DO NOTHING', id, subject, user.id);
+        await keepEmail(user.id, email);
         return { redirect: '/#/account' };
       }
-      if (known) return { redirect: '/#/', cookie: await startSession(request, known.user_id) };
-      const token = newToken();
-      await db.batch([
-        ['DELETE FROM newcomers WHERE expires < ?', clock()],
-        ['INSERT INTO newcomers VALUES (?, ?, ?, ?)', await hashToken(token), id, subject, clock() + SIGN_IN_TIME],
-      ]);
-      return { redirect: '/#/username', cookie: cookie(request, 'newcomer', token, SIGN_IN_TIME / 1000) };
+      if (known) {
+        await keepEmail(known.user_id, email);
+        return { redirect: '/#/', cookie: await startSession(request, known.user_id) };
+      }
+      const owner = email && await ownerOf(email);
+      if (owner && !sure) return { redirect: '/#/signin-exists' };
+      if (owner) {
+        await db.run('INSERT INTO identities VALUES (?, ?, ?) ON CONFLICT DO NOTHING', id, subject, owner.id);
+        return { redirect: '/#/', cookie: await startSession(request, owner.id) };
+      }
+      return { redirect: email || !mail ? '/#/username' : '/#/email', cookie: await addNewcomer(request, id, subject, email) };
     },
 
-    // The last step for someone new from Google or Facebook.
+    // The last step for everyone new: the name other players see.
     'POST /api/username': async ({ request, body }) => {
-      const token = readCookie(request, 'newcomer');
-      const hash = token && await hashToken(token);
-      const person = hash && await db.get('SELECT * FROM newcomers WHERE token_hash = ? AND expires > ?', hash, clock());
-      if (!person) throw new Problem('That took too long. Go back and sign in again.', 401);
+      const person = await newcomerOf(request);
+      if (mail && !person.email) throw new Problem('Add your email first.');
       const username = readUsername(body);
-      if (await db.get('SELECT 1 FROM users WHERE username = ?', username)) {
-        throw new Problem('That username is taken. Try another one.');
-      }
+      if (await db.get('SELECT 1 FROM users WHERE username = ?', username)) throw new Problem('That username is taken. Try another one.');
+      if (person.email && await ownerOf(person.email)) throw new Problem('That email already has an account. Log in instead.');
       await db.batch([
-        ['INSERT INTO users (username, password, created) VALUES (?, ?, ?)', username, NO_PASSWORD, clock()],
-        ['INSERT INTO identities SELECT ?, ?, id FROM users WHERE username = ?', person.provider, person.subject, username],
-        ['DELETE FROM newcomers WHERE token_hash = ?', hash],
+        ['INSERT INTO users (username, password, created) VALUES (?, ?, ?)', username, person.password ?? NO_PASSWORD, clock()],
+        ...(person.provider === 'email' ? [] : [['INSERT INTO identities SELECT ?, ?, id FROM users WHERE username = ?', person.provider, person.subject, username]]),
+        ...(person.email ? [['INSERT INTO emails SELECT id, ? FROM users WHERE username = ?', person.email, username]] : []),
+        ['DELETE FROM newcomers WHERE token_hash = ?', person.token_hash],
+        ['DELETE FROM newcomer_details WHERE token_hash = ?', person.token_hash],
       ]);
       const { id } = await db.get('SELECT id FROM users WHERE username = ?', username);
       return { data: { username }, cookie: await startSession(request, id) };
@@ -717,6 +888,12 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const path = `/${api}/${first}${id ? '/:id' : ''}${action ? '/' + action : ''}`;
       const route = extra === undefined && Object.hasOwn(routes, `${request.method} ${path}`)
         && routes[`${request.method} ${path}`];
+      // Apple comes back with a form. Turn it into the same kind of link the others use, and check it there.
+      if (request.method === 'POST' && path === '/api/auth/:id/back') {
+        const form = new URLSearchParams((await request.text()).slice(0, 10_000));
+        const back = new URLSearchParams({ code: form.get('code') ?? '', state: form.get('state') ?? '' });
+        return new Response(null, { status: 303, headers: { location: `/api/auth/apple/back?${back}`, 'cache-control': 'no-store' } });
+      }
       if (!route) throw new Problem('Not found.', 404);
       let body = {};
       if (request.method === 'POST') {

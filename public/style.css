@@ -178,6 +178,9 @@ a.game:hover { transform: translateY(-3px); }
 .stage { background: url(/pitch.svg) center / cover no-repeat, radial-gradient(110% 120% at 75% 0, var(--blue), #1233b8 45%, var(--night) 100%); padding: clamp(28px, 7vw, 72px) 16px; min-height: calc(100vh - 64px); display: grid; align-content: start; }
 .narrow { width: 100%; max-width: 440px; margin-inline: auto; }
 .invited { display: grid; gap: 8px; }
+.policy { max-width: 680px; margin-inline: auto; }
+.policy section { display: grid; gap: 8px; }
+.policy ol { padding-left: 22px; }
 .or { text-align: center; color: var(--soft); }
 .links a { padding-block: 8px; }
 .ticket { font-size: clamp(20px, 6vw, 25px); font-weight: 800; letter-spacing: .04em; text-align: center; background: var(--tint); border: 2px dashed var(--blue); border-radius: 15px; padding: 18px 8px; }
