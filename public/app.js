@@ -1,5 +1,5 @@
 // The front end: draws the pages and talks to /api/...
-import { drawCard } from './card.js';
+import { champion, drawCard } from './card.js';
 import { passwordKey } from './password.js';
 import { about, footer, headline, intro, points, rules, sharesOf, shareOut, payersIn, payouts, pay, ties, edge, key } from './words.js';
 
@@ -106,16 +106,17 @@ async function report(code, name, username) {
 
 // Shows the result picture, then shares it, or saves it where sharing pictures isn't possible.
 async function shareCard(data) {
-  const canvas = drawCard(data, location.host);
+  const canvas = drawCard(data, location.host), winner = champion(data);
+  const words = winner?.you ? `I won “${data.name}” on Friend League. Think you can beat me? ${location.origin}` : `${winner ? `${winner.username} won “${data.name}”` : data.name} on Friend League. Think you know ball? ${location.origin}`;
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', `Result card for ${data.name}`);
   const blob = await new Promise((done) => canvas.toBlob(done, 'image/png'));
   const file = new File([blob], 'friend-league.png', { type: 'image/png' });
   const canShare = !!navigator.canShare?.({ files: [file] });
-  if (!await ask('Share the result', canShare ? 'Send it to WhatsApp or anywhere else.' : 'Save the picture, then add it to your WhatsApp chat or status.',
+  if (!await ask(winner?.you ? 'You won. Show them.' : 'Share the result', canShare ? 'Send it to WhatsApp or anywhere else.' : 'Save the picture, then add it to your WhatsApp chat or status.',
     canShare ? 'Share' : 'Save picture', canvas)) return;
   if (canShare) {
-    try { await navigator.share({ files: [file], text: `${data.name} on Friend League. Think you know ball? ${location.origin}` }); return; }
+    try { await navigator.share({ files: [file], text: words }); return; }
     catch (error) { if (error.name === 'AbortError') return; } // closed on purpose; anything else falls through to saving
   }
   const link = document.createElement('a');
@@ -907,10 +908,13 @@ async function league(id) {
     const late = data.table.filter((p) => !p.you && p.missing);
     const hasResults = data.table.length > 1 && data.matches.some((m) => m.status === 'FINISHED');
     const canRematch = data.over && (duel ? data.table.length > 1 : data.owner);
+    const won = champion(data)?.you;
     const bet = duel && data.staked; // a bet is called off for both, so nobody leaves or is removed
     const others = bet || ((duel || data.amounts) && started) ? [] : data.table.filter((p) => !p.you);
-    const buttons = hasResults || canRematch ? `<div class="row">${canRematch ? `<a class="button" href="#/new/${data.kind}/${data.id}">Play again</a>` : ''}
-      ${hasResults ? `<button class="${canRematch ? 'ghost' : ''}" id="share">Share ${data.over ? 'the result' : 'the score'}</button>` : ''}</div>` : '';
+    // The winner's first button is sharing. For everyone else it is playing again.
+    const both = [canRematch && `<a class="button${won ? ' ghost' : ''}" href="#/new/${data.kind}/${data.id}">Play again</a>`,
+      hasResults && `<button class="${canRematch && !won ? 'ghost' : ''}" id="share">${won ? 'Share my win' : `Share ${data.over ? 'the result' : 'the score'}`}</button>`].filter(Boolean);
+    const buttons = both.length ? `<div class="row">${(won ? both.reverse() : both).join('')}</div>` : '';
     page.innerHTML = hero(safe(data.name), [data.about && safe(data.about), price(data), open ? `You have ${plural(open, 'match')} left to predict.` : ''].filter(Boolean).join('<br>'), (duel ? versus(data) : '') + buttons)
       + `<div class="wide"><div class="wrap split league${open || duel ? ' matches-first' : ''}">
         <aside class="stack">${treats(data)}${money(data)}${duel && !hasResults ? '' : `<section class="card"><h2>Table</h2>

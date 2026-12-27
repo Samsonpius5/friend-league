@@ -4,6 +4,19 @@ import { edge } from './words.js';
 const FONT = '"Segoe UI Variable Display", system-ui, "Segoe UI", Roboto, sans-serif';
 const FACES = ['#ffcf33', '#ff8172', '#7de0c3', '#8fb0ff', '#ffb3dc', '#0f7a6c']; // same order as .f0 to .f5 in style.css
 
+// The person to celebrate once it is over: the sharer if they won or tied for first, otherwise whoever won.
+// Nobody is picked when no one scored, everyone is level or a one-on-one was drawn.
+export function champion(data) {
+  const top = data.table.filter((p) => p.position === 1);
+  if (!data.over || data.table.length < 2 || top.length === data.table.length || !top[0].points) return null;
+  return top.find((p) => p.you) ?? top[0];
+}
+// The exact score they called with the most goals in it, because that is the hardest to guess.
+function bestCall(data, name) {
+  return data.matches.filter((m) => [m.mine, ...m.others].some((p) => p && p.points === 5 && (p.you ? data.table.find((x) => x.you).username : p.username) === name))
+    .sort((a, b) => b.homeScore + b.awayScore - a.homeScore - a.awayScore)[0];
+}
+
 // data is a league as the site sends it; site is the address printed at the bottom.
 export function drawCard(data, site) {
   const canvas = document.createElement('canvas');
@@ -31,7 +44,19 @@ export function drawCard(data, site) {
   c.strokeStyle = '#ffffff1f'; c.lineWidth = 5;
   c.beginPath(); c.arc(W / 2, 700, 390, 0, 7); c.moveTo(0, 700); c.lineTo(W, 700); c.stroke();
 
-  write('Friend League', 80, 120, { size: 40, colour: '#ffcf33' });
+  const tilt = (x, y, degrees, draw) => { c.save(); c.translate(x, y); c.rotate(degrees * Math.PI / 180); draw(); c.restore(); };
+
+  // The logo and name
+  tilt(100, 100, -10, () => box(-20, -30, 40, 60, 10, '#ffcf33'));
+  tilt(134, 100, 10, () => {
+    box(-20, -30, 40, 60, 10, '#ffffff');
+    c.strokeStyle = '#1d4dff'; c.lineWidth = 8; c.lineCap = c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(-9, 1); c.lineTo(-2, 10); c.lineTo(10, -8); c.stroke();
+  });
+  write('Friend League', 180, 115, { size: 42, weight: 800, width: 400 });
+  const hero = champion(data);
+  if (hero) { drawChampion(); return canvas; }
+
   write(data.name, 80, 225, { size: 84, weight: 800 });
 
   if (data.kind === 'duel') {
@@ -59,4 +84,62 @@ export function drawCard(data, site) {
   write('Think you know ball?', 80, 1235, { size: 46 });
   write(site, 80, 1290, { size: 34, weight: 500, colour: '#dfe7ff' });
   return canvas;
+
+  // The winner's card is the logo brought to life: two tilted cards, with the champion on the front one.
+  function drawChampion() {
+    const NIGHT = '#0a1433', duel = data.kind === 'duel', loser = data.table.find((p) => p.position > 1);
+    const joint = data.table.filter((p) => p.position === 1).length > 1;
+    const shade = (blur, y) => { c.shadowColor = '#050b2499'; c.shadowBlur = blur; c.shadowOffsetY = y; };
+    const calm = () => { c.shadowColor = 'transparent'; };
+
+    // Confetti made of tiny cards, kept to the sides so it never covers words.
+    [[60, 470, 20, 0], [150, 610, -35, 1], [48, 780, 60, 2], [128, 930, 12, 3], [70, 1075, -20, 0], [1012, 440, -18, 2],
+      [940, 545, 40, 0], [1030, 690, 10, 1], [962, 880, -50, 3], [1022, 1010, 25, 0], [905, 1085, 70, 1], [872, 420, 15, 3]]
+      .forEach(([x, y, turn, n]) => tilt(x, y, turn, () => box(-13, -19, 26, 38, 7, ['#ffcf33', '#ffffff', '#ff5340', '#7de0c3'][n])));
+
+    write(duel ? 'One-on-one' : `${data.table.length} players`, W - 80, 115, { size: 36, weight: 600, align: 'right', width: 300, colour: '#dfe7ff' });
+
+    write(duel ? 'Winner' : joint ? 'Joint champion' : 'Champion', W / 2, 268, { size: 150, weight: 900, align: 'center' });
+    write(data.name, W / 2, 366, { size: 52, align: 'center', colour: '#ffcf33' });
+
+    // The two cards
+    shade(60, 26);
+    tilt(590, 752, 9, () => box(-275, -325, 550, 650, 56, '#ffffff'));
+    tilt(520, 752, -5, () => {
+      box(-285, -335, 570, 670, 56, '#ffcf33');
+      calm();
+      c.save(); c.beginPath(); c.roundRect(-285, -335, 570, 670, 56); c.clip();
+      c.strokeStyle = '#0a143314'; c.lineWidth = 6;
+      c.beginPath(); c.arc(0, -335, 330, 0, 7); c.stroke();
+      c.restore();
+      // Crown
+      c.fillStyle = NIGHT; c.strokeStyle = NIGHT; c.lineWidth = 9; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(-46, -266); c.lineTo(-55, -308); c.lineTo(-26, -290); c.lineTo(0, -320); c.lineTo(26, -290); c.lineTo(55, -308); c.lineTo(46, -266); c.closePath(); c.fill(); c.stroke();
+      c.beginPath(); c.arc(0, -165, 92, 0, 7); c.fillStyle = '#ffffff'; c.fill();
+      face(hero.username, 0, -165, 81);
+      write(hero.username, 0, -6, { size: 74, weight: 900, align: 'center', width: 490, colour: NIGHT });
+      write(duel ? `${hero.points}-${loser.points}` : String(hero.points), 0, 128, { size: 152, weight: 900, align: 'center', width: 490, colour: NIGHT });
+      write(duel ? `against ${loser.username}` : hero.points === 1 ? 'point' : 'points', 0, 174, { size: 38, weight: 650, align: 'center', width: 480, colour: NIGHT });
+      c.fillStyle = '#0a143326'; c.fillRect(-235, 200, 470, 3);
+      [['Exact scores', hero.exact], ['Goal difference', hero.difference], ['Right winner', hero.winner]].forEach(([label, n], i) => {
+        write(`${n}`, -170 + i * 170, 254, { size: 48, weight: 900, align: 'center', width: 150, colour: NIGHT });
+        write(label, -170 + i * 170, 288, { size: 24, weight: 650, align: 'center', width: 162, colour: NIGHT });
+      });
+    });
+    calm();
+
+    // Their best call, or who they beat
+    const call = bestCall(data, hero.username);
+    const beaten = data.table.filter((p) => p.position > 1).length, why = duel && edge(hero, loser);
+    const line = why ? `Level on points, won with ${why}` : call ? `Called it: ${call.home} ${call.homeScore}-${call.awayScore} ${call.away}`
+      : duel ? '' : `Finished ahead of ${beaten > 1 ? `${beaten} others` : loser.username}`;
+    if (line) {
+      c.font = `750 40px ${FONT}`;
+      const w = Math.min(W - 80, c.measureText(line).width + 90);
+      shade(30, 12); box((W - w) / 2, 1086, w, 86, 43, '#ffffff'); calm();
+      write(line, W / 2, 1143, { size: 40, weight: 750, align: 'center', width: w - 70, colour: NIGHT });
+    }
+    write('Think you know ball? Come and prove it.', W / 2, 1240, { size: 46, weight: 800, align: 'center' });
+    write(site, W / 2, 1296, { size: 36, weight: 650, align: 'center', colour: '#ffcf33' });
+  }
 }

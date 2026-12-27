@@ -1138,3 +1138,15 @@ test('the site owner can choose admins, and admins have limits', async () => {
   await make(boss, 'Helper', false);
   assert.equal((await helper('GET', '/reports')).status, 404, 'removing works at once');
 });
+
+test('the winner’s card celebrates the right person', async () => {
+  const { champion } = await import('../public/card.js');
+  const p = (username, position, points, you = false) => ({ username, position, points, you });
+  const who = (over, ...table) => champion({ over, table })?.username ?? null;
+  assert.equal(who(true, p('Ada', 1, 9), p('Tobi', 2, 5, true)), 'Ada');
+  assert.equal(who(true, p('Ada', 1, 9), p('Tobi', 1, 9, true), p('Kemi', 3, 1)), 'Tobi', 'joint winners each get their own');
+  assert.equal(who(false, p('Ada', 1, 9), p('Tobi', 2, 5)), null, 'not before the end');
+  assert.equal(who(true, p('Ada', 1, 9), p('Tobi', 1, 9)), null, 'a draw has no winner');
+  assert.equal(who(true, p('Ada', 1, 0), p('Tobi', 2, 0)), null, 'nobody wins with no points');
+  assert.equal(who(true, p('Ada', 1, 9)), null, 'nobody wins alone');
+});
