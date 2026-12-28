@@ -745,10 +745,10 @@ async function home() {
         `<div class="row"><a class="button" href="#/new/league">Create a league</a><a class="button ghost" href="#/new/duel">Challenge your friend</a></div>`)
       + `<div class="wide"><div class="wrap blocks">
         ${news.slice(0, 1).map((n) => `<section class="card row between"><p><strong>${safe(n.title)}</strong> ${safe(n.text)} ${news.length > 1 ? `<a href="#/notifications">See all ${news.length}</a>` : n.league ? `<a href="#/league/${n.league}">Open</a>` : ''}</p><button class="quiet" data-news="${n.id}">OK</button></section>`).join('')}
+        <a class="card row between purse" href="#/wallet"><span class="with-face"><span class="coin">${icon('wallet')}</span><span>Your wallet<span class="soft">Play money</span></span></span><strong>${naira(wallet.balance)}</strong></a>
         <div class="stack" id="games"></div>
         <form id="join" class="card joinbar"><label>Got an invite code?<input class="code" name="code" maxlength="6" autocomplete="off" placeholder="ABC123" required></label><button>Join</button></form>
         ${admin ? `<a class="card row between purse" href="#/admin"><span>${ROLES[admin.role]}<span class="soft">Look after the site</span></span><strong>${admin.reports.length ? plural(admin.reports.length, 'report') : 'No reports'}</strong></a>` : ''}
-        <a class="card row between purse" href="#/wallet"><span class="with-face"><span class="coin">${icon('wallet')}</span><span>Your wallet<span class="soft">Play money</span></span></span><strong>${naira(wallet.balance)}</strong></a>
         ${mail && !hasEmail ? '<section class="card row between"><p><strong>Add your email.</strong> You’ll log in with it, and it’s how you get back in if you forget your password.</p><a class="button" href="#/account">Add my email</a></section>' : ''}
         ${games.length && canRemind && Notification.permission === 'default' ? '<section class="card row between" id="remind-card"><p><strong>Never miss a kick-off.</strong> Get a reminder before matches you haven’t predicted.</p><button id="remind-on">Turn on reminders</button></section>' : ''}
         ${about}${scoring}</div></div>`;
