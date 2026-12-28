@@ -66,10 +66,13 @@ header { background: var(--night); color: #fff; display: flex; justify-content: 
 .wide > .wrap > h2:first-child { padding-top: 60px; }
 .blocks { display: grid; gap: 56px; }
 .blocks > .block:first-child, .matches-first:not(:has(.join-rule)) > .stack > h2:first-child { padding-top: 64px; }
-@media (min-width: 820px) { .league > .stack > h2:first-child { padding-top: 64px; } }
+@media (min-width: 1000px) { .league > .stack > h2:first-child { padding-top: 64px; } }
 .block { display: grid; gap: 20px; }
 .split { display: grid; gap: 20px; }
-@media (min-width: 820px) { .split { grid-template-columns: repeat(2, minmax(0, 1fr)); } .league { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 32px; } .league aside { order: 2; } }
+@media (min-width: 820px) { .split { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Narrower than this, the league table has no room for names beside the matches, so it goes in one column. */
+@media (max-width: 999px) { .split.league { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 1000px) { .league { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 32px; } .league aside { order: 2; } }
 .matches-first aside { order: 2; }
 .stack { display: grid; gap: 16px; align-content: start; }
 .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
@@ -310,7 +313,7 @@ a.game:hover { transform: translateY(-3px); }
 
 footer { background: var(--night); color: #c5d0f2; padding: 28px max(16px, 4vw); font-size: 15px; }
 footer .wrap { display: grid; gap: 6px; }
-footer strong { color: #fff; }
+footer strong, footer a { color: #fff; }
 dialog { border: 0; border-radius: 24px; padding: 26px; width: min(420px, calc(100vw - 32px)); background: var(--card); color: var(--ink); }
 dialog::backdrop { background: #050a1fb3; }
 dialog p { margin-block: 10px 22px; }
@@ -334,4 +337,63 @@ dialog p { margin-block: 10px 22px; }
 .versus ~ .row { max-width: 620px; justify-content: center; }
 #notice { position: fixed; left: 50%; top: 78px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); background: var(--ink); color: var(--page); border-radius: 15px; padding: 13px 20px; font-weight: 600; z-index: 5; box-shadow: 0 12px 40px -8px #0a143399; }
 #notice:empty { display: none; }
+
+/* COMPUTERS. Everything above is the phone design; from here a wider screen changes the layout. */
+@media (max-width: 999px) { #nav a[href="#/history"] { display: none; } #nav a.me[aria-current]:not(:hover) { background: none; } }
+@media (min-width: 1000px) {
+  /* Logged out: the menu lines up with the page below it. */
+  header { padding-inline: max(4vw, calc((100vw - 1080px) / 2)); }
+
+  /* Logged in: the menu runs down the left side and stays there. */
+  .tabbed { display: grid; grid-template-columns: 248px minmax(0, 1fr); grid-template-rows: 1fr auto; }
+  .tabbed header { grid-row: 1 / 3; height: 100vh; overflow-y: auto; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 24px; padding: 24px 16px 16px; }
+  .tabbed .brand { padding-inline: 10px; font-size: 20px; }
+  .tabbed #nav { flex: 1; flex-direction: column; align-items: stretch; }
+  .tabbed #nav a { min-height: 48px; font-size: 16px; gap: 14px; flex: none; }
+  .tabbed #nav a[aria-current] { background: var(--blue); }
+  .tabbed #nav .me { margin-top: auto; padding-left: 8px; }
+  .tabbed #nav .bell b { position: static; margin-left: auto; }
+  .tabbed #notice { left: calc(50% + 124px); top: 24px; }
+
+  /* A shorter blue top, with its buttons on the right. */
+  .tabbed .hero { padding: 32px 40px; }
+  .tabbed .hero h1 { font-size: 38px; }
+  .tabbed .hero p { margin-top: 8px; font-size: 17px; max-width: 64ch; }
+  .tabbed .hero .wrap > div:has(> .row):not(:has(> .versus)) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 32px; align-content: center; }
+  .tabbed .hero .wrap > div:not(:has(> .versus)) > .row { grid-area: 1 / 2 / span 2; margin: 0; align-self: center; }
+  .tabbed :is(.wrap, .bar.wrap) { max-width: 1240px; }
+  .tabbed .wide { padding: 32px 40px 64px; margin-top: 0; }
+  .tabbed footer { padding-inline: 40px; }
+  .tabbed .stage { min-height: 100vh; }
+  .match { align-content: start; }
+  .tabbed .league { grid-template-columns: minmax(0, 1fr); }
+  #predict > .stack { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+  /* Account: the settings on the left, the shortcuts and Log out on the right. */
+  .split:has(#logout) { align-items: start; grid-auto-rows: min-content; }
+  .split:has(#logout) > section { grid-column: 1; }
+  .split > section:has(#logout) { grid-area: 1 / 2 / span 5; }
+  .tabbed :is(.wide > .wrap > h2, .blocks > .block, .stack > h2, #games):first-child { padding-top: 0; }
+}
+@media (min-width: 1200px) {
+  #home { grid-template-columns: minmax(0, 1fr) 340px; gap: 48px 32px; }
+  #home > .blocks { gap: 40px; align-content: start; }
+  #home > .block { grid-column: 1 / -1; }
+
+  /* A league: matches in pairs, with the table beside them. */
+  .tabbed .league { grid-template-columns: minmax(0, 1fr) 380px; }
+  .tabbed .join-rule { grid-column: auto; }
+
+  /* Creating a league: who can join stays in view while you choose the rules and matches. */
+  #new:has(#choose) { grid-template-columns: minmax(0, 1fr) 380px; column-gap: 32px; }
+  #new:has(#choose) > .split { display: contents; }
+  #new:has(#choose) > *, #new:has(#choose) > .split > * { grid-column: 1; }
+  #new > .split > #choose { grid-area: 1 / 2 / span 5; align-self: start; position: sticky; top: 24px; }
+  #new:has(#choose) .rules { grid-template-columns: 1fr 1fr; }
+  #new:has(#choose) .rules > :is(.amounts, .own) { grid-column: 1 / -1; }
+
+  /* A one-on-one: the bet on the left, the matches beside it. */
+  #new:not(:has(#choose)) { grid-template-columns: 380px minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 32px; }
+  #new:not(:has(#choose)) > * { grid-column: 2; align-self: start; }
+  #new:not(:has(#choose)) > .split { grid-area: 1 / 1 / span 3; grid-template-columns: minmax(0, 1fr); }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

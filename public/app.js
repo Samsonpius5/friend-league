@@ -308,7 +308,7 @@ function drawNav() {
   const here = location.hash.split('/')[1] ?? '';
   const link = (path, name, text) => `<a href="#/${path}"${here === path ? ' aria-current="page"' : ''}>${icon(name)}<span>${text}</span></a>`;
   $('#nav').innerHTML = me
-    ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}${link('top', 'cup', 'Top players')}<a class="to-wallet bell" href="#/notifications"${here === 'notifications' ? ' aria-current="page"' : ''}></a><a class="to-wallet" href="#/wallet" aria-label="Your wallet"${here === 'wallet' ? ' aria-current="page"' : ''}>${icon('wallet')}<span>Wallet</span></a><a class="me" href="#/account">${face(me)}<span>${safe(me)}</span></a>`
+    ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}${link('top', 'cup', 'Top players')}<a class="to-wallet bell" href="#/notifications"${here === 'notifications' ? ' aria-current="page"' : ''}></a><a class="to-wallet" href="#/wallet" aria-label="Your wallet"${here === 'wallet' ? ' aria-current="page"' : ''}>${icon('wallet')}<span>Wallet</span></a>${link('history', 'clock', 'History')}<a class="me" href="#/account"${here === 'account' ? ' aria-current="page"' : ''}>${face(me)}<span>${safe(me)}</span></a>`
     : `<a class="extra" href="#/explore">Discover</a><a class="extra" href="#/top">Top players</a><a href="#/login">Log in</a><a class="button small" href="#/signup">Sign up</a>`;
   $('#tabs').innerHTML = me ? link('', 'home', 'Home') + link('explore', 'find', 'Discover') + link('new', 'add', 'Create') + link('top', 'cup', 'Top') + link('account', 'person', 'Account') : '';
   document.body.classList.toggle('tabbed', !!me);
@@ -321,7 +321,7 @@ function drawBell() {
   const bell = $('.bell');
   if (!bell) return;
   bell.setAttribute('aria-label', unseen ? `Notifications, ${unseen} new` : 'Notifications');
-  bell.innerHTML = `${icon('bell')}${unseen ? `<b>${unseen > 9 ? '9+' : unseen}</b>` : ''}`;
+  bell.innerHTML = `${icon('bell')}<span>Notifications</span>${unseen ? `<b>${unseen > 9 ? '9+' : unseen}</b>` : ''}`;
 }
 async function checkBell(list) {
   if (!me) return;
@@ -774,6 +774,19 @@ async function history() {
   };
 }
 
+// On a computer, Home has two columns: your games, and a side column for the small cards. On a phone everything is one list.
+const TWO_COLUMNS = matchMedia('(min-width: 1200px)');
+let homeCards = []; // the cards on Home, in the order a phone shows them
+function arrangeHome() {
+  const box = $('#home');
+  if (!box) return;
+  if (!TWO_COLUMNS.matches) return box.replaceChildren(...homeCards);
+  const column = (name, some) => { const div = document.createElement('div'); div.className = name; div.append(...some); return div; };
+  const left = homeCards.filter((c) => c.matches('.unfinished, #games')), side = homeCards.filter((c) => c.matches('.side'));
+  box.replaceChildren(column('blocks', left), column('stack', side), ...homeCards.filter((c) => !left.includes(c) && !side.includes(c)));
+}
+TWO_COLUMNS.addEventListener('change', arrangeHome);
+
 let showing = 'all'; // which button is pressed on Home: all, playing or coming
 async function home() {
   const [all, wallet, admin, news] = await Promise.all([api('/leagues'), api('/wallet'), role && api('/reports').catch(() => null), api('/news').catch(() => [])]);
@@ -793,18 +806,20 @@ async function home() {
     const list = (some, empty) => `<section class="block">${some.length ? `<ul class="cards">${some.map(row).join('')}</ul>` : `<div class="card empty"><p>${empty}</p><a class="button quiet" href="#/explore">Find a league</a></div>`}</section>`;
     page.innerHTML = hero(`Hi, ${safe(me)}`, todo ? `You have ${plural(todo, 'match')} left to predict.` : all.length ? 'You’re all caught up.' : 'Start a league, or challenge your friend.',
         `<div class="row"><a class="button" href="#/new/league">Create a league</a><a class="button ghost" href="#/new/duel">Challenge your friend</a></div>`)
-      + `<div class="wide"><div class="wrap blocks">
+      + `<div class="wide"><div class="wrap blocks" id="home">
         ${unfinished.length ? `<section class="card unfinished" role="status"><h2>You haven’t finished your predictions</h2><ul>${unfinished.slice(0, 3).map((g) => `<li><span><strong>${safe(g.name)}</strong>
           <span>${plural(g.todo, 'match')} left${g.time.next ? `, next kick-off in ${until(g.time.next)}` : ''}</span></span><a class="button" href="#/league/${g.id}">Finish now</a></li>`).join('')}</ul>
           ${unfinished.length > 3 ? `<p>And ${unfinished.length - 3} more below, marked in red.</p>` : ''}</section>` : ''}
-        ${latest.slice(0, 1).map((n) => `<section class="card row between"><p><strong>${safe(n.title)}</strong> ${safe(n.text)} ${latest.length > 1 ? `<a href="#/notifications">See all ${latest.length}</a>` : n.league ? `<a href="#/league/${n.league}">Open</a>` : ''}</p><span class="row">${remindButton(n)}<button class="quiet small" data-news="${n.id}">OK</button></span></section>`).join('')}
-        <a class="card row between purse" href="#/wallet"><span class="with-face"><span class="coin">${icon('wallet')}</span><span>Your wallet<span class="soft">Play money</span></span></span><strong>${naira(wallet.balance)}</strong></a>
+        ${latest.slice(0, 1).map((n) => `<section class="card row between side"><p><strong>${safe(n.title)}</strong> ${safe(n.text)} ${latest.length > 1 ? `<a href="#/notifications">See all ${latest.length}</a>` : n.league ? `<a href="#/league/${n.league}">Open</a>` : ''}</p><span class="row">${remindButton(n)}<button class="quiet small" data-news="${n.id}">OK</button></span></section>`).join('')}
+        <a class="card row between purse side" href="#/wallet"><span class="with-face"><span class="coin">${icon('wallet')}</span><span>Your wallet<span class="soft">Play money</span></span></span><strong>${naira(wallet.balance)}</strong></a>
         <div class="stack" id="games"></div>
-        <form id="join" class="card joinbar"><label>Got an invite code?<input class="code" name="code" maxlength="6" autocomplete="off" placeholder="ABC123" required></label><button>Join</button></form>
-        ${admin ? `<a class="card row between purse" href="#/admin"><span>${ROLES[admin.role]}<span class="soft">Look after the site</span></span><strong>${admin.reports.length ? plural(admin.reports.length, 'report') : 'No reports'}</strong></a>` : ''}
-        ${mail && !hasEmail ? '<section class="card row between"><p><strong>Add your email.</strong> You’ll log in with it, and it’s how you get back in if you forget your password.</p><a class="button" href="#/account">Add my email</a></section>' : ''}
-        ${games.length && canRemind && Notification.permission === 'default' ? '<section class="card row between" id="remind-card"><p><strong>Never miss a kick-off.</strong> Get a reminder before matches you haven’t predicted.</p><button id="remind-on">Turn on reminders</button></section>' : ''}
+        <form id="join" class="card joinbar side"><label>Got an invite code?<input class="code" name="code" maxlength="6" autocomplete="off" placeholder="ABC123" required></label><button>Join</button></form>
+        ${admin ? `<a class="card row between purse side" href="#/admin"><span>${ROLES[admin.role]}<span class="soft">Look after the site</span></span><strong>${admin.reports.length ? plural(admin.reports.length, 'report') : 'No reports'}</strong></a>` : ''}
+        ${mail && !hasEmail ? '<section class="card row between side"><p><strong>Add your email.</strong> You’ll log in with it, and it’s how you get back in if you forget your password.</p><a class="button" href="#/account">Add my email</a></section>' : ''}
+        ${games.length && canRemind && Notification.permission === 'default' ? '<section class="card row between side" id="remind-card"><p><strong>Never miss a kick-off.</strong> Get a reminder before matches you haven’t predicted.</p><button id="remind-on">Turn on reminders</button></section>' : ''}
         ${about}${scoring}</div></div>`;
+    homeCards = [...$('#home').children];
+    arrangeHome();
     // One set of buttons for every stage. The first three change the list below, and Ended opens History.
     const over = all.length - games.length;
     const drawGames = () => {
