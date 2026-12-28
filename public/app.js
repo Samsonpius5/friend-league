@@ -89,12 +89,15 @@ const NAMES = { google: 'Google', facebook: 'Facebook', apple: 'Apple' };
 
 // A coloured circle with the player's first letter.
 const face = (name) => `<span class="face f${[...String(name)].reduce((n, c) => n + c.charCodeAt(0), 0) % 6}" aria-hidden="true">${safe(String(name)[0].toUpperCase())}</span>`;
-// A small badge with three letters: Chelsea is CHE, Man City is MCI.
-const badge = (team) => {
+// The team's real badge. Without one, or if the picture doesn't load: three letters. Chelsea is CHE, Man City is MCI.
+let badges = {};
+const badge = (team, letter = false) => {
+  if (!letter && Object.hasOwn(badges, team)) return `<img class="crest" src="${safe(badges[team])}" alt="" width="46" height="52" loading="lazy" data-team="${safe(team)}">`;
   const [first, second] = team.replace(/[^\p{L} ]/gu, '').split(' ').filter(Boolean);
   const letters = second?.length > 1 ? first[0] + second.slice(0, 2) : (first ?? '').slice(0, 3);
   return `<span class="badge" aria-hidden="true">${safe(letters.toUpperCase())}</span>`;
 };
+document.addEventListener('error', (e) => { if (e.target.matches?.('.crest')) e.target.outerHTML = badge(e.target.dataset.team, true); }, true);
 
 const REASONS = ['Offensive words', 'Asking for money', 'Spam or scam', 'Cheating', 'Something else'];
 async function report(code, name, username) {
@@ -912,13 +915,12 @@ function choose() {
 }
 
 // Country first, then competition, then its matches. Picks are kept when you move between them.
-const COUNTRIES = ['England', 'Spain', 'Italy', 'Germany', 'France', 'Champions League', 'World Cup'];
 const PICK_PAGE = 20;
 function matchPicker(box, matches, picked, changed) {
   let country = '', competition = '', shown = PICK_PAGE;
-  const countries = COUNTRIES.filter((c) => matches.some((m) => m.country === c));
-  const inside = (c) => [...new Set(matches.filter((m) => m.country === c).map((m) => m.competition))]
-    .sort((a, b) => matches.filter((m) => m.competition === b).length - matches.filter((m) => m.competition === a).length);
+  const ranked = [...matches].sort((a, b) => a.rank - b.rank); // the order in src/matches.js
+  const countries = [...new Set(ranked.map((m) => m.country))];
+  const inside = (c) => [...new Set(ranked.filter((m) => m.country === c).map((m) => m.competition))];
   const pill = (kind, value, text, on) => `<button type="button" class="pill" data-${kind}="${safe(value)}" aria-pressed="${on}">${safe(text)}</button>`;
   const draw = () => {
     const mine = country === 'picked';
@@ -929,7 +931,7 @@ function matchPicker(box, matches, picked, changed) {
       ${mine || competition === country ? '' : `<div class="row filters" role="group" aria-label="Competition">${inside(country).map((c) => pill('competition', c, c, c === competition)).join('')}</div>`}
       <p class="soft">${mine ? 'The matches you picked' : plural(list.length, 'match') + ' to come'}</p>
       <ul class="matches">${list.slice(0, shown).map((m) => `<li><label class="card pick">
-        <input type="checkbox" value="${safe(m.id)}"${picked.has(m.id) ? ' checked' : ''}><span>${safe(m.home)} v ${safe(m.away)}
+        <input type="checkbox" value="${safe(m.id)}"${picked.has(m.id) ? ' checked' : ''}><span><span class="teams"><span>${badge(m.home)}${safe(m.home)}</span><span>${badge(m.away)}${safe(m.away)}</span></span>
         <span class="soft">${mine ? safe(m.competition) + ', ' : ''}${starts(m)}</span></span></label></li>`).join('')}</ul>
       ${list.length > shown ? '<button type="button" class="quiet" data-more>Show more matches</button>' : ''}`}`;
   };
@@ -1252,6 +1254,8 @@ async function show() {
 }
 window.addEventListener('hashchange', async () => { await show(); window.scrollTo(0, 0); page.focus({ preventScroll: true }); });
 
-try { ({ username: me, samples, signIn, role, mail, hasEmail } = await api('/me')); } catch (error) { notice(error.message); }
+try {
+  [{ username: me, samples, signIn, role, mail, hasEmail }, badges] = await Promise.all([api('/me'), api('/badges').catch(() => ({}))]);
+} catch (error) { notice(error.message); }
 $('#footer').innerHTML = footer;
 show();

@@ -262,6 +262,13 @@ a.game:hover { transform: translateY(-3px); }
 .sides { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; font-weight: 700; text-align: center; }
 .sides > span:first-child, .sides > span:last-child { display: grid; justify-items: center; gap: 8px; overflow-wrap: anywhere; }
 .badge { width: 46px; height: 52px; display: grid; place-items: center; font-size: 13px; font-weight: 800; letter-spacing: .02em; background: var(--tint); color: var(--link); clip-path: polygon(0 0, 100% 0, 100% 68%, 50% 100%, 0 68%); padding-bottom: 8px; }
+.crest { width: 46px; height: 52px; object-fit: contain; }
+@media (prefers-color-scheme: dark) { .crest { background: #fff; border-radius: 12px; padding: 4px; } }
+.teams { display: grid; gap: 6px; margin-bottom: 6px; }
+.teams > span { display: flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+.teams .crest { width: 26px; height: 26px; flex: none; }
+.teams .badge { width: 26px; height: 28px; font-size: 8px; padding-bottom: 4px; flex: none; }
+@media (prefers-color-scheme: dark) { .teams .crest { padding: 2px; border-radius: 7px; } }
 .sides div { display: flex; gap: 8px; }
 .sides input { width: 58px; min-height: 64px; text-align: center; font-size: 28px; font-weight: 800; padding: 4px; }
 @media (max-width: 480px) { .sides { font-size: 15px; gap: 8px; } .sides input { width: 50px; } }

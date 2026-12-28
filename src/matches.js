@@ -1,21 +1,37 @@
 // Where matches come from: football-data.org if there is a key, otherwise samples.
-// The German cup comes from OpenLigaDB, which is free and needs no key.
+// More competitions come from OpenLigaDB, which is free and needs no key.
 // To use a different score provider, change syncMatches().
+import { badges, isBadge, NAMES } from './teams.js';
+
 const DAY = 86_400_000;
 
-// The competitions people can pick, grouped by country. Add or remove a line to change them.
-// The short codes are football-data.org's. Its free plan has no other cups.
+// The competitions people can pick, grouped by country, in the order they are shown. Add or remove a line to change them.
+// The short codes are football-data.org's: these are all the ones its free plan has.
+// Lines with "ol" come from OpenLigaDB: its own name for the competition, and how many rounds a season can have.
 export const COMPETITIONS = {
   PL: ['England', 'Premier League'],
+  ELC: ['England', 'Championship'],
   PD: ['Spain', 'La Liga'],
   SA: ['Italy', 'Serie A'],
   BL1: ['Germany', 'Bundesliga'],
-  DFB: ['Germany', 'DFB-Pokal'],
+  BL2: ['Germany', '2. Bundesliga', { ol: 'bl2', rounds: 34 }],
+  BL3: ['Germany', '3. Liga', { ol: 'bl3', rounds: 38 }],
+  DFB: ['Germany', 'DFB-Pokal', { ol: 'dfb', rounds: 6 }],
+  FFB: ['Germany', 'Bundesliga Women', { ol: 'ffb1', rounds: 26 }],
+  DFBW: ['Germany', 'DFB-Pokal Women', { ol: 'dfbf', rounds: 6 }],
   FL1: ['France', 'Ligue 1'],
-  CL: ['Champions League', 'Champions League'],
-  WC: ['World Cup', 'World Cup'],
+  DED: ['Netherlands', 'Eredivisie'],
+  PPL: ['Portugal', 'Primeira Liga'],
+  BSA: ['Brazil', 'Brasileirão'],
+  CL: ['Europe', 'Champions League'],
+  EL: ['Europe', 'Europa League', { ol: 'uel', yearInName: true, rounds: 13 }],
+  UECL: ['Europe', 'Conference League', { ol: 'uecl', yearInName: true, rounds: 11 }],
+  WC: ['National teams', 'World Cup'],
+  EC: ['National teams', 'Euros'],
+  UNL: ['National teams', 'Nations League', { ol: 'nla', rounds: 8 }],
 };
-export const countryOf = (name) => Object.values(COMPETITIONS).find((c) => c[1] === name)?.[0];
+const PLACES = new Map(Object.values(COMPETITIONS).map(([country, name], rank) => [name, { country, rank }]));
+export const placeOf = (name) => PLACES.get(name);
 const isoDay = (time) => new Date(time).toISOString().slice(0, 10);
 
 // Saves a whole list of matches in one go, and only writes the ones that changed.
@@ -56,6 +72,14 @@ async function save(db, rows) {
   return known.length;
 }
 
+// Remembers the badge of every team that comes with one.
+async function saveBadges(db, found) {
+  const teams = new Map(found.flatMap((m) => [m.homeTeam, m.awayTeam]).filter((t) => isBadge(t?.crest)).map((t) => [t.shortName || t.name, t.crest]));
+  if (teams.size) await db.run(`INSERT INTO badges (team, url) SELECT value->>0, value->>1 FROM json_each(?) WHERE true
+    ON CONFLICT(team) DO UPDATE SET url = excluded.url WHERE url != excluded.url`, JSON.stringify([...teams]));
+}
+export const allBadges = async (db) => ({ ...badges, ...Object.fromEntries((await db.all('SELECT team, url FROM badges')).map((b) => [b.team, b.url])) });
+
 // The matches around today, with their scores.
 export async function syncMatches(db, key, now = Date.now(), get = fetch) {
   const ask = (query) => askFootballData('/matches?' + query, key, get);
@@ -69,37 +93,52 @@ export async function syncMatches(db, key, now = Date.now(), get = fetch) {
 
   // Other competitions are ignored, except for matches saved before: a league may be using them.
   const saved = new Set((await db.all('SELECT id FROM matches WHERE kickoff > ?', now - 4 * DAY)).map((m) => m.id));
-  return save(db, found.filter((m) => COMPETITIONS[m.competition.code] || saved.has('fd-' + m.id)).map(readMatch));
+  const ours = found.filter((m) => COMPETITIONS[m.competition.code] || saved.has('fd-' + m.id));
+  await saveBadges(db, ours);
+  return save(db, ours.map(readMatch));
 }
 
 // The rest of the season, a small piece at a time: one competition and 60 days per visit.
-const LATER = Object.keys(COMPETITIONS).filter((c) => c !== 'DFB').flatMap((code) => [0, 1, 2].map((part) => [code, part]));
+const LATER = Object.keys(COMPETITIONS).filter((c) => !COMPETITIONS[c][2]).flatMap((code) => [0, 1, 2].map((part) => [code, part]));
 export async function syncLater(db, key, turn, now = Date.now(), get = fetch) {
   const [code, part] = LATER[turn % LATER.length];
   const from = now + (7 + part * 60) * DAY;
   const found = await askFootballData(`/competitions/${code}/matches?dateFrom=${isoDay(from)}&dateTo=${isoDay(from + 60 * DAY)}`, key, get);
+  await saveBadges(db, found);
   return save(db, found.map(readMatch));
 }
 
-export function readCupMatch(m, now) {
+export function readOpenMatch(m, competition, now) {
   // Result type 2 is the score after 90 minutes. Extra time and penalties are separate.
   const result = m.matchResults?.find((r) => r.resultTypeID === 2);
   const kickoff = Date.parse(m.matchDateTimeUTC), done = m.matchIsFinished && result;
-  const name = (team) => team?.shortName?.length > 3 ? team.shortName : team?.teamName;
-  return ['ol-' + m.matchID, 'DFB-Pokal', name(m.team1), name(m.team2), kickoff,
+  const name = (team) => NAMES[team?.teamName] ?? (team?.shortName?.length > 3 ? team.shortName : team?.teamName)?.trim();
+  return ['ol-' + m.matchID, competition, name(m.team1), name(m.team2), kickoff,
     done ? 'FINISHED' : kickoff <= now ? 'IN_PLAY' : 'TIMED', done ? result.pointsTeam1 : null, done ? result.pointsTeam2 : null, 0];
 }
 
-export async function syncGermanCup(db, now = Date.now(), get = fetch) {
+// OpenLigaDB asks sites not to fetch too much at once, so each visit reads one round of one competition.
+const OPEN = Object.values(COMPETITIONS).filter((c) => c[2]);
+const ROUNDS = OPEN.flatMap((c) => Array.from({ length: c[2].rounds }, (_, i) => [c, i + 1]));
+async function askOpenLiga([, competition, { ol, yearInName }], round, db, now, get) {
   const day = new Date(now), season = day.getUTCFullYear() - (day.getUTCMonth() < 6 ? 1 : 0); // seasons start in July
-  const reply = await get(`https://api.openligadb.de/getmatchdata/dfb/${season}`, { signal: AbortSignal.timeout(20_000) });
+  const reply = await get(`https://api.openligadb.de/getmatchdata/${ol}${yearInName ? season : ''}${round ? `/${season}/${round}` : ''}`, { signal: AbortSignal.timeout(20_000) });
   if (!reply.ok) throw new Error(`OpenLigaDB answered ${reply.status}`);
-  return save(db, (await reply.json()).map((m) => readCupMatch(m, now)));
+  return save(db, (await reply.json()).map((m) => readOpenMatch(m, competition, now)));
+}
+export const syncRound = (db, turn, now = Date.now(), get = fetch) => askOpenLiga(...ROUNDS[turn % ROUNDS.length], db, now, get);
+
+// Scores first: if matches have started or should be over, read that competition's current round. Otherwise read the next round in turn.
+export async function syncOpenScores(db, turn, now = Date.now(), get = fetch) {
+  const waiting = (await db.all(`SELECT DISTINCT competition FROM matches WHERE id LIKE 'ol-%' AND kickoff > ? AND kickoff <= ?
+    AND (status = 'TIMED' OR (status = 'IN_PLAY' AND kickoff < ?)) ORDER BY competition`, now - DAY / 2, now, now - 105 * 60_000)).map((m) => m.competition);
+  const due = OPEN.filter((c) => waiting.includes(c[1]));
+  return due.length ? askOpenLiga(due[turn % due.length], null, db, now, get) : syncRound(db, turn, now, get);
 }
 
-// Is a real match being played now, or about to start?
+// Is a match from football-data.org being played now, or about to start?
 export const matchesOn = async (db, now = Date.now()) => !!await db.get(`SELECT 1 FROM matches
-  WHERE sample = 0 AND kickoff > ? AND kickoff <= ?
+  WHERE id LIKE 'fd-%' AND kickoff > ? AND kickoff <= ?
     AND status NOT IN ('FINISHED','CANCELLED','AWARDED','POSTPONED') LIMIT 1`, now - 4 * 3_600_000, now + 60_000);
 
 const SAMPLES = [

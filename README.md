@@ -44,12 +44,13 @@ Save the file, restart the site and refresh the page. After changing rules, type
 
 1. Get a free key at https://www.football-data.org/client/register.
 2. Open the file named `.env` and paste the key after `FOOTBALL_DATA_KEY=`. No `.env`? Copy `.env.example` and name the copy `.env`.
-3. Restart the site. This week’s matches appear first and the rest of the season fills in over about two hours, and scores are checked every minute while matches are on. Free scores are still delayed at the source.
+3. Restart the site. This week’s matches appear first and the rest of the season fills in over a few hours, and scores are checked every minute while matches are on. Free scores are still delayed at the source.
 
 Never share the `.env` file. Git is set to leave it out.
 
 People pick matches by country, then competition. The list is `COMPETITIONS` at the top of `src/matches.js`.
-The free plan has the top five first divisions, the Champions League and the World Cup. The German cup comes from OpenLigaDB.
+All 12 competitions of football-data.org's free plan are in it. OpenLigaDB adds the lower German leagues, German cups and women's league, the Europa League, Conference League and Nations League.
+Badges come with the matches. `src/teams.js` holds the names and badges for OpenLigaDB's teams.
 The FA Cup, Carabao Cup, Spanish, Italian and French cups, and the Turkish league, need a paid plan or another provider.
 
 ## Put it online for free

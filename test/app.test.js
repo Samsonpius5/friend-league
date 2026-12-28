@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
 import { openDatabase } from '../src/db.js';
 import { LOCK, sendNews } from '../src/news.js';
-import { readMatch, syncMatches } from '../src/matches.js';
+import { allBadges, readMatch, syncMatches, syncOpenScores } from '../src/matches.js';
 import { isPushAddress, sendReminders } from '../src/push.js';
 import { tick } from '../src/tick.js';
 import { rank, score, SCORE_SQL } from '../src/scoring.js';
@@ -622,24 +622,38 @@ test('scores are fetched every minute only while a match is on', async () => {
 
 test('the season is loaded bit by bit, and only the chosen competitions are offered', async () => {
   const db = openDatabase(':memory:'), now = Date.UTC(2027, 0, 1, 12), asked = new Set();
-  const team = (n) => ({ shortName: n }), score = { duration: 'REGULAR', fullTime: { home: null, away: null } };
+  const team = (n) => ({ shortName: n, crest: n === 'A1' ? 'https://crests.football-data.org/1.png' : 'https://evil.example/x.png' }), score = { duration: 'REGULAR', fullTime: { home: null, away: null } };
   const game = (id, code, name, utcDate) => ({ id, utcDate, status: 'TIMED', competition: { code, name }, homeTeam: team('A' + id), awayTeam: team('B' + id), score });
   const get = async (url) => {
     asked.add(url);
-    if (url.includes('openligadb')) return Response.json([
+    if (url.includes('openligadb')) return Response.json(!url.includes('/dfb/') ? [] : [
       { matchID: 1, matchDateTimeUTC: '2027-02-02T19:45:00Z', matchIsFinished: false, matchResults: [], team1: { teamName: 'Holstein Kiel', shortName: 'Kiel' }, team2: { teamName: 'VfB Stuttgart', shortName: 'VfB' } },
       { matchID: 2, matchDateTimeUTC: '2026-08-22T13:30:00Z', matchIsFinished: true, team1: { teamName: 'Home' }, team2: { teamName: 'Away' },
         matchResults: [{ resultTypeID: 1, pointsTeam1: 0, pointsTeam2: 0 }, { resultTypeID: 2, pointsTeam1: 1, pointsTeam2: 1 }, { resultTypeID: 5, pointsTeam1: 3, pointsTeam2: 5 }] }]);
-    if (url.includes('/v4/matches?')) return Response.json({ matches: [game(1, 'PL', 'Premier League', '2027-01-03T15:00:00Z'), game(2, 'ELC', 'Championship', '2027-01-03T15:00:00Z')] });
+    if (url.includes('/v4/matches?')) return Response.json({ matches: [game(1, 'PL', 'Premier League', '2027-01-03T15:00:00Z'), game(2, 'XYZ', 'Unknown Cup', '2027-01-03T15:00:00Z')] });
     return Response.json({ matches: url.includes('/PD/') ? [game(3, 'PD', 'Primera Division', '2027-05-30T00:00:00Z')] : [] });
   };
-  for (let minute = 0; minute < 105; minute++) await tick(db, 'key', minute, now, get);
-  assert.equal([...asked].filter((u) => u.includes('/competitions/')).length, 21, 'every competition, for three stretches of 60 days');
-  assert.ok([...asked].some((u) => u.endsWith('/dfb/2026')), 'January belongs to the season that began last year');
+  for (let minute = 0; minute < 720; minute++) await tick(db, 'key', minute, now, get);
+  assert.equal([...asked].filter((u) => u.includes('/competitions/')).length, 36, 'every competition, for three stretches of 60 days');
+  assert.equal([...asked].filter((u) => u.includes('openligadb')).length, 142, 'every round of every OpenLigaDB competition, one at a time');
+  assert.ok(asked.has('https://api.openligadb.de/getmatchdata/uel2026/2026/13'));
+  assert.ok([...asked].some((u) => u.includes('/dfb/2026/')), 'January belongs to the season that began last year');
   const cup = await db.get("SELECT * FROM matches WHERE id = 'ol-2'");
   assert.deepEqual([cup.status, cup.home_score, cup.away_score], ['FINISHED', 1, 1], 'the 90-minute score counts');
   assert.deepEqual((await db.all('SELECT home, away, competition FROM matches WHERE kickoff > ? ORDER BY kickoff', now)).map((m) => [m.home, m.away, m.competition]),
-    [['A1', 'B1', 'Premier League'], ['Kiel', 'VfB Stuttgart', 'DFB-Pokal'], ['A3', 'B3', 'La Liga']], 'no Championship');
+    [['A1', 'B1', 'Premier League'], ['Kiel', 'VfB Stuttgart', 'DFB-Pokal'], ['A3', 'B3', 'La Liga']], 'only the chosen competitions');
+
+  const badges = await allBadges(db);
+  assert.equal(badges.A1, 'https://crests.football-data.org/1.png', 'the badge that came with the match');
+  assert.equal(badges.B1, undefined, 'pictures from anywhere else are ignored');
+  assert.match(badges.Kiel, /^https:/);
+  const reply = await createApp({ db, clock: () => now })(new Request('http://localhost/api/badges'));
+  assert.deepEqual(await reply.json(), badges, 'anyone can see the badges');
+
+  // Once a cup match should be over, its competition is read first.
+  const urls = [];
+  await syncOpenScores(db, 5, Date.UTC(2027, 1, 2, 22), async (url) => { urls.push(url); return Response.json([]); });
+  assert.deepEqual(urls, ['https://api.openligadb.de/getmatchdata/dfb']);
 });
 
 test('the database scores exactly like the rules', async () => {

@@ -1,6 +1,6 @@
 // The back end: every request to /api/... is answered here.
 import { checkKey, hashKey, hashToken, newCode, newToken } from './auth.js';
-import { addSamples, COMPETITIONS, countryOf, randomGoals } from './matches.js';
+import { addSamples, allBadges, COMPETITIONS, placeOf, randomGoals } from './matches.js';
 import { isPushAddress, pushKey, sendPush } from './push.js';
 import { LOCK, newName, newsFor, someoneLeft } from './news.js';
 import { COUNTS_SQL, POINTS, rank, score, SCORE_SQL } from './scoring.js';
@@ -486,6 +486,9 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       return { data: list.map(({ id, mine, score, active, fresh, ...l }) => ({ ...l, amounts: JSON.parse(l.amounts), ...(mine ? { mine: true, id } : {}) })) };
     },
 
+    // Team name to picture address. Teams without one show their letters instead.
+    'GET /api/badges': async () => ({ data: await allBadges(db) }),
+
     'GET /api/matches': async ({ user }) => {
       needs(user);
       if (useSamples) await addSamples(db, clock());
@@ -493,7 +496,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const list = await db.all(`SELECT id, competition, home, away, kickoff, status FROM matches
         WHERE kickoff > ? AND status IN ('TIMED','SCHEDULED') AND sample = ? AND competition IN (${names.map(() => '?')})
         ORDER BY kickoff, home`, clock() + LOCK, useSamples ? 1 : 0, ...names);
-      return { data: list.map((m) => ({ ...m, country: countryOf(m.competition) })) };
+      return { data: list.map((m) => ({ ...m, ...placeOf(m.competition) })) };
     },
 
     'GET /api/leagues': async ({ user }) => {

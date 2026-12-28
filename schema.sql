@@ -279,3 +279,6 @@ CREATE TABLE IF NOT EXISTS notices (
 );
 CREATE INDEX IF NOT EXISTS notices_user ON notices(user_id, seen);
 CREATE INDEX IF NOT EXISTS notices_league ON notices(league_id, type);
+
+-- Where to find each team's badge. See src/teams.js for the ones that don't arrive with the matches.
+CREATE TABLE IF NOT EXISTS badges (team TEXT PRIMARY KEY, url TEXT NOT NULL);

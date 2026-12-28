@@ -101,4 +101,4 @@ export const points = `<ul class="points">
   <li><b class="p0">0</b><div>Wrong result (WRG)<span>You said 0-1, it ended 2-0</span></div></li></ul>`;
 
 export const footer = `<div class="wrap"><p><strong>Friend League</strong> is a free football prediction game for friends.
-  Wallets hold play money only: no real money is taken or paid out.</p><p>Match data from football-data.org, and OpenLigaDB for the German cup. Scores can arrive a little late.</p><p><a href="/privacy">Your privacy</a></p></div>`;
+  Wallets hold play money only: no real money is taken or paid out.</p><p>Match data from football-data.org, and OpenLigaDB. Badges belong to their clubs. Scores can arrive a little late.</p><p><a href="/privacy">Your privacy</a></p></div>`;
