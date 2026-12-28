@@ -40,12 +40,12 @@ const CODE_TIME = 15 * 60_000; // how long an emailed code works
 const CODE_TRIES = 5;
 const EMAILS_A_DAY = 280; // for the whole site. Brevo's free plan stops at 300.
 
-// Reads what each person puts in. "Just for fun" never has an amount, and every other rule needs one.
+// Reads what each person puts in. "Free to play" never has an amount, and every other rule needs one.
 function readAmounts(format, amounts) {
   if (!FORMATS.includes(format) || format === 'fun') return null;
   const n = Array.isArray(amounts) ? amounts[0] ?? 0 : 0;
   if (!Number.isInteger(n) || n < 0 || n > MAX_AMOUNT) throw new Problem('The amount must be a whole number up to \u20A61,000,000.');
-  if (!n) throw new Problem('Type how much each person puts in, or choose \u201CJust for fun\u201D.');
+  if (!n) throw new Problem('Type how much each person puts in, or choose \u201CFree to play\u201D.');
   return [n, 0];
 }
 // A one-on-one is always a private bet between two people: the winner takes both stakes, and a draw gives them back.

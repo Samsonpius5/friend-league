@@ -204,7 +204,7 @@ function readRule(kind) {
   const box = $(`[data-amount="${i}"]`);
   if (!box) return { about, format: rule?.format };
   const text = box.value.replace(/[₦,\s]/g, '');
-  if (!Number(text) && /^\d*$/.test(text)) { box.focus(); throw new Error(duel ? 'Type how much you each put in.' : 'Type how much each person puts in, or choose “Just for fun”.'); }
+  if (!Number(text) && /^\d*$/.test(text)) { box.focus(); throw new Error(duel ? 'Type how much you each put in.' : 'Type how much each person puts in, or choose “Free to play”.'); }
   if (!/^\d+$/.test(text)) { box.focus(); throw new Error('Write the amount as a whole number, like 1000.'); }
   return { about, format: duel ? undefined : rule?.format ?? 'own', amounts: [Number(text)] };
 }
@@ -352,7 +352,7 @@ function drawNav() {
   const here = location.hash.split('/')[1] ?? '';
   const link = (path, name, text) => `<a href="#/${path}"${here === path ? ' aria-current="page"' : ''}>${icon(name)}<span>${text}</span></a>`;
   $('#nav').innerHTML = me
-    ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}${link('top', 'cup', 'National League')}<a class="to-wallet bell" href="#/notifications"${here === 'notifications' ? ' aria-current="page"' : ''}></a><a class="to-wallet" href="#/wallet" aria-label="Your wallet"${here === 'wallet' ? ' aria-current="page"' : ''}>${icon('wallet')}<span>Wallet</span></a>${link('history', 'clock', 'History')}${menuGoal()}<button class="sound" data-sound="menu"></button><a class="me" href="#/account"${here === 'account' ? ' aria-current="page"' : ''}>${face(me)}<span>${safe(me)}</span></a>`
+    ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}${link('top', 'cup', 'National League')}<a class="to-wallet bell" href="#/notifications"${here === 'notifications' ? ' aria-current="page"' : ''}></a><a class="to-wallet" href="#/wallet" aria-label="Your wallet"${here === 'wallet' ? ' aria-current="page"' : ''}>${icon('wallet')}<span>Wallet</span></a>${link('history', 'clock', 'My Record')}${menuGoal()}<button class="sound" data-sound="menu"></button><a class="me" href="#/account"${here === 'account' ? ' aria-current="page"' : ''}>${face(me)}<span>${safe(me)}</span></a>`
     : `<a class="extra" href="#/explore">Discover</a><a class="extra" href="#/top">National League</a><a href="#/login">Log in</a><a class="button small" href="#/signup">Sign up</a>`;
   $('#tabs').innerHTML = me ? link('', 'home', 'Home') + link('explore', 'find', 'Discover') + link('new', 'add', 'Create') + link('top', 'cup', 'National') + link('account', 'person', 'Account') : '';
   document.body.classList.toggle('tabbed', !!me);
@@ -477,10 +477,10 @@ const PAGE = 12; // the same number as DISCOVER_PAGE in src/app.js
 async function explore() {
   const first = await api('/explore');
   return () => {
-    page.innerHTML = hero('Discover', 'Public leagues anyone can join. Look inside before you decide.', me ? '<p><a class="light-link" href="#/history">Looking for one that ended? See your history</a></p>' : '')
+    page.innerHTML = hero('Discover', 'Public leagues anyone can join. Look inside before you decide.', me ? '<p><a class="light-link" href="#/history">Looking for one that ended? See My Record</a></p>' : '')
       + `<div class="wide"><div class="wrap stack">${first.length ? `<ul class="cards" id="open"></ul><p id="more" class="soft" role="status"></p><button class="quiet" id="again" hidden>Try again</button>`
-        : `<div class="card empty"><h2>Nothing is open right now</h2><p>Be the first: create a league and make it public.</p>
-          <a class="button" href="#/new/league">Create a league</a></div>`}</div></div>`;
+        : `<div class="card empty"><h2>Nothing is open right now</h2><p>Be the first: start a league and make it public.</p>
+          <a class="button" href="#/new/league">Start a League</a></div>`}</div></div>`;
     if (!first.length) return;
     const box = $('#open'), more = $('#more'), again = $('#again');
     let skip = 0, busy = false, done = false;
@@ -706,8 +706,8 @@ async function myAccount() {
       <section class="card stack"><h2>Kick-about</h2><p>Beat the keeper as many times as you can in 60 seconds. It works without internet too.</p><a class="button" href="#/play">Play</a></section>
       <section class="card stack"><h2>Sound</h2><p>Soft sounds when you pick, save and win. On some phones it also vibrates.</p><button class="quiet" data-sound="account"></button></section>
       <section class="card stack"><h2>Reminders</h2>
-        <p>${reminding ? 'On for this device. We’ll tell you about an hour before a match you haven’t predicted.'
-          : canRemind ? 'Get a notification about an hour before a match you haven’t predicted.'
+        <p>${reminding ? 'On for this device. We’ll tell you about an hour before a match you haven’t predicted, in your leagues or the National League.'
+          : canRemind ? 'Get a notification about an hour before a match you haven’t predicted, in your leagues or the National League.'
           : 'This browser can’t show reminders. On iPhone, open the site in Safari, tap Share, then Add to Home Screen, and open it from there.'}</p>
         ${reminding ? '<div class="row"><button class="quiet" id="remind-test">Send a test</button><button class="quiet" id="remind-off">Turn off</button></div>'
           : canRemind ? '<button id="remind-on">Turn on reminders</button>' : ''}</section>
@@ -725,7 +725,7 @@ async function myAccount() {
       <section class="card stack">${signIn.length ? `<h2>Quick log in</h2>${signIn.map((n) => data.connected.includes(n)
           ? `<p class="with-face">${LOGOS[n]}${NAMES[n]} is connected</p>` : `<a class="button quiet" href="/api/auth/${n}">${LOGOS[n]}Connect ${NAMES[n]}</a>`).join('')}` : ''}
         <h2>Wallet</h2><a class="button quiet" href="#/wallet">${icon('wallet')}Open my wallet</a>
-        <h2>History</h2><a class="button quiet" href="#/history">See ended leagues</a>
+        <h2>My Record</h2><a class="button quiet" href="#/history">See ended leagues</a>
         <h2>Trophies</h2><a class="button quiet" href="#/player/${safe(me)}">See my profile</a>
         <h2>Leave this device</h2><button class="quiet" id="logout">Log out</button>
         <button class="plain" id="delete">Delete my account</button></section></div></div>`;
@@ -823,7 +823,7 @@ const endedCard = (l) => `<li><a class="card game" href="#/league/${l.id}"><div 
 async function history() {
   const first = await api('/history');
   return () => {
-    page.innerHTML = hero('History', 'Everything you played that has ended. Tap one to see every score, prediction and the final table.')
+    page.innerHTML = hero('My Record', 'Everything you played that has ended. Tap one to see every score, prediction and the final table.')
       + `<div class="wide"><div class="wrap stack">${first.length ? '<ul class="cards" id="ended"></ul><button class="quiet" id="older" hidden>Show older</button>'
         : '<div class="card empty"><h2>Nothing has ended yet</h2><p>When all the matches in a league are over, it moves here and stays here.</p><a class="button" href="#/">Go to my leagues</a></div>'}</div></div>`;
     if (!first.length) return;
@@ -868,8 +868,8 @@ async function home() {
     // Every list keeps the order they arrive in: the one you entered last comes first.
     const playing = games.filter(started), coming = games.filter((g) => !started(g));
     const list = (some, empty) => `<section class="block">${some.length ? `<ul class="cards">${some.map(row).join('')}</ul>` : `<div class="card empty"><p>${empty}</p><a class="button quiet" href="#/explore">Find a league</a></div>`}</section>`;
-    page.innerHTML = hero(`Hi, ${safe(me)}`, todo ? `You have ${plural(todo, 'match')} left to predict.` : all.length ? 'You’re all caught up.' : 'Start a league, or challenge your friend.',
-        `<div class="row"><a class="button" href="#/new/league">Create a league</a><a class="button ghost" href="#/new/duel">Challenge your friend</a></div>`)
+    page.innerHTML = hero(`How far, ${safe(me[0].toUpperCase() + me.slice(1))}?`, todo ? `You have ${plural(todo, 'match')} left to predict.` : all.length ? 'All your scores are in. You don ready for show your self?' : 'Start a league, or challenge your friend.',
+        `<div class="row"><a class="button" href="#/new/league">Start a League</a><a class="button ghost" href="#/new/duel">Challenge your friend</a></div>`)
       + `<div class="wide"><div class="wrap blocks" id="home">
         ${unfinished.length ? `<section class="card unfinished" role="status"><h2>You haven’t finished your predictions</h2><ul>${unfinished.slice(0, 3).map((g) => `<li><span><strong>${safe(g.name)}</strong>
           <span>${plural(g.todo, 'match')} left${g.time.next ? `, next kick-off in ${until(g.time.next)}` : ''}</span></span><a class="button" href="#/league/${g.id}">Finish now</a></li>`).join('')}</ul>
@@ -883,7 +883,7 @@ async function home() {
         <form id="join" class="card joinbar side"><label>Got an invite code?<input class="code" name="code" maxlength="6" autocomplete="off" placeholder="ABC123" required></label><button>Join</button></form>
         ${admin ? `<a class="card row between purse side" href="#/admin"><span>${ROLES[admin.role]}<span class="soft">Look after the site</span></span><strong>${admin.reports.length ? plural(admin.reports.length, 'report') : 'No reports'}</strong></a>` : ''}
         ${mail && !hasEmail ? '<section class="card row between side"><p><strong>Add your email.</strong> You’ll log in with it, and it’s how you get back in if you forget your password.</p><a class="button" href="#/account">Add my email</a></section>' : ''}
-        ${games.length && canRemind && Notification.permission === 'default' ? '<section class="card row between side" id="remind-card"><p><strong>Never miss a kick-off.</strong> Get a reminder before matches you haven’t predicted.</p><button id="remind-on">Turn on reminders</button></section>' : ''}
+        ${canRemind && Notification.permission === 'default' ? '<section class="card row between side" id="remind-card"><p><strong>Never miss a kick-off.</strong> Get a reminder before matches you haven’t predicted.</p><button id="remind-on">Turn on reminders</button></section>' : ''}
         ${about}${scoring}</div></div>`;
     homeCards = [...$('#home').children];
     arrangeHome();
@@ -893,11 +893,11 @@ async function home() {
     const over = all.length - games.length;
     const drawGames = () => {
       const pill = (id, text, n) => `<button class="pill" data-show="${id}" aria-pressed="${showing === id}">${text} <span class="count">${n}</span></button>`;
-      $('#games').innerHTML = `<h2>Your games</h2>${all.length ? `<div class="row stages" role="group" aria-label="Choose which games to see">${pill('all', 'All', games.length)}${pill('playing', 'Playing now', playing.length)}${pill('coming', 'Not started', coming.length)}
+      $('#games').innerHTML = `<h2>Your leagues</h2>${all.length ? `<div class="row stages" role="group" aria-label="Choose which games to see">${pill('all', 'All', games.length)}${pill('playing', 'Playing now', playing.length)}${pill('coming', 'Not started', coming.length)}
           <a class="button pill" href="#/history">Ended <span class="count">${over}</span></a></div>` : ''}
         <div class="blocks">${showing === 'playing' ? list(playing, 'Nothing is being played right now.')
           : showing === 'coming' ? list(coming, 'Nothing is waiting to start.')
-            : list(games, all.length ? 'Nothing is running right now. Create something new, or look on Discover.' : 'Nothing yet. Create a league, challenge your friend, or find a public league.')}</div>`;
+            : list(games, all.length ? 'Nothing is running right now. Create something new, or look on Discover.' : 'Nothing yet. Start a league, challenge your friend, or find a public league.')}</div>`;
       document.querySelectorAll('[data-show]').forEach((b) => { b.onclick = () => { showing = b.dataset.show; drawGames(); $(`[data-show=${showing}]`).focus(); }; });
     };
     drawGames();
@@ -941,7 +941,6 @@ async function myWallet() {
 
 const th = (n) => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th');
 const toPredict = (data) => data.matches.filter((m) => m.open && !m.mine);
-const dayName = (time) => new Date(time).toLocaleDateString('en-GB', { weekday: 'long' });
 
 // The way in from Home. It says what is left to do, or how you are doing.
 function nationalCard(data) {
@@ -978,7 +977,7 @@ async function national() {
     const drawTable = () => {
       const { list = [], you: mine } = data[nationalView === 'weekend' ? 'weekend' : 'all'] ?? {};
       const pill = (id, text) => `<button class="pill" data-table="${id}" aria-pressed="${nationalView === id}">${text}</button>`;
-      $('#table').innerHTML = `<h2>Table</h2><div class="row stages" role="group" aria-label="Choose a table">${pill('weekend', 'This weekend')}${pill('season', 'Season')}</div>
+      $('#table').innerHTML = `<h2>Who Sabi Ball Pass?</h2><div class="row stages" role="group" aria-label="Choose a table">${pill('weekend', 'This weekend')}${pill('season', 'Season')}</div>
         ${list.length ? `<ol class="ranks">${list.map((p) => `<li${p.you ? ' class="you"' : ''}><span class="place${p.points && p.position < 4 ? ` m${p.position}` : ''}">${p.position}</span>
             ${me ? playerLink(p) : `<span class="with-face">${face(p.username)}<span>${safe(p.username)}</span></span>`}${p.exact ? `<span class="soft">${p.exact} exact</span>` : ''}<b>${p.points}</b></li>`).join('')}</ol>`
           : `<p>${data.players ? `<strong>${plural(data.players, 'player')} in.</strong> ` : ''}The table starts when the first match ends.</p>`}
@@ -1014,7 +1013,7 @@ async function player(name) {
       <div class="stack"><section class="card stack"><div class="level"><span class="shield">${c.level}</span><div><h2>${c.title}</h2><p class="soft">Level ${c.level}${c.left ? `, ${c.left} more for level ${c.level + 1}` : ', the highest there is'}</p></div></div>
           <div class="places"><progress max="100" value="${Math.round(c.done * 100)}" aria-label="On the way to the next level"></progress></div>
           <p class="soft">Levels show experience. Each match you predict gives 10, a finished league 20, and a full National League weekend 30.</p></section>
-        <section class="card stack"><h2>Record</h2><ul class="tiles">
+        <section class="card stack"><h2>Stats</h2><ul class="tiles">
           ${tile(c.matches, 'Matches predicted')}${tile(c.exact, 'Exact scores')}${tile(c.leagues, 'Leagues finished')}${tile(c.won, 'Leagues won')}${tile(rate, 'Win rate')}${tile(p.best ? th(p.best.position) : '–', 'Best national finish')}</ul>
           ${c.leagues < 5 ? '<p class="soft">The win rate shows after 5 finished leagues with 3 or more players.</p>' : ''}</section></div>
       <section class="card stack"><h2>Trophies</h2><ul class="cabinet">
@@ -1103,7 +1102,7 @@ async function adminPage() {
 
 function choose() {
   page.innerHTML = hero('What are you starting?', '') + `<div class="wide"><div class="wrap ways">
-    <article class="way way-league"><h2>League</h2><p>For a group. Up to 100 players and one table.</p><a class="button light" href="#/new/league">Create a league</a></article>
+    <article class="way way-league"><h2>League</h2><p>For a group. Up to 100 players and one table.</p><a class="button light" href="#/new/league">Start a League</a></article>
     <article class="way way-duel"><h2>One-on-one</h2><p>A private bet between you and a friend you know. The winner takes both stakes.</p><a class="button dark" href="#/new/duel">Challenge your friend</a></article></div></div>`;
 }
 
@@ -1165,7 +1164,7 @@ async function create(kind, old) {
   const duel = kind === 'duel';
   const again = last ? last.table.filter((p) => !p.you).map((p) => p.username) : [];
   return () => {
-    page.innerHTML = hero(last ? 'Play again' : duel ? 'Challenge your friend' : 'Create a league', last ? 'Same players, new matches. Everyone starts from zero.' : duel ? 'A private bet between you and someone you know, wherever you both are.' : 'Pick the matches, then invite everyone.')
+    page.innerHTML = hero(last ? 'Play again' : duel ? 'Challenge your friend' : 'Start a League', last ? 'Same players, new matches. Everyone starts from zero.' : duel ? 'A private bet between you and someone you know, wherever you both are.' : 'Pick the matches, then invite everyone.')
       + `<div class="wide"><form id="new" class="wrap stack">
       <div class="split"><section class="card stack">
         <label>${duel ? 'Challenge name' : 'League name'}<input name="name" minlength="2" maxlength="40" placeholder="${duel ? 'Weekend showdown' : 'Sunday Ballers'}" value="${safe(last ? nextRound(last.name) : '')}" required></label>
@@ -1177,7 +1176,7 @@ async function create(kind, old) {
         <p class="soft">Choose one. You can change it later, until 30 minutes before the first match.</p>${whoCanJoin(null)}${limitBox(last?.most)}</fieldset>`}</div>
       <div class="row between"><h2>Pick the matches</h2>${samples ? '<span class="soft">Made-up sample matches</span>' : ''}</div>
       ${matches.length ? '<div id="picker" class="stack"></div>' : '<p class="card empty">No matches to pick yet. Check back soon.</p>'}
-      <div class="bar row between"><strong id="count">0 matches picked</strong><button>${last ? 'Start next round' : duel ? 'Create challenge' : 'Create league'}</button></div>
+      <div class="bar row between"><strong id="count">0 matches picked</strong><button>${last ? 'Start next round' : duel ? 'Create challenge' : 'Start a League'}</button></div>
     </form></div>`;
     const picked = new Set();
     if (!duel) {
@@ -1631,6 +1630,8 @@ if ('serviceWorker' in navigator) {
     if (Date.now() - cameBack < 10_000 && untouched()) location.reload();
   });
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  // Someone tapped a reminder while the site was open. Scores they are still typing stay on the screen.
+  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.page === '/#/top' && untouched()) location.hash = '#/top'; });
 }
 
 startPlay(() => !!me);

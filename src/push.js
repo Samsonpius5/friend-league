@@ -59,21 +59,37 @@ export async function sendPush(db, devices, now = Date.now(), get = fetch) {
   return results.filter(Boolean).length;
 }
 
-// Reminds everyone who has an unpredicted match starting within the hour.
+// The National League. People playing this weekend hear about every match they missed. Before the first match of a weekend,
+// so does anyone who played in the last 4 weekends, and on the first weekend of a season everyone does, as an invitation.
+const NATIONAL = `SELECT d.user_id id FROM matches m JOIN national_matches n ON n.match_id = m.id JOIN national_rounds r ON r.friday = n.friday
+    CROSS JOIN (SELECT DISTINCT user_id FROM devices) d
+    WHERE m.kickoff > ? AND m.kickoff <= ? AND m.kickoff < n.friday + 4 * 86400000 AND m.status IN ('TIMED','SCHEDULED')
+      AND NOT EXISTS (SELECT 1 FROM suspended s WHERE s.user_id = d.user_id)
+      AND NOT EXISTS (SELECT 1 FROM reminded x WHERE x.user_id = d.user_id AND x.match_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM national_picks p WHERE p.user_id = d.user_id AND p.match_id = m.id)
+      AND (EXISTS (SELECT 1 FROM national_matches k JOIN national_picks p ON p.match_id = k.match_id WHERE k.friday = n.friday AND p.user_id = d.user_id)
+        OR ((r.week = 1 OR EXISTS (SELECT 1 FROM national_matches k JOIN national_picks p ON p.match_id = k.match_id
+            WHERE k.friday >= n.friday - 28 * 86400000 AND k.friday < n.friday AND p.user_id = d.user_id))
+          AND NOT EXISTS (SELECT 1 FROM national_matches k JOIN matches e ON e.id = k.match_id
+            WHERE k.friday = n.friday AND e.kickoff < m.kickoff AND e.status NOT IN ('POSTPONED','CANCELLED','SUSPENDED'))))`;
+
+// Reminds everyone who has an unpredicted match starting within the hour, in their own leagues or the National League.
 export async function sendReminders(db, now = Date.now(), get = fetch) {
-  const people = await db.all(`SELECT DISTINCT me.user_id id FROM matches m
+  const people = await db.all(`SELECT me.user_id id FROM matches m
     JOIN league_matches x ON x.match_id = m.id JOIN members me ON me.league_id = x.league_id
     WHERE m.kickoff > ? AND m.kickoff <= ? AND m.status IN ('TIMED','SCHEDULED')
       AND EXISTS (SELECT 1 FROM devices d WHERE d.user_id = me.user_id)
       AND NOT EXISTS (SELECT 1 FROM suspended s WHERE s.user_id = me.user_id)
       AND NOT EXISTS (SELECT 1 FROM reminded r WHERE r.user_id = me.user_id AND r.match_id = m.id)
       AND NOT EXISTS (SELECT 1 FROM predictions p WHERE p.league_id = x.league_id AND p.user_id = me.user_id AND p.match_id = m.id)
-    LIMIT ${PEOPLE_AT_ONCE}`, now, now + REMIND_BEFORE);
+    UNION ${NATIONAL}
+    LIMIT ${PEOPLE_AT_ONCE}`, now, now + REMIND_BEFORE, now, now + REMIND_BEFORE);
   if (!people.length) return 0;
   // One reminder covers everything in the next 3 hours, so nobody gets a string of them.
-  await db.batch(people.map(({ id }) => [`INSERT INTO reminded SELECT DISTINCT me.user_id, m.id FROM matches m
-    JOIN league_matches x ON x.match_id = m.id JOIN members me ON me.league_id = x.league_id
-    WHERE me.user_id = ? AND m.kickoff > ? AND m.kickoff <= ? ON CONFLICT DO NOTHING`, id, now, now + 3 * HOUR]));
+  await db.batch(people.map(({ id }) => [`INSERT INTO reminded SELECT ?, m.id FROM matches m WHERE m.kickoff > ? AND m.kickoff <= ?
+    AND (EXISTS (SELECT 1 FROM national_matches WHERE match_id = m.id)
+      OR EXISTS (SELECT 1 FROM league_matches x JOIN members me ON me.league_id = x.league_id WHERE x.match_id = m.id AND me.user_id = ?))
+    ON CONFLICT DO NOTHING`, id, now, now + 3 * HOUR, id]));
   const devices = await db.all(`SELECT endpoint, site FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY rowid DESC) n
     FROM devices WHERE user_id IN (${people.map(() => '?')})) WHERE n <= ${DEVICES_EACH}`, ...people.map((p) => p.id));
   return sendPush(db, devices, now, get);

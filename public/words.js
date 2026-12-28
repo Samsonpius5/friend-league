@@ -3,11 +3,11 @@
 export const headline = 'Prove you know ball.';
 export const intro = 'Predict football scores with your friends. Play in a league or face one person, and see who really gets it right. It’s free.';
 
-export const about = `<section class="block"><h2>Two ways to play</h2>
+export const about = `<section class="block"><h2>Choose Your Challenge</h2>
   <div class="ways">
     <article class="way way-league"><h3>League</h3>
       <p>Pick the matches, share one link and let everyone predict. The table updates as the scores come in.</p>
-      <a class="button light" href="#/new/league">Create a league</a></article>
+      <a class="button light" href="#/new/league">Start a League</a></article>
     <article class="way way-duel"><h3>One-on-one</h3>
       <p>A private bet between you and a friend you know, wherever you both are. You each put in the same play money, and the winner takes it all.</p>
       <a class="button dark" href="#/new/duel">Challenge your friend</a></article>
@@ -23,10 +23,10 @@ export const about = `<section class="block"><h2>Two ways to play</h2>
 // format decides what the site does at the end:
 //   'winner', 'top3', 'split2' and 'split3' share out what everyone put in. shares: the percent for each place.
 //   'lastfirst' and 'pairs' move the money of the last one or two people to the top one or two.
-// amount: true shows a box for what each person puts in. Every rule has it except "Just for fun".
+// amount: true shows a box for what each person puts in. Every rule has it except "Free to play".
 export const rules = {
   league: [
-    { title: 'Just for fun', text: 'No prize, only bragging rights.', format: 'fun' },
+    { title: 'Free to play', text: 'Bragging rights dey at stake.', format: 'fun' },
     { title: 'Winner takes all', text: 'First place takes everything.', format: 'winner', shares: [100], amount: true },
     { title: 'Top 2 share it', text: 'First takes 60% and second takes 40% of the total.', format: 'split2', shares: [60, 40], amount: true },
     { title: 'Top 3 share it', text: 'First takes 60%, second 30% and third 10% of the total. Needs 3 players.', format: 'split3', shares: [60, 30, 10], amount: true },

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
@@ -602,6 +603,69 @@ test('reminders go once, to people who still have to predict', async () => {
   assert.equal((await ada('POST', '/push/test', { endpoint: phone('ada') })).status, 400);
   await tobi('POST', '/push/off', { endpoint: phone('tobi') });
   assert.equal((await web.db.get('SELECT COUNT(*) n FROM devices')).n, 0, 'dead and switched-off devices are forgotten');
+});
+
+test('National League reminders: players hear about missed matches, everyone else gets one invitation a season', async () => {
+  const H = 3_600_000, D = 24 * H, first = Date.UTC(2027, 0, 1), names = ['Ada', 'Tobi', 'Kemi', 'Bola'];
+  const sent = [], get = async (url) => { sent.push(url.split('/').at(-1)); return new Response(null, { status: 201 }); };
+  const web = site({ get }), all = names.map(() => web.player());
+  for (const [i, p] of all.entries()) {
+    await p('POST', '/signup', { username: names[i], key: 'a'.repeat(64) });
+    if (i < 3) await p('POST', '/push', { endpoint: 'https://fcm.googleapis.com/fcm/send/' + names[i] }); // Bola has no reminders
+  }
+  await web.db.run('DELETE FROM matches');
+  const kick = (w, i) => first + w * 7 * D + D + [12, 14, 18, 18, 22][i] * H;
+  for (let w = 0; w < 2; w++) {
+    for (let i = 0; i < 5; i++) await web.db.run(`INSERT INTO matches VALUES (?, 'Premier League', ?, ?, ?, 'TIMED', NULL, NULL, 0)`, `w${w}-${i}`, 'H' + i, 'A' + i, kick(w, i));
+  }
+  const id = async (name) => (await web.db.get('SELECT id FROM users WHERE username = ?', name)).id;
+  const pick = async (name, ...matches) => { for (const m of matches) await web.db.run('INSERT INTO national_picks VALUES (?, ?, 1, 0, 1)', await id(name), m); };
+  const at = async (time) => { sent.length = 0; await sendReminders(web.db, time, get); return [...sent].sort(); };
+
+  await runNational(web.db, first - D);
+  await pick('Ada', 'w0-0', 'w0-1');
+  assert.deepEqual(await at(kick(0, 0) - 2 * H), [], 'too early');
+  assert.deepEqual(await at(kick(0, 0) - H), ['Kemi', 'Tobi'], 'the first weekend invites everyone who hasn\u2019t started');
+  assert.deepEqual(await at(kick(0, 0) - H + 60_000), [], 'only once');
+  assert.deepEqual(await at(kick(0, 1) - H), [], 'the first one covered the next 3 hours');
+  await pick('Tobi', 'w0-1');
+  assert.deepEqual(await at(kick(0, 2) - H), ['Ada', 'Tobi'], 'Kemi isn\u2019t playing, so no more this weekend');
+  await pick('Ada', 'w0-4');
+  assert.deepEqual(await at(kick(0, 4) - H), ['Tobi'], 'Ada already predicted this one');
+
+  // The next weekend starts by telling the people who played lately. Kemi never did.
+  await runNational(web.db, first + 6 * D);
+  assert.equal((await web.db.get('SELECT COUNT(*) n FROM national_rounds')).n, 2);
+  // A match that is also in a league gives one reminder, not two.
+  await web.db.run("INSERT INTO leagues (id, name, code, owner_id, created) VALUES (50, 'Go', 'ABCDEF', ?, 1)", await id('Ada'));
+  await web.db.run('INSERT INTO league_matches (league_id, match_id) VALUES (50, ?)', 'w1-0');
+  await web.db.run('INSERT INTO members (league_id, user_id, joined) VALUES (50, ?, 1)', await id('Ada'));
+  await web.db.run('INSERT INTO suspended (user_id) VALUES (?)', await id('Tobi'));
+  assert.deepEqual(await at(kick(1, 0) - H), ['Ada'], 'Tobi is suspended');
+  assert.deepEqual(await at(kick(1, 0) - H + 60_000), []);
+});
+
+test('what a phone shows for a reminder', async () => {
+  const code = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'), now = Date.now(), H = 3_600_000;
+  const match = (hours, mine = null) => ({ kickoff: now + hours * H, open: hours > 0, mine });
+  const push = async ({ todo = 0, news = [], matches = [] }) => {
+    const on = {}, shown = [];
+    const self = { location: { hostname: 'site', origin: 'https://site' }, addEventListener: (name, run) => { on[name] = run; },
+      registration: { showNotification: async (title, options) => { shown.push([title, options.body, options.data]); } } };
+    const replies = { '/api/leagues': [{ todo }], '/api/news': news, '/api/national': { matches } };
+    new Function('self', 'fetch', 'caches', code)(self, async (path) => Response.json(replies[path]), {});
+    let done;
+    on.push({ waitUntil: (work) => { done = work; } });
+    await done;
+    return shown;
+  };
+  const say = 'Kick-off is close. Tap to add your scores.';
+  assert.deepEqual(await push({ matches: [match(0.9), match(5)] }), [['National League: 2 matches left', say, '/#/top']]);
+  assert.deepEqual(await push({ todo: 3, matches: [match(-2, {}), match(0.9)] }), [['National League: 1 match left', say + ' You also have 3 left in your leagues.', '/#/top']]);
+  assert.deepEqual(await push({ todo: 1, matches: [match(5)] }), [['You have 1 match left to predict', say, '/']], 'the National League can wait');
+  assert.deepEqual(await push({ todo: 1, matches: [match(-2), match(0.9)] }), [['You have 1 match left to predict', say, '/']], 'not playing there this weekend');
+  const news = [{ id: 1, fresh: true, title: 'Kemi joined.', text: '2 players.', type: 'joined' }];
+  assert.deepEqual((await push({ news, matches: [match(0.9)] })).map(([title]) => title), ['National League: 1 match left', 'Kemi joined.']);
 });
 
 test('the old address sends people to the new one, and only the front page moves', async () => {

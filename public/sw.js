@@ -2,7 +2,7 @@
 
 // The site's own files, with a fingerprint of each one. scripts/stamp.js writes the fingerprints. Nothing about a player is kept here.
 const FILES = {
-  '/': '7db5bbc3a74d8af7', '/style.css': 'd92976339f7fc921', '/app.js': 'c18741e0b7555b21', '/words.js': '4ac217a06a04b060', '/game.js': 'e42748bc5d78ffb9', '/play.js': '295046c864ec0a11', '/card.js': '54a07726ee55399a', '/password.js': '79500b3dd30eee5b',
+  '/': '7db5bbc3a74d8af7', '/style.css': 'd92976339f7fc921', '/app.js': 'f50e47d5143c7ac6', '/words.js': '73239f63c5cbcabc', '/game.js': 'e42748bc5d78ffb9', '/play.js': '295046c864ec0a11', '/card.js': '54a07726ee55399a', '/password.js': '79500b3dd30eee5b',
   '/manifest.json': 'dca65ae4cab76918', '/logo.svg': 'a20f7386fc7658d4', '/icon.svg': '73ea4111752859a7', '/pitch.svg': 'd4e7481c85f91f9c', '/icon-180.png': '87dcb5c32f91d620', '/icon-512.png': '46c9843e73423e3f',
 };
 const COPY = 'site-' + Object.values(FILES).join('');
@@ -41,22 +41,30 @@ self.addEventListener('fetch', (event) => {
 });
 
 self.addEventListener('push', (event) => event.waitUntil((async () => {
-  let left = 0, news = [];
+  let left = 0, news = [], national = 0;
   const read = async (path) => { const reply = await fetch(path); return reply.ok ? reply.json() : []; };
   try {
-    const [leagues, notices] = await Promise.all([read('/api/leagues'), read('/api/news')]);
+    const [leagues, notices, { matches = [] }] = await Promise.all([read('/api/leagues'), read('/api/news'), read('/api/national')]);
     left = leagues.reduce((n, league) => n + league.todo, 0);
     news = notices.filter((n) => n.fresh);
+    // The National League speaks up only when one of its missing matches is about to start, and only to people who play in it.
+    // Before the weekend's first match it speaks to everyone, as an invitation.
+    const missing = matches.filter((m) => m.open && !m.mine), first = Math.min(...matches.map((m) => m.kickoff));
+    if (missing.some((m) => m.kickoff < Date.now() + 3_660_000) && (first > Date.now() || matches.some((m) => m.mine))) national = missing.length;
   } catch { /* offline: show the general words below */ }
   const todo = `You have ${left} ${left === 1 ? 'match' : 'matches'} left to predict`;
-  const show = (title, body, tag) => self.registration.showNotification(title, { body, icon: '/icon-512.png', tag });
+  const show = (title, body, tag, page = '/') => self.registration.showNotification(title, { body, icon: '/icon-512.png', tag, data: page });
+  if (national) await show(`National League: ${national} ${national === 1 ? 'match' : 'matches'} left`, `Kick-off is close. Tap to add your scores.${left && !news.length ? ` You also have ${left} left in your leagues.` : ''}`, 'national', '/#/top');
   if (news.length) await Promise.all(news.slice(0, 3).map((n) => show(n.title, n.text + (left && n.type !== 'todo' ? ` ${todo}.` : ''), 'news-' + n.id)));
-  else await show(left ? todo : 'Comeboard', left ? 'Kick-off is close. Tap to add your scores.' : 'Reminders are on. We’ll tell you before kick-off.', 'reminder');
+  else if (!national) await show(left ? todo : 'Comeboard', left ? 'Kick-off is close. Tap to add your scores.' : 'Reminders are on. We’ll tell you before kick-off.', 'reminder');
 })()));
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil((async () => {
     const [open] = await self.clients.matchAll({ type: 'window' });
-    if (open) await open.focus(); else await self.clients.openWindow('/');
+    const page = event.notification.data ?? '/';
+    if (!open) return self.clients.openWindow(page);
+    if (page !== '/') open.postMessage({ page });
+    await open.focus();
   })());
 });
