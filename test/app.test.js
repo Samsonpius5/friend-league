@@ -17,6 +17,7 @@ const s = (a, b, c, d) => score({ home: a, away: b }, { home: c, away: d });
 test('points rules', () => {
   assert.equal(s(2, 0, 2, 0), 5, 'exact score');
   assert.equal(s(3, 1, 2, 0), 3, 'right goal difference');
+  assert.equal(s(1, 3, 2, 0), 0, 'the same gap, but the other team won');
   assert.equal(s(1, 1, 2, 2), 3, 'draw with the wrong score');
   assert.equal(s(5, 0, 2, 0), 1, 'winner only');
   assert.equal(s(0, 2, 2, 0), 0, 'wrong winner by the same margin');

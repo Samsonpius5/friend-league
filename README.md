@@ -7,7 +7,7 @@ Free to play: no money is involved.
 | Your prediction | Points | Example, if it ends 2-0 |
 |---|---|---|
 | Exact score | 5 | 2-0 |
-| Right goal difference | 3 | 3-1 |
+| Right winner and goal difference | 3 | 3-1 |
 | Right winner only | 1 | 5-0 |
 | Wrong result | 0 | 0-1 |
 

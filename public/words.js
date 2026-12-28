@@ -90,15 +90,15 @@ export function payouts(format, table, amount) {
 export const key = `<dl class="key">
   <dt>PTS</dt><dd>Total points</dd>
   <dt>EXT</dt><dd>Exact scores, 5 points each</dd>
-  <dt>DIF</dt><dd>Right goal difference, 3 points each</dd>
+  <dt>DIF</dt><dd>Right winner and goal difference, 3 points each</dd>
   <dt>WIN</dt><dd>Right winner only, 1 point each</dd>
   <dt>WRG</dt><dd>Wrong or missed, no points</dd></dl>`;
 
 export const points = `<ul class="points">
   <li><b class="p5">5</b><div>Exact score (EXT)<span>You said 2-0, it ended 2-0</span></div></li>
-  <li><b class="p3">3</b><div>Right goal difference (DIF)<span>You said 3-1, it ended 2-0</span></div></li>
+  <li><b class="p3">3</b><div>Right winner and goal difference (DIF)<span>You said 3-1, it ended 2-0. A draw counts too: you said 1-1, it ended 2-2</span></div></li>
   <li><b class="p1">1</b><div>Right winner only (WIN)<span>You said 5-0, it ended 2-0</span></div></li>
-  <li><b class="p0">0</b><div>Wrong result (WRG)<span>You said 0-1, it ended 2-0</span></div></li></ul>`;
+  <li><b class="p0">0</b><div>Wrong winner (WRG)<span>You said 1-3, it ended 2-0. The gap is right, but the other team won</span></div></li></ul>`;
 
 export const footer = `<div class="wrap"><p><strong>Friend League</strong> is a free football prediction game for friends.
   Wallets hold play money only: no real money is taken or paid out.</p><p>Match data from football-data.org, and OpenLigaDB. Badges belong to their clubs. Scores can arrive a little late.</p><p><a href="/privacy">Your privacy</a></p></div>`;
