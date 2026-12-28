@@ -253,7 +253,7 @@ CREATE TABLE IF NOT EXISTS deleted_leagues (
   predictions TEXT NOT NULL          -- [[player, match, home, away, created]]
 );
 
--- Every time a league's name changed, so its players can be told. seen_renames: who has pressed OK.
+-- Every time a league's name changed, so its players can see the old name.
 CREATE TABLE IF NOT EXISTS renames (
   id INTEGER PRIMARY KEY,
   league_id INTEGER NOT NULL REFERENCES leagues(id),
@@ -263,8 +263,19 @@ CREATE TABLE IF NOT EXISTS renames (
   time INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS renames_league ON renames(league_id);
-CREATE TABLE IF NOT EXISTS seen_renames (
+
+-- Notices for one player: 'left' (for the league's creator), 'renamed' and 'locked'. See src/news.js.
+CREATE TABLE IF NOT EXISTS notices (
+  id INTEGER PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id),
-  rename_id INTEGER NOT NULL REFERENCES renames(id),
-  PRIMARY KEY (user_id, rename_id)
+  league_id INTEGER NOT NULL REFERENCES leagues(id),
+  type TEXT NOT NULL,
+  who INTEGER REFERENCES users(id),  -- the player it is about
+  old TEXT,                          -- the old name
+  players INTEGER,                   -- how many are in the league
+  time INTEGER NOT NULL,
+  seen INTEGER NOT NULL DEFAULT 0,
+  pushed INTEGER NOT NULL DEFAULT 0  -- when it was sent to their phone
 );
+CREATE INDEX IF NOT EXISTS notices_user ON notices(user_id, seen);
+CREATE INDEX IF NOT EXISTS notices_league ON notices(league_id, type);

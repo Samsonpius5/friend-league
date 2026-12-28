@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
 import { openDatabase } from '../src/db.js';
+import { LOCK, sendNews } from '../src/news.js';
 import { readMatch, syncMatches } from '../src/matches.js';
 import { isPushAddress, sendReminders } from '../src/push.js';
 import { tick } from '../src/tick.js';
@@ -574,7 +575,7 @@ test('reminders go once, to people who still have to predict', async () => {
   assert.deepEqual((await ada('GET', '/leagues/' + id)).data.table.map((p) => [p.username, p.missing]).sort(), [['Ada', 1], ['Tobi', 0]]);
 
   assert.equal(await sendReminders(web.db, match.kickoff - 2 * 3_600_000, get), 0, 'too early');
-  const soon = match.kickoff - 30 * 60_000;
+  const soon = match.kickoff - 40 * 60_000;
   await tick(web.db, undefined, 1, soon, get);
   assert.deepEqual(sent.map((s) => s[0]), [phone('ada')], 'Tobi already predicted');
   assert.equal(await sendReminders(web.db, soon + 60_000, get), 0, 'only once');
@@ -1084,9 +1085,9 @@ test('people see the matches, players and timing before they join, but a taken b
   await ada('POST', `/leagues/${open.id}/remove`, { username: 'Tobi' });
   assert.match((await see(tobi, open.code)).closed, /removed you/);
   web.forward(kicks[0] - Date.UTC(2027, 0, 1) + 1);
-  assert.match((await see(kemi, open.code)).closed, /first match has started/);
+  assert.match((await see(kemi, open.code)).closed, /less than 30 minutes/);
   assert.equal((await kemi('POST', '/join', { code: open.code, amount: 1000 })).status, 400, 'the page and the button agree');
-  assert.match((await see(kemi, free.code)).closed, /first match has started/, 'free leagues close too');
+  assert.match((await see(kemi, free.code)).closed, /less than 30 minutes/, 'free leagues close too');
   assert.equal((await kemi('POST', '/join', { code: free.code })).status, 400);
   await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0");
   assert.match((await see(kemi, free.code)).closed, /over/);
@@ -1287,13 +1288,13 @@ test('a new name is told to every player, and only the creator can choose it', a
   const { ada, tobi, id, code, matches, db, ...web } = await twoPlayers();
   await tobi('POST', '/join', { code });
   const rename = async (who, name) => (await who('POST', `/leagues/${id}/rename`, { name })).status;
-  const news = async (who) => (await who('GET', '/news')).data.map((n) => [n.username, n.old, n.new]);
+  const news = async (who) => (await who('GET', '/news')).data.map((n) => [n.title, n.text]);
   assert.equal(await rename(tobi, 'Mine'), 403);
   assert.equal(await rename(ada, '  '), 400);
   assert.equal(await rename(ada, 'Lagos Boys'), 400, 'the same name is not a change');
   assert.deepEqual(await news(tobi), []);
   assert.equal(await rename(ada, 'Lagos Kings'), 200);
-  assert.deepEqual([await news(tobi), await news(ada)], [[['Ada', 'Lagos Boys', 'Lagos Kings']], []]);
+  assert.deepEqual([await news(tobi), await news(ada)], [[['Ada changed a name.', '“Lagos Boys” is now “Lagos Kings”.']], []]);
   assert.deepEqual((await tobi('GET', '/leagues')).data.map((l) => [l.name, l.oldName]), [['Lagos Kings', 'Lagos Boys']]);
   assert.equal((await tobi('GET', '/leagues/' + id)).data.renamed.old, 'Lagos Boys');
   const kemi = web.player();
@@ -1302,10 +1303,41 @@ test('a new name is told to every player, and only the creator can choose it', a
   await kemi('POST', '/news', { id: n });
   await tobi('POST', '/news', { id: n });
   assert.deepEqual(await news(tobi), [], 'gone after OK');
-  assert.equal((await db.get('SELECT COUNT(*) n FROM seen_renames')).n, 1);
+  assert.equal((await db.get('SELECT COUNT(*) n FROM notices WHERE seen = 1')).n, 1);
   assert.deepEqual([await rename(ada, 'B'), await rename(ada, 'C'), await rename(ada, 'D')], [200, 200, 400], 'three times at most');
   assert.equal((await ada('GET', '/leagues/' + id)).data.name, 'C');
+  assert.deepEqual(await news(tobi), [['Ada changed a name.', '“Lagos Kings” is now “C”.']], 'one notice, from the name they last knew');
   for (const m of matches) await db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0 WHERE id = ?", m.id);
   assert.deepEqual((await tobi('GET', '/history')).data.map((l) => [l.name, l.oldName]), [['C', 'B']]);
   assert.equal(await rename(ada, 'E'), 400);
+});
+
+test('the creator hears when someone leaves, and everyone hears when the league locks', async () => {
+  const { ada, tobi, id, code, matches, db, ...web } = await twoPlayers();
+  const kemi = web.player(), late = web.player(), first = Math.min(...matches.map((m) => m.kickoff)), start = Date.UTC(2027, 0, 1);
+  await kemi('POST', '/signup', { username: 'Kemi', key: 'd'.repeat(64) });
+  await late('POST', '/signup', { username: 'Late', key: 'e'.repeat(64) });
+  const news = async (who) => (await who('GET', '/news')).data.map((n) => n.title + ' ' + n.text);
+  const leave = (who, username) => who('POST', `/leagues/${id}/remove`, { username });
+  for (const who of [tobi, kemi]) await who('POST', '/join', { code });
+  await leave(kemi, 'Kemi');
+  assert.deepEqual([await news(ada), await news(tobi), await news(kemi)], [['Kemi left “Lagos Boys”. 2 players are still in.'], [], []], 'only the creator');
+  await kemi('POST', '/join', { code });
+  await leave(kemi, 'Kemi');
+  assert.equal((await news(ada)).length, 1, 'leaving twice is still one notice');
+  await kemi('POST', '/join', { code });
+
+  const sent = [], get = async (url) => { sent.push(url); return new Response(null, { status: 201 }); };
+  await db.run("INSERT INTO devices SELECT 'https://fcm.googleapis.com/' || username, id, 'https://x.example' FROM users WHERE username IN ('Ada','Tobi')");
+  assert.equal(await sendNews(db, start, get), 1, 'the creator’s phone buzzes');
+  assert.deepEqual(sent.splice(0), ['https://fcm.googleapis.com/Ada']);
+  assert.equal(await sendNews(db, first - LOCK - 1, get), 0, 'too early to lock');
+  assert.equal(await sendNews(db, first - LOCK, get), 2);
+  assert.equal(await sendNews(db, first - LOCK + 60_000, get), 0, 'only once');
+  web.forward(first - LOCK - start);
+  const words = 'Everyone is locked in. Game on! 3 players are officially in “Lagos Boys”. May the best predictions win.';
+  assert.deepEqual([(await news(ada))[0], await news(tobi), await news(kemi)], [words, [words], [words]]);
+  assert.equal((await tobi('GET', '/news')).data[0].fresh, true);
+  assert.equal((await late('POST', '/join', { code })).status, 400, 'so nobody can join after the count');
+  assert.equal((await leave(tobi, 'Tobi')).status, 400, 'or leave');
 });

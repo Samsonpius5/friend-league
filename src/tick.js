@@ -1,5 +1,6 @@
 // The job that runs every minute: fetch scores, send reminders, pay winners in play money and give out trophies.
 import { matchesOn, syncGermanCup, syncLater, syncMatches } from './matches.js';
+import { sendNews } from './news.js';
 import { sendReminders } from './push.js';
 import { giveTrophies } from './trophies.js';
 import { payWinners } from './wallet.js';
@@ -16,6 +17,7 @@ export async function tick(db, key, minute, now = Date.now(), get = fetch) {
     } catch (error) { console.error('Could not update matches:', error.message); }
   }
   await sendReminders(db, now, get);
+  try { await sendNews(db, now, get); } catch (error) { console.error('Could not send the notices:', error.message); }
   try { await payWinners(db, now); } catch (error) { console.error('Could not pay the winners:', error.message); }
   if (minute % 5 === 0) await giveTrophies(db, now);
   return updated;

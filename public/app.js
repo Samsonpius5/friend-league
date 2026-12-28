@@ -619,10 +619,10 @@ async function myAccount() {
   };
 }
 
-// Told to everyone before and after they join a league with money in it.
-const lockRule = (time) => `<section class="card"><p><strong>${Date.now() < time ? 'Your stake is protected.' : 'Locked in.'}</strong> ${Date.now() < time
-  ? `You can leave and get it back until ${when(time)}. After that nobody can leave, and the person who made the league can’t delete it.`
-  : 'It’s less than 30 minutes to the first match, or it has started. Nobody can leave, and the person who made the league can’t delete it.'}</p></section>`;
+// Told to everyone before and after they join a league. count is only known once they are in.
+const lockRule = (time, stake, count) => `<section class="card"><p>${Date.now() < time
+  ? `<strong>${stake ? 'Your stake is protected.' : 'You can change your mind.'}</strong> You can leave${stake ? ' and get it back' : ''} until ${when(time)}. After that nobody can join or leave, and the person who made the league can’t delete it.`
+  : `<strong>Everyone is locked in.</strong> ${count ? `${plural(count, 'player')} ${count === 1 ? 'is' : 'are'} officially in. ` : ''}Nobody can join or leave now, and the person who made the league can’t delete it.`}</p></section>`;
 
 // What people see before they join: the matches, the players and the money. Links, codes and Discover all open this.
 async function look(code) {
@@ -641,7 +641,7 @@ async function look(code) {
           <section class="card stack"><h2>${duel ? 'Who you’re betting with' : plural(l.members, 'player')}</h2><p class="names">${l.players.map((p) => (me ? playerLink(p) : `<span class="with-face">${face(p.username)}${safe(p.username)}</span>`)).join('')}</p></section>
           ${money({ ...l, table: duel ? [...l.players, {}] : l.players, over: false, staked: false })}
           ${duel ? `<section class="card"><p>You both predict the score, and more points wins. ${Date.now() < l.cancelUntil ? 'You can take your money back until 30 minutes before the first match.' : 'The first match starts in less than 30 minutes, so you can’t take your money back after this.'}</p></section>` : ''}
-          ${!duel && amount && !l.closed ? lockRule(time.first - 30 * 60_000) : ''}
+          ${!duel && !l.closed ? lockRule(time.first - 30 * 60_000, !!amount) : ''}
           <details class="card"><summary>How points work</summary>${points}</details></aside>
         <section class="stack"><h2>${plural(l.matches, 'match')}</h2>
           <div class="card fixtures">${[...days].map(([day, list]) => `<h3>${day}</h3><ul>${list.map((m) => `<li><span class="time">${clock(m)}</span>
@@ -715,7 +715,7 @@ async function home() {
     page.innerHTML = hero(`Hi, ${safe(me)}`, todo ? `You have ${plural(todo, 'match')} left to predict.` : all.length ? 'You’re all caught up.' : 'Start a league, or challenge your friend.',
         `<div class="row"><a class="button" href="#/new/league">Create a league</a><a class="button ghost" href="#/new/duel">Challenge your friend</a></div>`)
       + `<div class="wide"><div class="wrap blocks">
-        ${news.map((n) => `<section class="card row between"><p><strong>${safe(n.username)} changed a league’s name.</strong> “${safe(n.old)}” is now <a href="#/league/${n.league}">${safe(n.new)}</a>.</p><button class="quiet" data-news="${n.id}">OK</button></section>`).join('')}
+        ${news.map((n) => `<section class="card row between"><p><strong>${safe(n.title)}</strong> ${safe(n.text)} <a href="#/league/${n.league}">Open</a></p><button class="quiet" data-news="${n.id}">OK</button></section>`).join('')}
         <div class="stack" id="games"></div>
         <form id="join" class="card joinbar"><label>Got an invite code?<input class="code" name="code" maxlength="6" autocomplete="off" placeholder="ABC123" required></label><button>Join</button></form>
         ${admin ? `<a class="card row between purse" href="#/admin"><span>${ROLES[admin.role]}<span class="soft">Look after the site</span></span><strong>${admin.reports.length ? plural(admin.reports.length, 'report') : 'No reports'}</strong></a>` : ''}
@@ -1030,7 +1030,7 @@ async function league(id) {
       : `Join my league "${data.name}" on Friend League and predict the scores.${data.amounts ? ` ${deal(data)}` : ''} Code: ${data.code} ${link}`;
     const open = data.matches.filter((m) => m.open && !m.mine).length;
     const canPlay = data.owner && data.matches.some((m) => m.sample && m.status === 'TIMED');
-    const canInvite = data.matches.every((m) => m.kickoff > Date.now()) && (!duel || data.table.length < 2);
+    const canInvite = data.matches.every((m) => m.kickoff > Date.now()) && (duel || Date.now() < data.lockedFrom) && (!duel || data.table.length < 2);
     const started = data.matches.some((m) => m.kickoff <= Date.now());
     const late = data.table.filter((p) => !p.you && p.missing);
     const hasResults = data.table.length > 1 && data.matches.some((m) => m.status === 'FINISHED');
@@ -1039,7 +1039,7 @@ async function league(id) {
     const bet = duel && data.staked; // a bet is called off for both, so nobody leaves or is removed
     const locked = Date.now() >= data.lockedFrom; // 30 minutes before the first match
     const canDelete = data.owner && !bet && !locked;
-    const others = bet || ((duel || data.amounts) && locked) ? [] : data.table.filter((p) => !p.you);
+    const others = bet || locked ? [] : data.table.filter((p) => !p.you);
     // The winner's first button is sharing. For everyone else it is playing again.
     const both = [canRematch && `<a class="button${won ? ' ghost' : ''}" href="#/new/${data.kind}/${data.id}">Play again</a>`,
       hasResults && `<button class="${canRematch && !won ? 'ghost' : ''}" id="share">${won ? 'Share my win' : `Share ${data.over ? 'the result' : 'the score'}`}</button>`].filter(Boolean);
@@ -1061,7 +1061,7 @@ async function league(id) {
           ${late.length ? `<section class="card stack"><h2>Still to predict</h2><p class="names">${late.map((p) => `<span class="with-face">${face(p.username)}${safe(p.username)}</span>`).join('')}</p>
             <a class="button quiet" href="https://wa.me/?text=${encodeURIComponent(`${late.map((p) => p.username).join(', ')}: you still have matches to predict in "${data.name}". Lock in before kick-off! ${link}`)}" target="_blank" rel="noopener">Remind them on WhatsApp</a></section>` : ''}
           ${data.owner && !started && !((duel || data.amounts) && data.table.length > 1) ? `<button class="quiet" id="rules">Change the ${duel ? 'bet' : 'rules'}</button>` : ''}
-          ${data.staked && !duel && !data.over ? lockRule(data.lockedFrom) : ''}
+          ${!duel && !data.over ? lockRule(data.lockedFrom, data.staked, data.table.length) : ''}
           <details class="card"><summary>How points work</summary>${points}</details>
           <details class="card manage"><summary>${data.owner ? 'Manage league' : 'Report or leave'}</summary><ul>
             ${data.table.filter((p) => !p.you).map((p) => `<li><span class="with-face">${face(p.username)}<span>${safe(p.username)}</span></span><span class="row">
@@ -1069,7 +1069,7 @@ async function league(id) {
               <button class="plain" data-player="${safe(p.username)}">Report</button></span></li>`).join('') || '<li class="soft">Nobody else is here yet.</li>'}
             ${data.removed.map((n) => `<li><span class="soft">${safe(n)} (removed)</span><button class="quiet small" data-allow="${safe(n)}">Let back in</button></li>`).join('')}</ul>
             ${data.owner ? '' : `<div class="row"><button class="quiet small" id="report">Report this ${duel ? 'challenge' : 'league'}</button>
-              ${bet || ((duel || data.amounts) && locked) ? '' : `<button class="quiet small" id="leave">Leave</button>`}</div>`}
+              ${bet || locked ? '' : `<button class="quiet small" id="leave">Leave</button>`}</div>`}
             ${data.owner && !data.over && (data.renamed?.times ?? 0) < 3 ? `<div class="row"><button class="quiet small" id="rename">Change the name</button></div>` : ''}
             ${canDelete ? `<div class="row"><button class="quiet small" id="delete">Delete this ${duel ? 'challenge' : 'league'}</button></div><p class="soft">You can delete it until ${when(data.lockedFrom)}, 30 minutes before the first match.</p>`
               : data.owner && !bet && !data.over ? '<p class="soft">It can’t be deleted any more, because it’s less than 30 minutes to the first match or it has started.</p>' : ''}</details></aside>

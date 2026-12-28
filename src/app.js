@@ -2,6 +2,7 @@
 import { checkKey, hashKey, hashToken, newCode, newToken } from './auth.js';
 import { addSamples, COMPETITIONS, countryOf, randomGoals } from './matches.js';
 import { isPushAddress, pushKey, sendPush } from './push.js';
+import { LOCK, newName, newsFor, someoneLeft } from './news.js';
 import { COUNTS_SQL, POINTS, rank, score, SCORE_SQL } from './scoring.js';
 import { monthOf, topPlayers } from './trophies.js';
 import { createSignIn } from './signin.js';
@@ -23,7 +24,7 @@ const tidyCode = (code) => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g
 const REASONS = ['Offensive words', 'Asking for money', 'Spam or scam', 'Cheating', 'Something else'];
 const FORMATS = ['winner', 'top3', 'fun', 'lastfirst', 'pairs', 'split2', 'split3', 'own']; // see rules in public/words.js
 const EDIT_STOP = 30 * 60_000; // a saved score can be changed until this long before kick-off
-const BET_STOP = 30 * 60_000; // from this long before the first kick-off, bets can't be called off, leagues can't be deleted and paying players can't leave
+const BET_STOP = LOCK; // bets can be called off until then too
 const BADGE_TIME = 30 * 86_400_000; // how long a trophy shows beside a player's name
 const ABOUT_LENGTH = 300;
 const MAX_AMOUNT = 1_000_000;
@@ -412,7 +413,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
           : taken ? 'Someone has already accepted this bet. Ask your friend to start a new one with you.'
             : isOver(matches) ? 'This league is over.'
               : started && duel ? 'This challenge has already started, so nobody can accept it now.'
-                : started ? 'The first match has started, so nobody can join this league now.'
+                : !duel && clock() >= matches[0].kickoff - LOCK ? 'It\u2019s less than 30 minutes to the first match, or it has started, so nobody can join now.'
                   : league.members >= MAX_MEMBERS ? 'This league is full.' : null;
       const secret = (duel && closed) || deleted; // a bet that is taken or over is nobody else's business
       return { data: { ...shown, amounts: JSON.parse(league.amounts), joined: !!league.joined, ended: !!ended, closed,
@@ -452,7 +453,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         trophies: trophies.map((t) => ({ kind: t.source.split(':')[0], place: t.place, name: t.name, time: t.time })) } };
     },
 
-    // Public leagues that can still be joined, a page at a time. Nobody can join once the first match starts, so they leave then. One-on-ones are always private. Anyone can look, even logged out.
+    // Public leagues that can still be joined, a page at a time. Nobody can join from 30 minutes before the first match, so they leave then. One-on-ones are always private. Anyone can look, even logged out.
     // Your own come first. The rest are ordered by a score:
     //   1 for each player who has predicted, 2 for each person who joined in the last two days (up to 20 people each),
     //   5 for being less than a day old, and 3 when the next match is less than a day away. The owner never counts.
@@ -481,7 +482,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         WHERE first > ? AND last > ? AND members < ?
         ORDER BY mine DESC, score DESC, created DESC, id DESC LIMIT ? OFFSET ?`,
         now - DAY, now + DAY, me, now - 2 * DAY, now, me, me, me, REPORTS_TO_HIDE,
-        now, now, MAX_MEMBERS, DISCOVER_PAGE, skip);
+        now + LOCK, now, MAX_MEMBERS, DISCOVER_PAGE, skip);
       return { data: list.map(({ id, mine, score, active, fresh, ...l }) => ({ ...l, amounts: JSON.parse(l.amounts), ...(mine ? { mine: true, id } : {}) })) };
     },
 
@@ -491,7 +492,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const names = Object.values(COMPETITIONS).map((c) => c[1]);
       const list = await db.all(`SELECT id, competition, home, away, kickoff, status FROM matches
         WHERE kickoff > ? AND status IN ('TIMED','SCHEDULED') AND sample = ? AND competition IN (${names.map(() => '?')})
-        ORDER BY kickoff, home`, clock(), useSamples ? 1 : 0, ...names);
+        ORDER BY kickoff, home`, clock() + LOCK, useSamples ? 1 : 0, ...names);
       return { data: list.map((m) => ({ ...m, country: countryOf(m.competition) })) };
     },
 
@@ -624,8 +625,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         throw new Problem('This challenge has already started, so nobody can accept it now.');
       }
       if (!duel && await db.get(`SELECT 1 FROM league_matches x JOIN matches m ON m.id = x.match_id
-        WHERE x.league_id = ? AND m.kickoff <= ?`, league.id, clock())) {
-        throw new Problem('The first match has started, so nobody can join this league now.');
+        WHERE x.league_id = ? AND m.kickoff <= ?`, league.id, clock() + LOCK)) {
+        throw new Problem('It\u2019s less than 30 minutes to the first match, or it has started, so nobody can join now.');
       }
       if (await isDeleted(league.id)) throw new Problem('This one was deleted.');
       const { staked, paid } = await stateOf(db, league.id);
@@ -780,7 +781,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const leaving = player.id === user.id;
       if (!leaving && league.owner_id !== user.id) throw new Problem('Only the person who made this can remove players.', 403);
       if (player.id === league.owner_id) throw new Problem('The person who made this can\u2019t leave it.');
-      if ((league.kind === 'duel' || league.amounts) && clock() >= (await matchesOf(league.id))[0].kickoff - BET_STOP) {
+      if (clock() >= (await matchesOf(league.id))[0].kickoff - BET_STOP) {
         throw new Problem('It\u2019s less than 30 minutes to the first match, so everyone stays in.');
       }
       const { staked, paid } = await stateOf(db, league.id);
@@ -790,6 +791,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         ['DELETE FROM members WHERE league_id = ? AND user_id = ?', league.id, player.id],
         giveBack(player.id, league.id, clock()),
         ...(leaving ? [] : [['INSERT INTO banned VALUES (?, ?) ON CONFLICT DO NOTHING', league.id, player.id]]),
+        ...(leaving ? someoneLeft(league.id, player.id, clock()) : []),
       ]);
       return { data: {} };
     },
@@ -834,27 +836,21 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       if (!name) throw new Problem('Write the new name first.');
       if (name === league.name) throw new Problem('That is already its name.');
       if (isOver(await matchesOf(league.id))) throw new Problem('This one has ended, so its name stays as it is.');
-      const [added] = await db.batch([
-        [`INSERT INTO renames (league_id, user_id, old, new, time) SELECT id, ?, name, ?, ? FROM leagues
-          WHERE id = ? AND (SELECT COUNT(*) FROM renames WHERE league_id = ?) < ?`, user.id, name, clock(), league.id, league.id, MAX_RENAMES],
-        [`UPDATE leagues SET name = COALESCE((SELECT new FROM renames WHERE league_id = ? ORDER BY id DESC LIMIT 1), name) WHERE id = ?`, league.id, league.id],
-      ]);
-      if (!added.changes) throw new Problem(`The name was already changed ${MAX_RENAMES} times, so it stays as it is now.`);
+      const { changes } = await db.run(`INSERT INTO renames (league_id, user_id, old, new, time) SELECT id, ?, name, ?, ? FROM leagues
+        WHERE id = ? AND (SELECT COUNT(*) FROM renames WHERE league_id = ?) < ?`, user.id, name, clock(), league.id, league.id, MAX_RENAMES);
+      if (!changes) throw new Problem(`The name was already changed ${MAX_RENAMES} times, so it stays as it is now.`);
+      await db.batch([['UPDATE leagues SET name = ? WHERE id = ?', name, league.id], newName(league.id, user.id, league.name, clock())]);
       return { data: { name } };
     },
 
-    // Name changes this player hasn't pressed OK on yet. Only ones made while they were in the league.
+    // Notices this player hasn't pressed OK on yet. See src/news.js.
     'GET /api/news': async ({ user }) => {
       needs(user);
-      return { data: await db.all(`SELECT r.id, r.league_id league, r.old, r.new, u.username FROM renames r
-        JOIN members me ON me.league_id = r.league_id AND me.user_id = ? JOIN users u ON u.id = r.user_id
-        WHERE r.user_id != ? AND r.time >= me.joined AND NOT EXISTS (SELECT 1 FROM seen_renames WHERE user_id = ? AND rename_id = r.id)
-        ORDER BY r.id DESC LIMIT 10`, user.id, user.id, user.id) };
+      return { data: await newsFor(db, user.id, clock()) };
     },
     'POST /api/news': async ({ user, body }) => {
       needs(user);
-      await db.run(`INSERT INTO seen_renames SELECT ?, r.id FROM renames r JOIN members m ON m.league_id = r.league_id AND m.user_id = ?
-        WHERE r.id = ? ON CONFLICT DO NOTHING`, user.id, user.id, Number(body.id) || 0);
+      await db.run('UPDATE notices SET seen = 1 WHERE id = ? AND user_id = ?', Number(body.id) || 0, user.id);
       return { data: {} };
     },
 

@@ -1,14 +1,17 @@
-// Runs in the background on a player's device, only to show reminders.
+// Runs in the background on a player's device, only to show reminders and notices.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('push', (event) => event.waitUntil((async () => {
-  let left = 0;
+  let left = 0, news = [];
+  const read = async (path) => { const reply = await fetch(path); return reply.ok ? reply.json() : []; };
   try {
-    const reply = await fetch('/api/leagues');
-    if (reply.ok) left = (await reply.json()).reduce((n, league) => n + league.todo, 0);
+    const [leagues, notices] = await Promise.all([read('/api/leagues'), read('/api/news')]);
+    left = leagues.reduce((n, league) => n + league.todo, 0);
+    news = notices.filter((n) => n.fresh);
   } catch { /* offline: show the general words below */ }
-  await self.registration.showNotification(left ? `You have ${left} ${left === 1 ? 'match' : 'matches'} left to predict` : 'Friend League', {
-    body: left ? 'Kick-off is close. Tap to add your scores.' : 'Reminders are on. We’ll tell you before kick-off.',
-    icon: '/icon-512.png', tag: 'reminder' });
+  const todo = `You have ${left} ${left === 1 ? 'match' : 'matches'} left to predict`;
+  const show = (title, body, tag) => self.registration.showNotification(title, { body, icon: '/icon-512.png', tag });
+  if (news.length) await Promise.all(news.slice(0, 3).map((n) => show(n.title, n.text + (left ? ` ${todo}.` : ''), 'news-' + n.id)));
+  else await show(left ? todo : 'Friend League', left ? 'Kick-off is close. Tap to add your scores.' : 'Reminders are on. We’ll tell you before kick-off.', 'reminder');
 })()));
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
