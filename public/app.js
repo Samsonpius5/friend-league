@@ -77,6 +77,7 @@ const ICONS = {
   wallet: '<path d="M18 8V5.500A1.500 1.500 0 0 0 16.500 4H6a2.500 2.500 0 0 0 0 5h13a1.500 1.500 0 0 1 1.500 1.500v8A1.500 1.500 0 0 1 19 20H6a2.500 2.500 0 0 1-2.500-2.500v-11M20.500 12.500H17a2 2 0 0 0 0 4h3.500"/>',
   bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500a2.200 2.200 0 0 0 4 0"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.500 2"/>',
+  down: '<path d="M6 9.500l6 6 6-6"/>',
   lock: '<rect x="5" y="10.500" width="14" height="9.500" rx="2.500"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/>',
   world: '<circle cx="12" cy="12" r="8.5"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17"/>',
   person: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1-4 4-6 7.5-6s6.500 2 7.500 6"/>',
@@ -1003,22 +1004,41 @@ const LABELS = { IN_PLAY: 'Playing now', PAUSED: 'Half-time', FINISHED: 'Full ti
 // A saved score can still be changed for a while. The server decides how long.
 const canEdit = (m) => m.open && !!m.mine && Date.now() < m.editUntil;
 
+// Each match shows two predictions, and See more opens the rest. Lists that were opened stay open when the page refreshes itself.
+const opened = new Set();
+const PICKS_SHOWN = 2;
+const moreText = (key, n) => `${opened.has(key) ? 'See less' : `See ${n} more`}${icon('down')}`;
+document.addEventListener('click', (e) => {
+  const button = e.target.closest?.('[data-more-picks]');
+  if (!button) return;
+  const key = button.dataset.morePicks, rest = [...button.previousElementSibling.children].slice(PICKS_SHOWN);
+  if (!opened.delete(key)) opened.add(key);
+  rest.forEach((row) => { row.hidden = !opened.has(key); });
+  button.setAttribute('aria-expanded', opened.has(key));
+  button.innerHTML = moreText(key, rest.length);
+});
+
+// table: the league table, best player first. key: a name for this match's list.
 // watching: someone looking at a shared result, who never had anything to predict.
-function drawMatch(m, watching = false) {
+function drawMatch(m, table, key, watching = false) {
   const hasScore = m.homeScore !== null && m.awayScore !== null;
   const edit = canEdit(m), enter = (m.open && !m.mine) || edit;
   const box = (side, team) => `<input inputmode="numeric" pattern="[0-9]*" maxlength="2" data-side="${side}" aria-label="${safe(team)} goals" autocomplete="off"${edit ? ` value="${m.mine[side]}"` : ''}>`;
   const middle = enter ? `<div>${box('home', m.home)}${box('away', m.away)}</div>`
     : hasScore ? `<span class="final">${m.homeScore}-${m.awayScore}</span>` : '<span class="soft">v</span>';
   const live = ['IN_PLAY', 'PAUSED'].includes(m.status);
-  const pick = (p, name) => `<li class="said"><span>${face(p.username)}${name} ${p.home}-${p.away}</span>${p.points === null ? '' : `<b class="chip p${p.points}">${p.points ? '+' : ''}${p.points}</b>`}</li>`;
-  const picks = [m.mine && !edit && pick(m.mine, m.open ? 'You locked in' : 'You said'), ...m.others.map((p) => pick(p, `${safe(p.username)} said`))].filter(Boolean);
+  const pick = (p, i) => `<li class="said"${i >= PICKS_SHOWN && !opened.has(key) ? ' hidden' : ''}><span>${face(p.username)}<span>${p === m.mine ? 'You' : safe(p.username)} ${m.open ? 'locked in' : 'said'} ${p.home}-${p.away}</span></span>${p.points === null ? '' : `<b class="chip p${p.points}">${p.points ? '+' : ''}${p.points}</b>`}</li>`;
+  // You first, then whoever got the most points on this match. Before there are points, whoever is higher in the table.
+  const place = new Map(table.map((p, i) => [p.username, i]));
+  const others = [...m.others].sort((a, b) => (b.points ?? 0) - (a.points ?? 0) || place.get(a.username) - place.get(b.username));
+  const picks = [m.mine, ...others].filter(Boolean), rest = picks.length - PICKS_SHOWN;
   return `<article class="card match" ${enter ? `data-match="${safe(m.id)}"` : ''}>
     <p class="soft row between"><span>${safe(m.competition)}</span><span${live ? ' class="live"' : ''}>${LABELS[m.status] ?? starts(m)}</span></p>
     <div class="sides"><span>${badge(m.home)}${safe(m.home)}</span>${middle}<span>${badge(m.away)}${safe(m.away)}</span></div>
     ${!m.open && !m.mine && !watching ? '<p class="soft">You didn’t predict this one.</p>' : ''}
     ${edit ? `<p class="soft">Saved. You can change it until ${when(m.editUntil)}.</p>` : ''}
-    ${picks.length ? `<ul class="picks">${picks.join('')}</ul>` : ''}</article>`;
+    ${picks.length ? `<div class="said-by"><ul class="picks">${picks.map(pick).join('')}</ul>
+      ${rest > 0 ? `<button type="button" class="plain see-more" data-more-picks="${safe(key)}" aria-expanded="${opened.has(key)}">${moreText(key, rest)}</button>` : ''}</div>` : ''}</article>`;
 }
 
 const openTo = (isPublic) => `This league is ${isPublic ? 'public' : 'private'}`;
@@ -1053,7 +1073,7 @@ async function result(code) {
           ${l.table.map((p) => `<tr><td><span class="place${l.winners.includes(p.username) ? ' m1' : ''}">${p.position}</span></td><td><span class="with-face">${face(p.username)}${safe(p.username)}</span></td><td>${p.points}</td><td>${p.exact}</td><td>${p.difference}</td><td>${p.winner}</td><td>${p.wrong}</td></tr>`).join('')}</tbody></table></div>
           ${key}</section></aside>
         <section class="stack"><h2>${l.winners.length ? `What ${names} predicted` : 'Matches'}</h2>
-          ${l.matches.map((m) => drawMatch({ ...m, id: '', open: false, mine: null, others: m.picks }, true)).join('')}</section></div></div>`;
+          ${l.matches.map((m, i) => drawMatch({ ...m, id: '', open: false, mine: null, others: m.picks }, l.table, `${code}/${i}`, true)).join('')}</section></div></div>`;
   };
 }
 
@@ -1111,8 +1131,8 @@ async function league(id) {
             ${canDelete ? `<div class="row"><button class="quiet small" id="delete">Delete this ${duel ? 'challenge' : 'league'}</button></div><p class="soft">You can delete it until ${when(data.lockedFrom)}, 30 minutes before the first match.</p>`
               : data.owner && !bet && !data.over ? '<p class="soft">It can’t be deleted any more, because it’s less than 30 minutes to the first match or it has started.</p>' : ''}</details></aside>
         <section class="stack"><h2>Matches</h2>
-          <form id="predict"><div class="stack">${data.matches.map((m) => drawMatch(m)).join('')}</div>
-          ${open || data.matches.some(canEdit) ? `<div class="bar row between"><span class="soft">Others see your scores at kick-off</span><button>${open ? 'Save scores' : 'Save changes'}</button></div>` : ''}</form>
+          <form id="predict"><div class="stack">${data.matches.map((m) => drawMatch(m, data.table, `${data.id}/${m.id}`)).join('')}</div>
+          ${open || data.matches.some(canEdit) ? `<div class="bar row between"><span class="soft">${duel ? 'Your friend' : 'Everyone here'} can see your scores</span><button>${open ? 'Save scores' : 'Save changes'}</button></div>` : ''}</form>
           ${canPlay ? '<div class="card stack"><p class="soft">These are made-up matches. When everyone has predicted, give them random results to see the points.</p><button class="quiet" id="play">Play sample matches</button></div>' : ''}
         </section></div></div>`;
 

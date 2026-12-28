@@ -1056,8 +1056,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
           id: m.id, competition: m.competition, home: m.home, away: m.away, kickoff: m.kickoff,
           status: m.status, homeScore: m.home_score, awayScore: m.away_score, sample: !!m.sample, open, editUntil: m.kickoff - EDIT_STOP,
           mine: picks.find((p) => p.you) ?? null,
-          // Friends' predictions stay hidden until kick-off, so nobody can copy.
-          others: open ? [] : picks.filter((p) => !p.you),
+          // Everyone in the league sees these as soon as they are saved, also before kick-off.
+          others: picks.filter((p) => !p.you),
         };
       }),
     };

@@ -110,7 +110,8 @@ test('a full league from invite to final table', async () => {
 
   let seen = (await tobi('GET', '/leagues/' + id)).data;
   assert.equal(seen.table.length, 2, 'joining twice adds one player');
-  assert.deepEqual(seen.matches[0].others, [], 'predictions are hidden before kick-off');
+  assert.equal(seen.matches[0].others[0].username, 'Ada', 'everyone in the league sees them before kick-off');
+  assert.equal(seen.matches[0].others[0].points, null);
 
   for (const [i, h, a] of [[0, 2, 0], [1, 2, 2], [2, 3, 0]]) {
     await db.run("UPDATE matches SET status = 'FINISHED', home_score = ?, away_score = ? WHERE id = ?", h, a, matches[i].id);
@@ -130,7 +131,7 @@ test('scores can change until 30 minutes before kick-off, and new ones close at 
   assert.equal(await mine(), 4);
   assert.equal((await send(ada, -1)).status, 400);
   assert.equal((await ada('GET', '/leagues/' + id)).data.matches[0].editUntil, matches[0].kickoff - 30 * 60_000);
-  assert.deepEqual((await tobi('GET', '/leagues/' + id)).data.matches[0].others, [], 'changes stay private too');
+  assert.deepEqual((await tobi('GET', '/leagues/' + id)).data.matches[0].others[0].home, 4, 'the others see the change');
   forward(matches[0].kickoff - Date.UTC(2027, 0, 1) - 30 * 60_000 - 1000);
   assert.deepEqual((await send(ada, 3)).data, { saved: 1, refused: 0 }, 'just before the 30 minutes');
   forward(1000);

@@ -16,7 +16,7 @@ export const about = `<section class="block"><h2>Two ways to play</h2>
   <ol class="steps">
     <li><h3>Pick the matches</h3><p>Choose a country, then real games from the top leagues, even months ahead.</p></li>
     <li><h3>Send the link</h3><p>Share it on WhatsApp, or make it public so anyone can join.</p></li>
-    <li><h3>Predict the scores</h3><p>You can change a score until 30 minutes before kick-off. Nobody sees yours until the match starts.</p></li>
+    <li><h3>Predict the scores</h3><p>You can change a score until 30 minutes before kick-off. Everyone in your league can see what you picked.</p></li>
   </ol></section>`;
 
 // The ready-made rules people can tap. Add, change or remove lines here.
