@@ -986,6 +986,7 @@ async function national() {
       document.querySelectorAll('[data-table]').forEach((b) => { b.onclick = () => { nationalView = b.dataset.table; drawTable(); $(`[data-table=${nationalView}]`).focus(); }; });
     };
     drawTable();
+    if (!matches.length) return; // before the very first weekend
     keepFresh(data, national);
     onSubmit('#predict', async () => {
       const predictions = await readScores(matches, open);
