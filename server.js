@@ -19,6 +19,7 @@ const PAGES = {
   '/card.js': ['card.js', 'text/javascript'],
   '/sw.js': ['sw.js', 'text/javascript'], '/manifest.json': ['manifest.json', 'application/manifest+json'],
   '/icon-180.png': ['icon-180.png', 'image/png'], '/icon-512.png': ['icon-512.png', 'image/png'],
+  '/icon-full.png': ['icon-full.png', 'image/png'],
   '/pitch.svg': ['pitch.svg', 'image/svg+xml'],
   '/password.js': ['password.js', 'text/javascript'], '/icon.svg': ['icon.svg', 'image/svg+xml'],
 };

@@ -6,6 +6,7 @@ import { about, footer, headline, intro, points, rules, sharesOf, shareOut, paye
 const $ = (selector) => document.querySelector(selector);
 const page = $('#page');
 let me = null;
+let ready = false; // true once we know who is logged in
 let samples = false;
 let role = null; // 'owner' for the person who runs the site, 'admin' for people they chose
 let signIn = []; // which of Google, Facebook and Apple are switched on
@@ -23,8 +24,9 @@ const starts = (m) => noTime(m) ? new Date(m.kickoff).toLocaleDateString('en-GB'
 async function api(path, body) {
   let reply;
   try {
-    reply = await fetch('/api' + path, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  } catch { throw new Error('Could not reach the site. Check your connection and try again.'); }
+    // On bad network, stop waiting after a while and say so. Saving is never cut off.
+    reply = await fetch('/api' + path, !body ? { signal: AbortSignal.timeout(20_000) } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  } catch { throw Object.assign(new Error('Could not reach the site. Check your connection and try again.'), { offline: true }); }
   const data = await reply.json().catch(() => ({}));
   if (!reply.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
   return data;
@@ -210,6 +212,36 @@ async function afford(amount, already = 0) {
   return true;
 }
 
+// Adding Comeboard to the phone like an app. Android and computers give us a button to press. iPhones only allow the steps.
+const APP_WORDS = matchMedia('(pointer: coarse)').matches ? 'Put Comeboard on your home screen. It opens full screen, like any other app, and it’s free.'
+  : 'Add Comeboard to this computer. It opens in its own window, like any other app, and it’s free.';
+const isApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+let installer = null, appClosed = false;
+function showApp(closed = appClosed) {
+  appClosed = closed;
+  try { appClosed ||= !!localStorage.getItem('no-app'); } catch { /* storage is off */ }
+  const can = !isApp() && !!(installer || isIPhone);
+  // The card on Home can be closed for good. Account always has it.
+  document.querySelectorAll('[data-app]').forEach((x) => { x.hidden = !can || (x.dataset.app === 'home' && appClosed); });
+}
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; showApp(); });
+window.addEventListener('appinstalled', () => { installer = null; showApp(); notice('Done. Look for Comeboard with your other apps.'); });
+document.addEventListener('click', (e) => {
+  const button = e.target.closest?.('[data-get-app]');
+  if (button) attempt(button, async () => {
+    if (isIPhone || !installer) {
+      return void await ask('Get the app', 'Your iPhone lets you do this in three taps.', 'Done', `<ol class="taps"><li>Tap <strong>Share</strong>, the square with an arrow pointing up. If you don’t see it, tap the three dots first.</li>
+        <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li><li>Tap <strong>Add</strong>.</li></ol><p class="soft">Open Comeboard from its new icon. You may need to log in once more.</p>`, 'Close');
+    }
+    const asked = installer;
+    installer = null; // it only works once
+    await asked.prompt();
+    await asked.userChoice;
+    showApp();
+  });
+});
+
 // Reminders use the notifications built into the phone or browser.
 const canRemind = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const device = async () => (canRemind ? (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription() : null);
@@ -304,7 +336,12 @@ function nextRound(name) {
   return base.slice(0, 40 - end.length) + end;
 }
 
+// Remembers who uses this device, so the right menu shows straight away next time. Logging out forgets it.
+function remember(name) { try { if (name) localStorage.setItem('me', name); else localStorage.removeItem('me'); } catch { /* storage is off */ } }
+function remembered() { try { return localStorage.getItem('me'); } catch { return null; } }
+
 function drawNav() {
+  if (ready) remember(me);
   const here = location.hash.split('/')[1] ?? '';
   const link = (path, name, text) => `<a href="#/${path}"${here === path ? ' aria-current="page"' : ''}>${icon(name)}<span>${text}</span></a>`;
   $('#nav').innerHTML = me
@@ -643,6 +680,7 @@ async function myAccount() {
   return () => {
     page.innerHTML = hero(`<span class="with-face">${face(me)}${safe(me)}</span>`, '', role ? `<span class="kind duel">${ROLES[role]}</span>` : '') + `<div class="wide"><div class="wrap split">
       ${role ? `<section class="card stack"><h2>${role === 'owner' ? 'You run this site' : 'You’re an admin'}</h2><p>${role === 'owner' ? 'Answer reports, lock players out and choose who helps you.' : 'Answer reports and lock players out.'} Nobody else sees this.</p><a class="button" href="#/admin">Open admin</a></section>` : ''}
+      <section class="card stack" data-app hidden><h2>Get the app</h2><p>${APP_WORDS}</p><button data-get-app>Add it</button></section>
       <section class="card stack"><h2>Reminders</h2>
         <p>${reminding ? 'On for this device. We’ll tell you about an hour before a match you haven’t predicted.'
           : canRemind ? 'Get a notification about an hour before a match you haven’t predicted.'
@@ -667,6 +705,7 @@ async function myAccount() {
         <h2>Trophies</h2><a class="button quiet" href="#/player/${safe(me)}">See my profile</a>
         <h2>Leave this device</h2><button class="quiet" id="logout">Log out</button>
         <button class="plain" id="delete">Delete my account</button></section></div></div>`;
+    showApp();
     if ($('#add-email')) onSubmit('#add-email', async (form) => {
       // A password is scrambled together with the name it logs in with, so a new email needs it scrambled again.
       const ask = { email: form.email.trim(), reason: 'add', ...(data.hasPassword ? { key: await passwordKey(data.email ?? me, form.password) } : {}) };
@@ -812,6 +851,8 @@ async function home() {
           ${unfinished.length > 3 ? `<p>And ${unfinished.length - 3} more below, marked in red.</p>` : ''}</section>` : ''}
         ${latest.slice(0, 1).map((n) => `<section class="card row between side"><p><strong>${safe(n.title)}</strong> ${safe(n.text)} ${latest.length > 1 ? `<a href="#/notifications">See all ${latest.length}</a>` : n.league ? `<a href="#/league/${n.league}">Open</a>` : ''}</p><span class="row">${remindButton(n)}<button class="quiet small" data-news="${n.id}">OK</button></span></section>`).join('')}
         <a class="card row between purse side" href="#/wallet"><span class="with-face"><span class="coin">${icon('wallet')}</span><span>Your wallet<span class="soft">Play money</span></span></span><strong>${naira(wallet.balance)}</strong></a>
+        <section class="card side app-card" data-app="home" hidden><img src="/icon.svg" alt="" width="48" height="48"><div><strong>Get the app</strong><p>${APP_WORDS}</p><button class="small" data-get-app>Add it</button></div>
+          <button class="plain clear" id="no-app" aria-label="Close this card">${icon('close')}</button></section>
         <div class="stack" id="games"></div>
         <form id="join" class="card joinbar side"><label>Got an invite code?<input class="code" name="code" maxlength="6" autocomplete="off" placeholder="ABC123" required></label><button>Join</button></form>
         ${admin ? `<a class="card row between purse side" href="#/admin"><span>${ROLES[admin.role]}<span class="soft">Look after the site</span></span><strong>${admin.reports.length ? plural(admin.reports.length, 'report') : 'No reports'}</strong></a>` : ''}
@@ -820,6 +861,8 @@ async function home() {
         ${about}${scoring}</div></div>`;
     homeCards = [...$('#home').children];
     arrangeHome();
+    showApp();
+    $('#no-app').onclick = () => { try { localStorage.setItem('no-app', '1'); } catch { /* storage is off */ } showApp(true); };
     // One set of buttons for every stage. The first three change the list below, and Ended opens History.
     const over = all.length - games.length;
     const drawGames = () => {
@@ -1348,14 +1391,56 @@ function keepFresh(data) {
   }, 60_000);
 }
 
+// Moving between pages: a deeper page slides in, going back slides out, and the rest fade. The menus stay still.
+const TABS = ['', 'explore', 'top', 'account', 'new'];
+const depth = () => { const [, name = '', id] = location.hash.split('/'); return TABS.includes(name) && !id ? 0 : 1; };
+let lastDepth = depth();
+const LESS_MOVEMENT = matchMedia('(prefers-reduced-motion: reduce)');
+async function change(draw, how) {
+  if (!how || !document.startViewTransition || LESS_MOVEMENT.matches || document.hidden) return draw();
+  document.documentElement.dataset.move = how;
+  const move = document.startViewTransition(draw);
+  move.ready.catch(() => {}); // skipped, because the next page is already on its way
+  move.finished.catch(() => {});
+  await move.updateCallbackDone;
+}
+
+// Grey shapes where the page will be, for when the network is slow.
+const bones = `<div role="status" aria-label="Loading"><section class="hero"><div class="wrap"><span class="bone big"></span><span class="bone"></span></div></section>
+  <div class="wide"><div class="wrap"><div class="cards">${'<div class="card stack"><span class="bone"></span><span class="bone big"></span><span class="bone box"></span><span class="bone"></span></div>'.repeat(3)}</div></div></div></div>`;
+function offlinePage() {
+  const none = !navigator.onLine;
+  page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>${none ? 'You’re offline' : 'The network is too slow'}</h1>
+    <p>${none ? 'Comeboard needs the internet for live scores and to save your predictions.' : 'We couldn’t reach Comeboard.'} Scores you already saved are safe.</p>
+    <p>${none ? 'This page carries on by itself when you’re back online.' : 'Check your connection, then try again.'}</p><button id="retry">Try again</button></section></div>`;
+  $('#retry').onclick = (e) => attempt(e.target, () => show());
+}
+window.addEventListener('online', () => { if ($('#retry')) show(); });
+
+async function begin() {
+  [{ username: me, samples, signIn, role, mail, hasEmail }, badges] = await Promise.all([api('/me'), api('/badges').catch(() => ({}))]);
+  ready = true;
+}
+
 // Decides which page to draw from the address. Ignores slow answers for a page already left.
+// moved: someone went to another page, instead of the same page being drawn again.
 let visit = 0;
-async function show() {
-  const mine = ++visit;
-  checkBell();
+async function show(moved = false) {
+  const mine = ++visit, opening = !ready;
   const [, name = '', id, extra] = location.hash.split('/');
+  const now = depth();
+  let how = opening ? 'fade' : !moved ? '' : now > lastDepth ? 'in' : now < lastDepth ? 'out' : 'fade';
+  lastDepth = now;
   drawNav();
+  const slow = how && setTimeout(() => {
+    if (mine !== visit) return;
+    page.innerHTML = bones;
+    window.scrollTo(0, 0);
+    how = 'fade';
+  }, opening ? 700 : 300);
   try {
+    if (opening) { await begin(); drawNav(); }
+    checkBell();
     let draw;
     if (name === 'join' && id) {
       draw = await look(decodeURIComponent(id));
@@ -1377,19 +1462,50 @@ async function show() {
       const details = invite && await api('/invite/' + encodeURIComponent(invite)).catch(() => null);
       draw = () => account(name === 'signup' || name === 'new', details);
     } else { saveInvite(''); draw = await landing(); }
+    clearTimeout(slow);
     if (mine !== visit) return;
-    draw();
+    await change(() => {
+      if (mine !== visit) return;
+      draw();
+      if (moved) window.scrollTo(0, 0);
+    }, how);
   } catch (error) {
+    clearTimeout(slow);
     if (mine !== visit) return;
+    if (error.offline) return how || $('#retry') ? offlinePage() : notice(error.message); // keep a page someone is already reading
     page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>That didn’t work</h1><p>${safe(error.message)}</p>
       <a class="button" href="#/">Go to the home page</a></section></div>`;
     saveInvite('');
   }
 }
-window.addEventListener('hashchange', async () => { await show(); window.scrollTo(0, 0); page.focus({ preventScroll: true }); });
+window.addEventListener('hashchange', async () => { await show(true); window.scrollTo(0, 0); page.focus({ preventScroll: true }); });
 
-try {
-  [{ username: me, samples, signIn, role, mail, hasEmail }, badges] = await Promise.all([api('/me'), api('/badges').catch(() => ({}))]);
-} catch (error) { notice(error.message); }
+// True when nothing would be lost by drawing the page again: nothing typed or ticked, no box open, and no recovery code showing.
+const untouched = () => !$('#confirm').open && !$('.ticket') && !$('#code') && !document.activeElement?.matches('input, textarea, select')
+  && ![...page.querySelectorAll('input, textarea')].some((i) => (['checkbox', 'radio'].includes(i.type) ? i.checked !== i.defaultChecked : i.value !== i.defaultValue));
+
+// An app stays open in the background, so coming back to it gets the newest scores.
+let left = 0, cameBack = Date.now(), newVersion = false;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { left = Date.now(); return; }
+  cameBack = Date.now();
+  if (newVersion && untouched()) return location.reload();
+  navigator.serviceWorker?.getRegistration('/').then((x) => x?.update()).catch(() => {});
+  if (Date.now() - left > 60_000 && ready && untouched() && ['', 'league', 'notifications'].includes(location.hash.split('/')[1] ?? '')) show();
+});
+
+// sw.js keeps the site's files on the device, so it opens quickly. When there is a new version, it's used straight away
+// if the page has just been opened, or the next time someone comes back.
+if ('serviceWorker' in navigator) {
+  let had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had) { had = true; return; }
+    newVersion = true;
+    if (Date.now() - cameBack < 10_000 && untouched()) location.reload();
+  });
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
+
+me = remembered();
 $('#footer').innerHTML = footer;
 show();

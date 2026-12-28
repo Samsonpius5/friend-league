@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { EMAIL_SETTINGS } from '../src/email.js';
 import { SIGN_IN_SETTINGS } from '../src/signin.js';
+import { stamp } from './stamp.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const tool = fileURLToPath(new URL('../node_modules/wrangler/bin/wrangler.js', import.meta.url));
@@ -38,6 +39,7 @@ if (exists && spawnSync(process.execPath, [fileURLToPath(new URL('back-up.js', i
 }
 console.log('\n1 of 2: preparing the database and uploading the site');
 if (exists) prepare();
+stamp();
 cloudflare(['deploy']);
 if (!exists) prepare();
 console.log('\n2 of 2: saving your keys privately');

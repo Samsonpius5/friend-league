@@ -338,6 +338,32 @@ dialog p { margin-block: 10px 22px; }
 #notice { position: fixed; left: 50%; top: 78px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); background: var(--ink); color: var(--page); border-radius: 15px; padding: 13px 20px; font-weight: 600; z-index: 5; box-shadow: 0 12px 40px -8px #0a143399; }
 #notice:empty { display: none; }
 
+/* Opening screen, shown until the first page is ready. */
+.opening { position: fixed; inset: 0; z-index: 6; display: grid; place-content: center; justify-items: center; gap: 18px; padding: 24px; background: var(--night); color: #fff; font-size: 28px; letter-spacing: -.02em; text-align: center; }
+.opening img { animation: arrive .5s ease-out; }
+@keyframes arrive { from { opacity: 0; transform: scale(.8); } }
+
+/* Grey shapes while a page loads. */
+.bone { display: block; height: 16px; width: 60%; border-radius: 8px; background: var(--tint); animation: breathe 1.2s ease-in-out infinite alternate; }
+.bone.big { height: 30px; width: 80%; } .bone.box { height: 72px; width: 100%; border-radius: 15px; }
+.hero .bone { background: #ffffff2b; width: 260px; max-width: 70%; } .hero .bone.big { height: 40px; margin-bottom: 16px; width: 200px; }
+@keyframes breathe { to { opacity: .45; } }
+
+/* Moving between pages. The top bar and menu have their own names, so they stay still while the page moves. */
+header { view-transition-name: top; } #tabs { view-transition-name: menu; } .opening { view-transition-name: opening; }
+::view-transition-group(*) { animation-duration: .2s; }
+::view-transition-old(root) { animation: leave .12s ease-in both; } ::view-transition-new(root) { animation: enter .22s ease-out both; }
+::view-transition-group(top), ::view-transition-group(menu), ::view-transition-old(top), ::view-transition-old(menu), ::view-transition-new(top), ::view-transition-new(menu) { animation: none; }
+::view-transition-old(top), ::view-transition-old(menu) { display: none; }
+[data-move=in] { --from: 28px; } [data-move=out] { --from: -28px; }
+@keyframes leave { to { opacity: 0; } }
+@keyframes enter { from { opacity: 0; transform: translateX(var(--from, 0)); } }
+#tabs a, button, .button, a.game { -webkit-tap-highlight-color: transparent; } a.game:active { transform: scale(.985); }
+
+.app-card { display: flex; gap: 14px; align-items: flex-start; position: relative; padding-right: 48px; }
+.app-card img { flex: none; } .app-card p { margin: 2px 0 12px; } .app-card .clear { position: absolute; top: 8px; right: 6px; width: 44px; height: 44px; padding: 0; color: var(--soft); } .app-card .clear .icon { width: 18px; height: 18px; }
+.taps { margin: 0 0 14px; padding-left: 22px; display: grid; gap: 10px; }
+
 /* COMPUTERS. Everything above is the phone design; from here a wider screen changes the layout. */
 @media (max-width: 999px) { #nav a[href="#/history"] { display: none; } #nav a.me[aria-current]:not(:hover) { background: none; } }
 @media (min-width: 1000px) {
@@ -396,4 +422,4 @@ dialog p { margin-block: 10px 22px; }
   #new:not(:has(#choose)) > * { grid-column: 2; align-self: start; }
   #new:not(:has(#choose)) > .split { grid-area: 1 / 1 / span 3; grid-template-columns: minmax(0, 1fr); }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

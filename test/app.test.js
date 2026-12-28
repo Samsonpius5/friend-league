@@ -1531,3 +1531,15 @@ test('the creator chooses how many players fit, up to 100', async () => {
   const again = (most) => ada('POST', '/leagues', { name: 'Round 2', rematch: id, matches: next, most });
   assert.deepEqual([(await again(3)).status, (await again(4)).status], [400, 200], 'the same players must fit');
 });
+
+test('phones keep every file the site needs, each with its newest fingerprint', async () => {
+  const { fingerprint } = await import('../scripts/stamp.js');
+  const { readFile, readdir } = await import('node:fs/promises');
+  const read = (name) => readFile(new URL('../public/' + name, import.meta.url), 'utf8');
+  const kept = Object.fromEntries([...(await read('sw.js')).matchAll(/'(\/[^']*)': '([0-9a-f]*)'/g)].map((m) => [m[1], m[2]]));
+  for (const [path, print] of Object.entries(kept)) assert.equal(print, fingerprint(path === '/' ? 'index.html' : path.slice(1)), `${path} changed: run npm test again`);
+  // Forgetting a file here would leave the site half-open without internet.
+  const needed = (await readdir(new URL('../public/', import.meta.url))).filter((f) => /\.(js|css|svg)$/.test(f) && f !== 'sw.js').map((f) => '/' + f);
+  assert.deepEqual(needed.filter((f) => !kept[f]), []);
+  assert.match(await read('app.js'), /navigator\.serviceWorker\.register\('\/sw\.js'\)/);
+});
