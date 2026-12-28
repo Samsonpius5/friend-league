@@ -1,5 +1,6 @@
-// The job that runs every minute: fetch scores, send reminders, pay winners in play money and give out trophies.
+// The job that runs every minute: fetch scores, send reminders, pay winners in play money, give out trophies and run the National League.
 import { matchesOn, syncLater, syncMatches, syncOpenScores, syncRound } from './matches.js';
+import { runNational } from './national.js';
 import { sendNews } from './news.js';
 import { sendReminders } from './push.js';
 import { giveTrophies } from './trophies.js';
@@ -20,6 +21,9 @@ export async function tick(db, key, minute, now = Date.now(), get = fetch) {
   await sendReminders(db, now, get);
   try { await sendNews(db, now, get); } catch (error) { console.error('Could not send the notices:', error.message); }
   try { await payWinners(db, now); } catch (error) { console.error('Could not pay the winners:', error.message); }
-  if (minute % 5 === 0) await giveTrophies(db, now);
+  if (minute % 5 === 0) {
+    await giveTrophies(db, now);
+    try { await runNational(db, now); } catch (error) { console.error('Could not update the National League:', error.message); }
+  }
   return updated;
 }

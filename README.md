@@ -65,12 +65,13 @@ Cloudflare's free plan has daily limits: if they are reached, the site stops unt
 
 To download a backup of the online players and leagues, double-click `back-up.bat`. Publishing does this by itself first, and stops if the backup fails.
 
-## Trophies and top players
+## Trophies, levels and the National League
 
-- Trophies stay on a player's profile for good. The small gold tag beside a name counts the last 30 days only.
+- Trophies stay on a player's profile for good, with their story: how many players it was won against, and with how many points. The small gold tag beside a name counts the last 30 days only.
 - A league needs 3 people predicting for a winner's trophy, and 5 for second and third.
-- **Top players** adds up everyone's points for the month. Each match counts once per player, using their first prediction.
-- The best three of the month get a trophy too, once at least 10 players have scored points that month.
+- **Levels** show experience only. What earns a level is at the top of `src/levels.js`. A match counts once however many leagues it is in, and playing alone earns nothing.
+- **The National League** (`src/national.js`) picks up to 10 matches by itself every Tuesday, for Friday to Sunday. How many come from each competition, and the big teams that are chosen first, are lists at the top of that file.
+- A season is 4 weekends and a player's best 3 count. The top 3 get a trophy if at least 10 people played. Nobody is ever sent anyone else's scores.
 
 ## Looking before joining
 

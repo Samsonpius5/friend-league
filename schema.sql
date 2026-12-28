@@ -182,7 +182,7 @@ CREATE INDEX IF NOT EXISTS league_matches_match ON league_matches(match_id);
 -- Things the site makes for itself once, such as the key that signs reminders. Private.
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 
--- Trophies belong to the player for good. source is 'league:12', 'duel:12' or 'month:2026-12'.
+-- Trophies belong to the player for good. source is 'league:12', 'duel:12', 'national:1' (a season) or 'month:2026-12' (the old monthly list).
 CREATE TABLE IF NOT EXISTS trophies (
   user_id INTEGER NOT NULL REFERENCES users(id),
   source TEXT NOT NULL,
@@ -192,19 +192,60 @@ CREATE TABLE IF NOT EXISTS trophies (
   PRIMARY KEY (user_id, source)
 );
 
--- Points for the monthly top players list. Each match counts once per player.
-CREATE TABLE IF NOT EXISTS monthly (
-  month TEXT NOT NULL,               -- like 2026-12
+-- What a trophy was won against, so it can tell its story.
+CREATE TABLE IF NOT EXISTS trophy_stories (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  source TEXT NOT NULL,              -- the same as in trophies
+  players INTEGER NOT NULL,          -- 0 when it is no longer known
+  points INTEGER,
+  picks INTEGER,                     -- how many matches they predicted
+  PRIMARY KEY (user_id, source)
+);
+
+-- The Comeboard National League. See src/national.js.
+CREATE TABLE IF NOT EXISTS national_rounds (
+  friday INTEGER PRIMARY KEY,        -- the Friday of the weekend
+  season INTEGER NOT NULL,
+  week INTEGER NOT NULL              -- 1 to 4
+);
+CREATE TABLE IF NOT EXISTS national_matches (
+  match_id TEXT PRIMARY KEY REFERENCES matches(id),
+  friday INTEGER NOT NULL REFERENCES national_rounds(friday),
+  counted TEXT,                      -- the result that is already in the points, like 2-1
+  crowd TEXT                         -- how many said home, draw and away. Filled in at kick-off
+);
+CREATE INDEX IF NOT EXISTS national_matches_friday ON national_matches(friday);
+CREATE TABLE IF NOT EXISTS national_picks (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  match_id TEXT NOT NULL REFERENCES national_matches(match_id),
+  home INTEGER NOT NULL,
+  away INTEGER NOT NULL,
+  created INTEGER NOT NULL,
+  PRIMARY KEY (user_id, match_id)
+);
+CREATE INDEX IF NOT EXISTS national_picks_match ON national_picks(match_id);
+CREATE TABLE IF NOT EXISTS national_points (
+  period TEXT NOT NULL,              -- 'week:' and its Friday, or 'season:' and its number
   user_id INTEGER NOT NULL REFERENCES users(id),
   points INTEGER NOT NULL,
   exact INTEGER NOT NULL,
-  PRIMARY KEY (month, user_id)
+  difference INTEGER NOT NULL,
+  winner INTEGER NOT NULL,
+  played INTEGER NOT NULL,           -- a weekend: 1 if they predicted every match. A season: how many weekends they played
+  PRIMARY KEY (period, user_id)
 );
-CREATE INDEX IF NOT EXISTS monthly_best ON monthly(month, points DESC, exact DESC);
+CREATE INDEX IF NOT EXISTS national_points_best ON national_points(period, points DESC, exact DESC, difference DESC, winner DESC);
+-- Everyone's place at the end of each season, kept for good.
+CREATE TABLE IF NOT EXISTS national_finishes (
+  season INTEGER NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  position INTEGER NOT NULL,
+  players INTEGER NOT NULL,
+  PRIMARY KEY (user_id, season)
+);
 CREATE INDEX IF NOT EXISTS predictions_match ON predictions(match_id);
 
--- What has already been added up, so nothing is counted twice.
-CREATE TABLE IF NOT EXISTS counted_matches (match_id TEXT PRIMARY KEY REFERENCES matches(id));
+-- Leagues whose trophies were given out, so nobody gets one twice.
 CREATE TABLE IF NOT EXISTS settled_leagues (league_id INTEGER PRIMARY KEY REFERENCES leagues(id));
 
 -- Naira amounts shown in a league's rules. A demo for now: nothing is collected or paid.

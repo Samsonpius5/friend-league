@@ -352,9 +352,9 @@ function drawNav() {
   const here = location.hash.split('/')[1] ?? '';
   const link = (path, name, text) => `<a href="#/${path}"${here === path ? ' aria-current="page"' : ''}>${icon(name)}<span>${text}</span></a>`;
   $('#nav').innerHTML = me
-    ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}${link('top', 'cup', 'Top players')}<a class="to-wallet bell" href="#/notifications"${here === 'notifications' ? ' aria-current="page"' : ''}></a><a class="to-wallet" href="#/wallet" aria-label="Your wallet"${here === 'wallet' ? ' aria-current="page"' : ''}>${icon('wallet')}<span>Wallet</span></a>${link('history', 'clock', 'History')}${menuGoal()}<button class="sound" data-sound="menu"></button><a class="me" href="#/account"${here === 'account' ? ' aria-current="page"' : ''}>${face(me)}<span>${safe(me)}</span></a>`
-    : `<a class="extra" href="#/explore">Discover</a><a class="extra" href="#/top">Top players</a><a href="#/login">Log in</a><a class="button small" href="#/signup">Sign up</a>`;
-  $('#tabs').innerHTML = me ? link('', 'home', 'Home') + link('explore', 'find', 'Discover') + link('new', 'add', 'Create') + link('top', 'cup', 'Top') + link('account', 'person', 'Account') : '';
+    ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}${link('top', 'cup', 'National League')}<a class="to-wallet bell" href="#/notifications"${here === 'notifications' ? ' aria-current="page"' : ''}></a><a class="to-wallet" href="#/wallet" aria-label="Your wallet"${here === 'wallet' ? ' aria-current="page"' : ''}>${icon('wallet')}<span>Wallet</span></a>${link('history', 'clock', 'History')}${menuGoal()}<button class="sound" data-sound="menu"></button><a class="me" href="#/account"${here === 'account' ? ' aria-current="page"' : ''}>${face(me)}<span>${safe(me)}</span></a>`
+    : `<a class="extra" href="#/explore">Discover</a><a class="extra" href="#/top">National League</a><a href="#/login">Log in</a><a class="button small" href="#/signup">Sign up</a>`;
+  $('#tabs').innerHTML = me ? link('', 'home', 'Home') + link('explore', 'find', 'Discover') + link('new', 'add', 'Create') + link('top', 'cup', 'National') + link('account', 'person', 'Account') : '';
   document.body.classList.toggle('tabbed', !!me);
   drawSound();
   drawBell();
@@ -853,7 +853,7 @@ TWO_COLUMNS.addEventListener('change', arrangeHome);
 
 let showing = 'all'; // which button is pressed on Home: all, playing or coming
 async function home() {
-  const [all, wallet, admin, news] = await Promise.all([api('/leagues'), api('/wallet'), role && api('/reports').catch(() => null), api('/news').catch(() => [])]);
+  const [all, wallet, admin, news, nation] = await Promise.all([api('/leagues'), api('/wallet'), role && api('/reports').catch(() => null), api('/news').catch(() => []), api('/national').catch(() => null)]);
   const games = all.filter((g) => !g.over);
   return () => {
     const todo = games.reduce((n, g) => n + g.todo, 0);
@@ -876,6 +876,7 @@ async function home() {
           ${unfinished.length > 3 ? `<p>And ${unfinished.length - 3} more below, marked in red.</p>` : ''}</section>` : ''}
         ${latest.slice(0, 1).map((n) => `<section class="card row between side"><p><strong>${safe(n.title)}</strong> ${safe(n.text)} ${latest.length > 1 ? `<a href="#/notifications">See all ${latest.length}</a>` : n.league ? `<a href="#/league/${n.league}">Open</a>` : ''}</p><span class="row">${remindButton(n)}<button class="quiet small" data-news="${n.id}">OK</button></span></section>`).join('')}
         <a class="card row between purse side" href="#/wallet"><span class="with-face"><span class="coin">${icon('wallet')}</span><span>Your wallet<span class="soft">Play money</span></span></span><strong data-count="${wallet.balance}">${naira(wallet.balance)}</strong></a>
+        ${nation ? nationalCard(nation) : ''}
         <section class="card side app-card" data-app="home" hidden><img src="/icon.svg" alt="" width="48" height="48"><div><strong>Get the app</strong><p>${APP_WORDS}</p><button class="small" data-get-app>Add it</button></div>
           <button class="plain clear" id="no-app" aria-label="Close this card">${icon('close')}</button></section>
         <div class="stack" id="games"></div>
@@ -938,34 +939,90 @@ async function myWallet() {
   };
 }
 
-async function topList() {
-  const { month, list, you } = await api('/top');
+const th = (n) => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th');
+const toPredict = (data) => data.matches.filter((m) => m.open && !m.mine);
+const dayName = (time) => new Date(time).toLocaleDateString('en-GB', { weekday: 'long' });
+
+// The way in from Home. It says what is left to do, or how you are doing.
+function nationalCard(data) {
+  const todo = data.ready ? toPredict(data) : [], you = data.weekend?.you;
+  const text = you && !todo.length ? `${plural(you.points, 'point')} this weekend` : data.ready ? `Weekend ${data.week} of 4` : 'New matches every Tuesday';
+  return `<a class="card row between purse side" href="#/top"><span class="with-face"><span class="coin blue">${icon('cup')}</span><span>National League<span class="soft">${text}</span></span></span>
+    ${todo.length ? `<span class="todo">${todo.length} to predict</span>` : you ? `<strong>${th(you.position)}</strong>` : ''}</a>`;
+}
+
+// The Comeboard National League: the same matches for everyone, every weekend.
+let nationalView = 'weekend'; // which table is showing: weekend or season
+async function national() {
+  const data = await api('/national');
+  for (const m of data.matches) if (m.mine) m.mine.username = me;
+  const { matches } = data, over = matches.every((m) => !m.open && !['IN_PLAY', 'PAUSED', 'TIMED', 'SCHEDULED'].includes(m.status));
   return () => {
-    page.innerHTML = hero('Top players', `${monthName(month)}, across every league.`) + `<div class="wide"><div class="wrap split">
-      <section class="card">${list.length ? `<ol class="ranks">${list.map((p) => `<li${p.you ? ' class="you"' : ''}><span class="place m${p.position}">${p.position}</span>
-          ${me ? playerLink(p) : `<span class="with-face">${face(p.username)}<span>${safe(p.username)}</span></span>`}<b>${p.points}</b></li>`).join('')}</ol>`
-        : '<div class="empty"><h2>No points yet this month</h2><p>The first finished match starts the list.</p></div>'}
-        ${you && !list.some((p) => p.you) ? `<p class="yours">You’re ${you.position ? `number ${you.position}` : 'outside the top 1,000'} with ${plural(you.points, 'point')}.</p>` : ''}</section>
-      <section class="card stack"><h2>How to get here</h2>
-        <p>Every match you predict adds its points. Each match counts once, using your first prediction, so joining more leagues with the same match doesn’t help.</p>
-        <p>The list starts again each month. The top three keep a trophy on their profile for good.</p></section></div></div>`;
+    const open = toPredict(data).length, you = data.weekend?.you, waiting = !data.ready || over;
+    const line = !me ? 'The same matches for everyone, every weekend. It’s free.' : open ? `You have ${plural(open, 'match')} left to predict.`
+      : waiting ? `New matches arrive on Tuesday.` : 'All your scores are in. Good luck!';
+    page.innerHTML = hero('National League', `${matches.length ? `<strong class="ended">Season ${data.season}, weekend ${data.week} of 4</strong><br>` : ''}${line}`,
+        me ? '' : '<div class="row"><a class="button" href="#/signup">Join for free</a></div>')
+      + `<div class="wide"><div class="wrap split league matches-first">
+        <aside class="stack"><section class="card stack" id="table"></section>
+          <section class="card stack"><h2>How it works</h2><ul class="how">
+            <li><b>Same matches</b><span>Everyone predicts the same games, Friday to Sunday.</span></li>
+            <li><b>Best 3 of 4</b><span>A season is 4 weekends. Your best 3 count, so you can miss one.</span></li>
+            <li><b>Secret scores</b><span>Nobody here can see or copy yours.</span></li>
+            <li><b>Top 3 win</b><span>They keep a trophy for good, once 10 people play a season.</span></li></ul></section>
+          <details class="card"><summary>How points work</summary>${points}<p class="soft">Same points? More exact scores wins, then more right goal differences, then more right winners.</p></details></aside>
+        <section class="stack"><h2>${data.ready || !matches.length ? 'This weekend' : 'Last weekend'}</h2>
+          ${matches.length ? `<form id="predict"><div class="stack">${matches.map((m) => drawMatch(me ? m : { ...m, open: false }, [], m.id, !me)).join('')}</div>
+            ${me && (open || matches.some(canEdit)) ? `<div class="bar row between"><span class="soft">Only you can see your scores</span><button>${open ? 'Save scores' : 'Save changes'}</button></div>` : ''}</form>`
+            : '<div class="card empty"><h2>The matches are on their way</h2><p>Every Tuesday, 10 of the weekend’s biggest games appear here.</p></div>'}</section></div></div>`;
+    const drawTable = () => {
+      const { list = [], you: mine } = data[nationalView === 'weekend' ? 'weekend' : 'all'] ?? {};
+      const pill = (id, text) => `<button class="pill" data-table="${id}" aria-pressed="${nationalView === id}">${text}</button>`;
+      $('#table').innerHTML = `<h2>Table</h2><div class="row stages" role="group" aria-label="Choose a table">${pill('weekend', 'This weekend')}${pill('season', 'Season')}</div>
+        ${list.length ? `<ol class="ranks">${list.map((p) => `<li${p.you ? ' class="you"' : ''}><span class="place${p.points && p.position < 4 ? ` m${p.position}` : ''}">${p.position}</span>
+            ${me ? playerLink(p) : `<span class="with-face">${face(p.username)}<span>${safe(p.username)}</span></span>`}${p.exact ? `<span class="soft">${p.exact} exact</span>` : ''}<b>${p.points}</b></li>`).join('')}</ol>`
+          : `<p>${data.players ? `<strong>${plural(data.players, 'player')} in.</strong> ` : ''}The table starts when the first match ends.</p>`}
+        ${mine && !list.some((p) => p.you) ? `<p class="yours">You’re ${th(mine.position)} of ${mine.players}, with ${plural(mine.points, 'point')}.</p>` : ''}`;
+      document.querySelectorAll('[data-table]').forEach((b) => { b.onclick = () => { nationalView = b.dataset.table; drawTable(); $(`[data-table=${nationalView}]`).focus(); }; });
+    };
+    drawTable();
+    keepFresh(data, national);
+    onSubmit('#predict', async () => {
+      const predictions = await readScores(matches, open);
+      if (!predictions) return;
+      const { saved, refused } = await api('/national', { predictions });
+      await show();
+      if (saved) cheer('save');
+      notice(`${plural(saved, 'score')} saved.` + (refused ? ` ${refused} not saved: it’s too close to kick-off.` : ''));
+    });
   };
 }
 
 async function player(name) {
-  const p = await api('/players/' + encodeURIComponent(name));
-  const label = (t) => t.kind === 'duel' ? `One-on-one win${t.name ? `: ${safe(t.name)}` : ''}`
-    : t.kind === 'month' ? `${PLACES[t.place]} on the whole site` : `${PLACES[t.place]} in ${t.name ? safe(t.name) : 'a private league'}`;
+  const p = await api('/players/' + encodeURIComponent(name)), { career: c } = p;
+  const label = (t) => t.kind === 'duel' ? `One-on-one win${t.name ? `: ${safe(t.name)}` : ''}` : t.kind === 'national' ? `National League, ${safe(t.name)}`
+    : t.kind === 'month' ? 'Best on the whole site' : t.name ? safe(t.name) : 'A private league';
+  // What it was won against. Older ones may not know any more.
+  const story = (t) => t.kind === 'month' ? monthName(t.name)
+    : [t.kind !== 'duel' && t.players && `<b>${th(t.place)} of ${plural(t.players, 'player')}</b>`, t.points && plural(t.points, 'point'), t.picks && plural(t.picks, 'match')].filter(Boolean).join(' · ') || `<b>${PLACES[t.place]} place</b>`;
+  const tile = (value, text) => `<li><b>${value}</b><span>${text}</span></li>`;
+  const rate = c.leagues >= 5 ? `${Math.round((c.won / c.leagues) * 100)}%` : '–';
   return () => {
     page.innerHTML = hero(`<span class="with-face">${face(p.username)}${safe(p.username)}</span>`,
-        `${plural(p.points, 'point')} this month, ${plural(p.exact, 'exact score')}.`) + `<div class="wide"><div class="wrap split">
+        p.national ? `<strong class="ended">${th(p.national.position)} of ${p.national.players}</strong> in the National League` : 'Not in the National League yet') + `<div class="wide"><div class="wrap split">
+      <div class="stack"><section class="card stack"><div class="level"><span class="shield">${c.level}</span><div><h2>${c.title}</h2><p class="soft">Level ${c.level}${c.left ? `, ${c.left} more for level ${c.level + 1}` : ', the highest there is'}</p></div></div>
+          <div class="places"><progress max="100" value="${Math.round(c.done * 100)}" aria-label="On the way to the next level"></progress></div>
+          <p class="soft">Levels show experience. Each match you predict gives 10, a finished league 20, and a full National League weekend 30.</p></section>
+        <section class="card stack"><h2>Record</h2><ul class="tiles">
+          ${tile(c.matches, 'Matches predicted')}${tile(c.exact, 'Exact scores')}${tile(c.leagues, 'Leagues finished')}${tile(c.won, 'Leagues won')}${tile(rate, 'Win rate')}${tile(p.best ? th(p.best.position) : '–', 'Best national finish')}</ul>
+          ${c.leagues < 5 ? '<p class="soft">The win rate shows after 5 finished leagues with 3 or more players.</p>' : ''}</section></div>
       <section class="card stack"><h2>Trophies</h2><ul class="cabinet">
         <li><b class="place m1">${p.first}</b>First</li><li><b class="place m2">${p.second}</b>Second</li>
         <li><b class="place m3">${p.third}</b>Third</li><li><b class="place">${p.duels}</b>One-on-one</li></ul>
-        <p class="soft">Leagues need 3 players for a winner’s trophy, and 5 for second and third.</p></section>
-      <section class="card stack"><h2>Latest wins</h2>${p.trophies.length ? `<ul class="wins">${p.trophies.map((t) => `<li><span class="place m${t.place}">${t.place}</span>
-        <span>${label(t)}<span class="soft">${t.kind === 'month' ? monthName(t.name) : new Date(t.time).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span></span></li>`).join('')}</ul>`
-        : `<p>${p.you ? 'Nothing yet. Win a league and it shows here.' : 'Nothing yet.'}</p>`}</section></div></div>`;
+        ${p.trophies.length ? `<ul class="wins">${p.trophies.map((t) => `<li><span class="place m${t.place}">${t.place}</span>
+        <span>${label(t)}<span class="soft">${story(t)}</span><span class="soft">${new Date(t.time).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span></span></li>`).join('')}</ul>`
+        : `<p>${p.you ? 'Nothing yet. Win a league and it shows here.' : 'Nothing yet.'}</p>`}
+        <p class="soft">Trophies stay for good. Leagues need 3 players for a winner’s trophy, and 5 for second and third.</p></section></div></div>`;
   };
 }
 
@@ -1171,6 +1228,15 @@ document.addEventListener('click', (e) => {
 
 // table: the league table, best player first. key: a name for this match's list.
 // watching: someone looking at a shared result, who never had anything to predict.
+// How everyone voted, in the National League. Shown once the match has started.
+function crowdBar({ crowd, home, away }) {
+  const all = crowd[0] + crowd[1] + crowd[2];
+  if (!all) return '';
+  const part = crowd.map((n) => Math.round((n / all) * 100));
+  return `<div class="crowd"><p class="soft">How everyone voted</p><ul><li><b>${part[0]}%</b>${safe(home)}</li><li><b>${part[1]}%</b>Draw</li><li><b>${part[2]}%</b>${safe(away)}</li></ul>
+    <svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="8" class="c-away"/><rect width="${part[0] + part[1]}" height="8" class="c-draw"/><rect width="${part[0]}" height="8" class="c-home"/></svg></div>`;
+}
+
 function drawMatch(m, table, key, watching = false) {
   const hasScore = m.homeScore !== null && m.awayScore !== null;
   const edit = canEdit(m), enter = (m.open && !m.mine) || edit;
@@ -1188,6 +1254,7 @@ function drawMatch(m, table, key, watching = false) {
     <div class="sides"><span>${badge(m.home)}${safe(m.home)}</span>${middle}<span>${badge(m.away)}${safe(m.away)}</span></div>
     ${!m.open && !m.mine && !watching ? '<p class="soft">You didn’t predict this one.</p>' : ''}
     ${edit ? `<p class="soft">Saved. You can change it until ${when(m.editUntil)}.</p>` : ''}
+    ${m.crowd ? crowdBar(m) : ''}
     ${picks.length ? `<div class="said-by"><ul class="picks">${picks.map(pick).join('')}</ul>
       ${rest > 0 ? `<button type="button" class="plain see-more" data-more-picks="${safe(key)}" aria-expanded="${opened.has(key)}">${moreText(key, rest)}</button>` : ''}</div>` : ''}</article>`;
 }
@@ -1390,20 +1457,8 @@ async function league(id) {
       await show();
     });
     onSubmit('#predict', async () => {
-      const predictions = [];
-      let late = 0;
-      for (const row of document.querySelectorAll('[data-match]')) {
-        const [home, away] = [...row.querySelectorAll('input')].map((i) => i.value.trim());
-        if ([...row.querySelectorAll('input')].every((i) => i.value.trim() === i.defaultValue)) continue;
-        if (!/^\d+$/.test(home) || !/^\d+$/.test(away)) {
-          row.querySelector('input').focus();
-          throw new Error('One match is missing a score. Fill in both sides, or clear it.');
-        }
-        predictions.push({ match: row.dataset.match, home: Number(home), away: Number(away) });
-        if (Date.now() >= data.matches.find((m) => m.id === row.dataset.match).editUntil) late++;
-      }
-      if (!predictions.length) throw new Error(open ? 'Fill in at least one score first.' : 'You haven’t changed any score.');
-      if (late && !await ask(`Save ${plural(predictions.length, 'score')}?`, `Kick-off is less than 30 minutes away for ${plural(late, 'match')}, so you can’t change ${late === 1 ? 'that score' : 'those scores'} after this.`, 'Save')) return;
+      const predictions = await readScores(data.matches, open);
+      if (!predictions) return;
       const { saved, refused } = await api(`/leagues/${data.id}/predictions`, { predictions });
       await show();
       if (saved) cheer('save');
@@ -1412,9 +1467,28 @@ async function league(id) {
   };
 }
 
+// Reads the scores typed into the matches on the page. Gives null if the player changes their mind.
+async function readScores(matches, open) {
+  const predictions = [];
+  let late = 0;
+  for (const row of document.querySelectorAll('[data-match]')) {
+    const [home, away] = [...row.querySelectorAll('input')].map((i) => i.value.trim());
+    if ([...row.querySelectorAll('input')].every((i) => i.value.trim() === i.defaultValue)) continue;
+    if (!/^\d+$/.test(home) || !/^\d+$/.test(away)) {
+      row.querySelector('input').focus();
+      throw new Error('One match is missing a score. Fill in both sides, or clear it.');
+    }
+    predictions.push({ match: row.dataset.match, home: Number(home), away: Number(away) });
+    if (Date.now() >= matches.find((m) => m.id === row.dataset.match).editUntil) late++;
+  }
+  if (!predictions.length) throw new Error(open ? 'Fill in at least one score first.' : 'You haven’t changed any score.');
+  if (late && !await ask(`Save ${plural(predictions.length, 'score')}?`, `Kick-off is less than 30 minutes away for ${plural(late, 'match')}, so you can’t change ${late === 1 ? 'that score' : 'those scores'} after this.`, 'Save')) return null;
+  return predictions;
+}
+
 // While a match is being played, gets the new scores every minute without a refresh.
 let freshTimer;
-function keepFresh(data) {
+function keepFresh(data, again = () => league(data.id)) {
   const drawn = visit;
   const playing = data.matches.some((m) => m.kickoff <= Date.now() + 60_000 && !['FINISHED', 'CANCELLED', 'AWARDED', 'POSTPONED'].includes(m.status));
   clearTimeout(freshTimer);
@@ -1423,9 +1497,9 @@ function keepFresh(data) {
     if (visit !== drawn) return;
     const busy = document.hidden || $('#confirm').open || $('.manage')?.open
       || [...document.querySelectorAll('#predict input')].some((i) => i.value !== i.defaultValue || i === document.activeElement);
-    if (busy) return keepFresh(data);
+    if (busy) return keepFresh(data, again);
     const y = scrollY;
-    try { const draw = await league(data.id); if (visit === drawn) { draw(); scrollTo(0, y); } } catch { keepFresh(data); }
+    try { const draw = await again(); if (visit === drawn) { draw(); scrollTo(0, y); } } catch { keepFresh(data, again); }
   }, 60_000);
 }
 
@@ -1496,7 +1570,7 @@ async function show(moved = false) {
       draw = await look(decodeURIComponent(id));
     } else if (name === 'result' && id) draw = await result(decodeURIComponent(id));
     else if (name === 'explore') draw = await explore();
-    else if (name === 'top') draw = await topList();
+    else if (name === 'top') draw = await national();
     else if (name === 'play') draw = gamePage;
     else if (name === 'signin-failed') throw new Error(`Signing in didn’t finish. Try again, or use your ${mail ? 'email' : 'username'} and password.`);
     else if (name === 'signin-exists') throw new Error('You already have an account with that email. Log in to it first, then connect this one on your Account page.');
@@ -1543,7 +1617,7 @@ document.addEventListener('visibilitychange', () => {
   cameBack = Date.now();
   if (newVersion && untouched()) return location.reload();
   navigator.serviceWorker?.getRegistration('/').then((x) => x?.update()).catch(() => {});
-  if (Date.now() - left > 60_000 && ready && untouched() && ['', 'league', 'notifications'].includes(location.hash.split('/')[1] ?? '')) show();
+  if (Date.now() - left > 60_000 && ready && untouched() && ['', 'league', 'top', 'notifications'].includes(location.hash.split('/')[1] ?? '')) show();
 });
 
 // sw.js keeps the site's files on the device, so it opens quickly. When there is a new version, it's used straight away

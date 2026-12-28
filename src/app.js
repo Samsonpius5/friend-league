@@ -4,7 +4,8 @@ import { addSamples, allBadges, COMPETITIONS, placeOf, randomGoals } from './mat
 import { isPushAddress, pushKey, sendPush } from './push.js';
 import { LOCK, isGone, newName, newsFor, someoneJoined, someoneLeft, someonePredicted } from './news.js';
 import { COUNTS_SQL, POINTS, rank, score, SCORE_SQL } from './scoring.js';
-import { monthOf, topPlayers } from './trophies.js';
+import { careerOf } from './levels.js';
+import { savePicks, showNational, standing } from './national.js';
 import { createSignIn } from './signin.js';
 import { balanceOf, callOff, deleteLeague, giveBack, isShort, MAX_BALANCE, payWinners, restoreLeague, stake, stateOf, withdraw } from './wallet.js';
 
@@ -60,6 +61,13 @@ function readLimit(value) {
   const most = /^\d+$/.test(String(value ?? '').trim()) ? Number(value) : NaN;
   if (!(most >= 2 && most <= MAX_MEMBERS)) throw new Problem(`Write how many players can be in the league, from 2 to ${MAX_MEMBERS}.`);
   return most;
+}
+
+function readPredictions(body) {
+  const list = Array.isArray(body.predictions) ? body.predictions.slice(0, MAX_MATCHES) : [];
+  if (!list.length) throw new Problem('Fill in at least one score first.');
+  if (!list.every((p) => p && isGoals(p.home) && isGoals(p.away))) throw new Problem('Scores must be whole numbers from 0 to 20.');
+  return list;
 }
 
 export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn(), siteOwner = '', get = fetch, mail = null, background = (work) => work }) {
@@ -220,6 +228,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const email = await emailOf(user.id);
       await db.batch([
         ...['sessions', 'identities', 'emails', 'recovery', 'devices', 'reminded', 'admins'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]),
+        ...['national_points', 'national_picks', 'national_finishes'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]), // a public list, so they leave it
         ['DELETE FROM email_codes WHERE email = ?', email],
         ['DELETE FROM email_sends WHERE email = ?', email],
         ['DELETE FROM failures WHERE username IN (?, ?)', email, user.username.toLowerCase()],
@@ -434,31 +443,32 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         ...(duel ? { cancelUntil: matches[0].kickoff - BET_STOP } : {}) } };
     },
 
-    // The best players this month across the whole site. Anyone can look.
-    'GET /api/top': async ({ user }) => {
-      const month = monthOf(clock());
-      const list = await topPlayers(db, month);
-      const mine = user && await db.get('SELECT points, exact FROM monthly WHERE month = ? AND user_id = ?', month, user.id);
-      // Counting stops at 1000, so this stays quick however many players there are.
-      const above = mine && (await db.get(`SELECT COUNT(*) n FROM (SELECT 1 FROM monthly WHERE month = ?
-        AND (points > ? OR (points = ? AND exact > ?)) LIMIT 1000)`, month, mine.points, mine.points, mine.exact)).n;
-      return { data: { month, list: list.map(({ id, ...p }) => ({ ...p, you: id === user?.id })),
-        you: mine ? { points: mine.points, position: above < 1000 ? above + 1 : null } : null } };
+    // The National League: this weekend's matches, your scores and both tables. Anyone can look. Nobody gets anyone else's scores.
+    'GET /api/national': async ({ user }) => ({ data: await showNational(db, user?.id, clock(), EDIT_STOP) }),
+
+    'POST /api/national': async ({ user, body }) => {
+      needs(user);
+      const list = readPredictions(body), saved = await savePicks(db, user.id, list, clock(), EDIT_STOP);
+      return { data: { saved, refused: list.length - saved } };
     },
 
     'GET /api/players/:id': async ({ user, id }) => {
       needs(user);
       const player = await db.get('SELECT id, username, created FROM users WHERE username = ?', id);
       if (!player) throw new Problem('No player has that username.', 404);
-      const counts = await db.get(`SELECT COALESCE(SUM(place = 1 AND source NOT LIKE 'duel:%'), 0) first,
-        COALESCE(SUM(place = 2), 0) second, COALESCE(SUM(place = 3), 0) third,
-        COALESCE(SUM(source LIKE 'duel:%'), 0) duels FROM trophies WHERE user_id = ?`, player.id);
-      const month = await db.get('SELECT points, exact FROM monthly WHERE month = ? AND user_id = ?', monthOf(clock()), player.id);
-      const trophies = await db.all(`SELECT source, place, name, time FROM trophies WHERE user_id = ?
-        ORDER BY time DESC LIMIT 20`, player.id);
-      return { data: { username: player.username, you: player.id === user.id, joined: player.created, ...counts,
-        points: month?.points ?? 0, exact: month?.exact ?? 0,
-        trophies: trophies.map((t) => ({ kind: t.source.split(':')[0], place: t.place, name: t.name, time: t.time })) } };
+      const round = await db.get('SELECT season FROM national_rounds ORDER BY friday DESC LIMIT 1');
+      const [counts, trophies, career, now, best] = await Promise.all([
+        db.get(`SELECT COALESCE(SUM(place = 1 AND source NOT LIKE 'duel:%'), 0) first,
+          COALESCE(SUM(place = 2), 0) second, COALESCE(SUM(place = 3), 0) third,
+          COALESCE(SUM(source LIKE 'duel:%'), 0) duels FROM trophies WHERE user_id = ?`, player.id),
+        db.all(`SELECT t.source, t.place, t.name, t.time, s.players, s.points, s.picks FROM trophies t LEFT JOIN trophy_stories s ON s.user_id = t.user_id AND s.source = t.source
+          WHERE t.user_id = ? ORDER BY t.time DESC LIMIT 20`, player.id),
+        careerOf(db, player.id),
+        round && standing(db, `season:${round.season}`, player.id),
+        db.get('SELECT season, position, players FROM national_finishes WHERE user_id = ? ORDER BY position, players DESC LIMIT 1', player.id)]);
+      return { data: { username: player.username, you: player.id === user.id, joined: player.created, ...counts, career,
+        national: now ? { ...now, season: round.season } : null, best: best ?? null,
+        trophies: trophies.map(({ source, ...t }) => ({ kind: source.split(':')[0], ...t })) } };
     },
 
     // Public leagues that can still be joined, a page at a time. Nobody can join from 30 minutes before the first match, so they leave then. One-on-ones are always private. Anyone can look, even logged out.
@@ -671,13 +681,9 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     'POST /api/leagues/:id/predictions': async ({ user, id, body }) => {
       needs(user);
       const league = await findLeague(id, user);
-      const list = Array.isArray(body.predictions) ? body.predictions.slice(0, MAX_MATCHES) : [];
-      if (!list.length) throw new Problem('Fill in at least one score first.');
-      if (!list.every((p) => p && isGoals(p.home) && isGoals(p.away))) {
-        throw new Problem('Scores must be whole numbers from 0 to 20.');
-      }
+      const list = readPredictions(body);
       // The database checks the times as it saves: new scores until kick-off, changes until 30 minutes before.
-      // "created" stays the same, so changing a score doesn't affect which league counts for Top players.
+      // "created" stays the same, so a match in several leagues still counts by its first prediction.
       const results = await db.batch(list.map((p) => [`INSERT INTO predictions
         SELECT x.league_id, ?, m.id, ?, ?, ? FROM league_matches x JOIN matches m ON m.id = x.match_id
         WHERE x.league_id = ? AND m.id = ? AND m.kickoff > ? AND m.status IN ('TIMED','SCHEDULED')

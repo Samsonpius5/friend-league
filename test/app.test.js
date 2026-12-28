@@ -9,6 +9,8 @@ import { tick } from '../src/tick.js';
 import worker from '../src/worker.js';
 import { rank, score, SCORE_SQL } from '../src/scoring.js';
 import { giveTrophies } from '../src/trophies.js';
+import { choose, fridayOf, runNational } from '../src/national.js';
+import { levelOf } from '../src/levels.js';
 import { createSignIn } from '../src/signin.js';
 import { payouts } from '../public/words.js';
 import { payWinners } from '../src/wallet.js';
@@ -319,7 +321,7 @@ test('signing up and logging in with an email', async () => {
   assert.deepEqual(await c('POST', '/email/code', { email: 'Ada@mail.com', reason: 'signup' }).then((r) => r.data), {}, 'the answer never says the email is taken');
   assert.equal(web.inbox.length, before + 2);
   assert.equal(web.inbox.at(-1).code, undefined, 'only the owner hears about it, without a code');
-  const text = JSON.stringify([(await b('GET', '/top')).data, (await b('GET', '/players/Ada')).data]);
+  const text = JSON.stringify([(await b('GET', '/national')).data, (await b('GET', '/players/Ada')).data]);
   assert.ok(!text.includes('mail.com'), 'other players never get an email address');
 });
 
@@ -680,7 +682,7 @@ test('the database scores exactly like the rules', async () => {
   }
 });
 
-test('trophies and the monthly list', async () => {
+test('trophies and their stories', async () => {
   const web = site();
   const names = ['Ada', 'Tobi', 'Kemi', 'Emeka', 'Zainab', 'Bola', 'Pat1', 'Pat2', 'Pat3', 'Pat4'];
   const all = names.map(() => web.player());
@@ -711,32 +713,30 @@ test('trophies and the monthly list', async () => {
   await giveTrophies(web.db, now);
   const see = async (name) => (await ada('GET', '/players/' + name)).data;
   const a = await see('ada'), t = await see('Tobi'), k = await see('Kemi');
-  assert.deepEqual([a.first, a.second, a.third, a.duels, a.points], [2, 0, 0, 0, 5], 'the match counts once, not three times');
-  assert.deepEqual([t.first, t.second, t.duels, t.points], [0, 1, 1, 3]);
+  assert.deepEqual([a.first, a.second, a.third, a.duels], [2, 0, 0, 0]);
+  assert.deepEqual([t.first, t.second, t.duels], [0, 1, 1]);
+  assert.deepEqual(a.trophies.map((x) => [x.kind, x.name, x.place, x.players, x.points, x.picks]).sort(), [['league', '', 1, 10, 5, 1], ['league', 'Cup', 1, 5, 5, 1]]);
+  // The match is in three of Ada's leagues, and counts once. Two of them had at least 3 players.
+  assert.deepEqual([a.career.matches, a.career.exact, a.career.leagues, a.career.won, a.career.level, a.career.title], [1, 1, 2, 2, 3, 'Rookie']);
+  assert.deepEqual([a.national, a.best], [null, null]);
   assert.deepEqual([k.third, k.duels], [1, 0]);
   assert.deepEqual(a.trophies.map((x) => x.name).sort(), ['', 'Cup'], 'private league names stay private');
   assert.equal((await see('Emeka')).trophies.length, 0);
   assert.equal((await ada('GET', '/players/nobody')).status, 404);
 
-  const top = (await web.player()('GET', '/top')).data;
-  assert.equal(top.month, '2027-01');
-  assert.deepEqual(top.list.slice(0, 3).map((p) => [p.position, p.username, p.points]), [[1, 'Ada', 5], [2, 'Tobi', 3], [3, 'Kemi', 1]]);
-  assert.deepEqual((await tobi('GET', '/top')).data.you, { points: 3, position: 2 });
   const league = async () => (await ada('GET', '/leagues/' + five)).data;
   assert.deepEqual([(await league()).format, (await league()).table[0].trophies], ['pairs', 2]);
 
-  await giveTrophies(web.db, Date.UTC(2027, 1, 3));
-  assert.equal((await see('Ada')).first, 2, 'seven scorers are too few for a monthly trophy');
-  await web.db.run("DELETE FROM settings WHERE name = 'last-month'");
-  await web.db.run("INSERT INTO monthly SELECT '2027-01', id, 1, 0 FROM users WHERE true ON CONFLICT DO NOTHING");
-  await giveTrophies(web.db, Date.UTC(2027, 1, 3));
-  await giveTrophies(web.db, Date.UTC(2027, 1, 3));
-  assert.equal((await see('Ada')).first, 3);
+  // Trophies from before stories existed get one too.
+  await web.db.run('DELETE FROM trophy_stories');
+  await web.db.run("DELETE FROM settings WHERE name = 'old-stories'");
+  for (let i = 0; i < 3; i++) await giveTrophies(web.db, now);
+  assert.deepEqual([(await see('ada')).trophies.map((x) => x.players).sort(), !!await web.db.get("SELECT 1 FROM settings WHERE name = 'old-stories'")], [[10, 5], true]);
   web.forward(70 * 86_400_000);
   const again = web.player();
   await again('POST', '/login', { username: 'Ada', key: 'a'.repeat(64) });
   assert.equal((await again('GET', '/leagues/' + five)).data.table[0].trophies, 0, 'the badge fades after 30 days');
-  assert.equal((await again('GET', '/players/Ada')).data.first, 3, 'the trophy does not');
+  assert.equal((await again('GET', '/players/Ada')).data.first, 2, 'the trophy does not');
 });
 
 test('amounts are agreed before joining and cannot move afterwards', async () => {
@@ -1542,4 +1542,127 @@ test('phones keep every file the site needs, each with its newest fingerprint', 
   const needed = (await readdir(new URL('../public/', import.meta.url))).filter((f) => /\.(js|css|svg)$/.test(f) && f !== 'sw.js').map((f) => '/' + f);
   assert.deepEqual(needed.filter((f) => !kept[f]), []);
   assert.match(await read('app.js'), /navigator\.serviceWorker\.register\('\/sw\.js'\)/);
+});
+
+test('the National League picks big matches, spread over the competitions', () => {
+  const m = (id, competition, home, away, kickoff = 1) => ({ id, competition, home, away, kickoff });
+  const many = ['Premier League', 'La Liga', 'Serie A', 'Bundesliga', 'Ligue 1'].flatMap((c) => [1, 2, 3, 4].map((n) => m(c + n, c, 'x', 'y', n)));
+  const count = (list) => list.reduce((n, x) => ({ ...n, [x.competition]: (n[x.competition] ?? 0) + 1 }), {});
+  assert.deepEqual(count(choose(many)), { 'Premier League': 3, 'La Liga': 2, 'Serie A': 2, Bundesliga: 2, 'Ligue 1': 1 });
+  const top = choose([...many, m('big', 'Premier League', 'Chelsea', 'Arsenal', 9), m('one', 'Premier League', 'Everton', 'Liverpool', 9)]);
+  assert.deepEqual(top.slice(0, 2).map((x) => x.id), ['big', 'one']);
+  // A winter break in Germany: the free places go to other matches, and never to a competition that isn't on the lists.
+  const without = choose([...many.filter((x) => x.competition !== 'Bundesliga'), m('w', 'World Cup', 'a', 'b')]);
+  assert.deepEqual([without.length, without.some((x) => x.id === 'w')], [10, false]);
+  assert.equal(choose(many.slice(0, 3)).length, 3);
+  const day = (d) => Date.UTC(2027, 0, d);
+  assert.deepEqual([fridayOf(day(1)), fridayOf(day(5) - 1), fridayOf(day(5)), fridayOf(day(8))], [day(1), day(1), day(8), day(8)], 'a new weekend begins on Tuesday');
+});
+
+test('the National League: secret scores, best 3 of 4 weekends, and trophies at the end', async () => {
+  const web = site(), H = 3_600_000, D = 24 * H, first = Date.UTC(2027, 0, 1);
+  const names = Array.from({ length: 11 }, (_, i) => 'Player' + i), all = names.map(() => web.player());
+  for (const [i, p] of all.entries()) await p('POST', '/signup', { username: names[i], key: 'a'.repeat(64) });
+  const [ada, tobi, kemi] = all, guest = web.player();
+  await web.db.run('DELETE FROM matches');
+  assert.deepEqual([(await guest('GET', '/national')).data.ready, (await guest('GET', '/national')).data.matches], [false, []]);
+  const kick = (w, i) => first + w * 7 * D + D + (12 + i % 3) * H; // Saturday afternoon
+  for (let w = 0; w < 5; w++) for (let i = 0; i < 6; i++) {
+    await web.db.run(`INSERT INTO matches VALUES (?, 'Premier League', ?, ?, ?, 'TIMED', NULL, NULL, 0)`, `w${w}-${i}`, 'Home' + i, 'Away' + i, kick(w, i));
+  }
+  await web.db.run(`INSERT INTO matches VALUES ('no-time', 'Premier League', 'Chelsea', 'Arsenal', ?, 'SCHEDULED', NULL, NULL, 0)`, kick(0, 0));
+  let now = first;
+  const at = (time) => { web.forward(time - now); now = time; };
+  const see = async (who = ada) => (await who('GET', '/national')).data;
+  const pick = (who, w, home, away, some = [0, 1, 2, 3, 4, 5]) => who('POST', '/national', { predictions: some.map((i) => ({ match: `w${w}-${i}`, home, away })) });
+  await runNational(web.db, now);
+  await runNational(web.db, now);
+  let page = await see();
+  assert.deepEqual([page.season, page.week, page.ready, page.matches.length, page.players], [1, 1, true, 6, 0], 'only matches with a confirmed time');
+
+  assert.equal((await pick(guest, 0, 1, 0)).status, 401);
+  assert.equal((await pick(ada, 0, 99, 0)).status, 400);
+  assert.deepEqual((await pick(ada, 1, 1, 0)).data, { saved: 0, refused: 6 }, 'next weekend is not open yet');
+  assert.deepEqual((await pick(ada, 0, 2, 0)).data, { saved: 6, refused: 0 });
+  await pick(tobi, 0, 3, 1);
+  await pick(kemi, 0, 0, 2, [0, 1]);
+  // Nobody gets anyone else's scores, or how many said what, before kick-off.
+  const secret = await see(tobi);
+  assert.equal(secret.players, 3);
+  assert.ok(secret.matches.every((m) => m.mine.home === 3 && !m.others.length && m.crowd === null));
+  assert.ok((await see(guest)).matches.every((m) => m.mine === null && m.crowd === null));
+
+  // The same times as in friends' leagues: changes until 30 minutes before, first scores until kick-off.
+  at(kick(0, 0) - 10 * 60_000);
+  assert.equal((await pick(ada, 0, 5, 5, [0])).data.saved, 0);
+  assert.equal((await pick(all[3], 0, 1, 0, [0])).data.saved, 1);
+  at(kick(0, 0) + 1);
+  assert.equal((await pick(all[4], 0, 1, 0, [0])).data.saved, 0);
+  await runNational(web.db, now);
+  assert.deepEqual((await see()).matches.find((m) => m.id === 'w0-0').crowd, [3, 0, 1], 'shown once it has started');
+
+  const finish = (w, home, away) => web.db.run(`UPDATE matches SET status = 'FINISHED', home_score = ?, away_score = ? WHERE id LIKE ?`, home, away, `w${w}-%`);
+  await web.db.run(`UPDATE matches SET status = 'IN_PLAY', home_score = 2, away_score = 0 WHERE id = 'w0-0'`);
+  await runNational(web.db, now);
+  assert.deepEqual((await see()).weekend.list, [], 'nothing counts before full time');
+  await finish(0, 1, 0);
+  await runNational(web.db, now);
+  await finish(0, 2, 0); // the result is corrected
+  await runNational(web.db, now);
+  page = await see();
+  assert.deepEqual(page.weekend.list.map((p) => [p.position, p.username, p.points]), [[1, 'Player0', 30], [2, 'Player1', 18], [3, 'Player3', 1], [4, 'Player2', 0]]);
+  assert.deepEqual([page.weekend.you, page.matches[0].mine.points], [{ position: 1, players: 4, points: 30, exact: 6, played: 1 }, 5]);
+  assert.deepEqual((await see(kemi)).weekend.you.position, 4);
+
+  // Three more weekends. Player1 misses none, and their worst one is left out. A match moved to another week doesn't count.
+  for (const [w, mine, theirs] of [[1, [0, 0], [2, 0]], [2, [2, 0], [2, 0]], [3, [2, 0], [0, 3]]]) {
+    at(first + w * 7 * D - 2 * D);
+    await runNational(web.db, now);
+    assert.equal((await see()).ready, false, 'with fewer than 10 matches it waits for more, until the day before');
+    at(first + w * 7 * D - D);
+    await runNational(web.db, now);
+    assert.equal((await see()).week, w + 1);
+    if (w !== 1) await pick(ada, w, ...mine);
+    await pick(tobi, w, ...theirs);
+    if (w === 2) for (const p of all.slice(4)) await pick(p, w, 5, 0);
+    if (w === 3) await web.db.run("UPDATE matches SET kickoff = kickoff + ? WHERE id = 'w3-0'", 5 * D);
+    at(kick(w, 2) + 2 * H);
+    await finish(w, 2, 0);
+    await runNational(web.db, now);
+  }
+  page = await see(tobi);
+  assert.deepEqual(page.all.list.slice(0, 2).map((p) => [p.username, p.points]), [['Player0', 85], ['Player1', 78]], '30+30+25, and 30+30+18 with the 0 left out');
+  assert.equal(page.all.you.played, 4);
+  assert.equal((await web.db.get('SELECT COUNT(*) n FROM trophies')).n, 0, 'the season is not over');
+
+  at(first + 3 * 7 * D + 5 * D);
+  await runNational(web.db, now);
+  await runNational(web.db, now);
+  const profile = (await ada('GET', '/players/Player0')).data;
+  assert.deepEqual([profile.first, profile.best, profile.trophies[0].kind, profile.trophies[0].name, profile.trophies[0].players, profile.trophies[0].points],
+    [1, { season: 1, position: 1, players: 11 }, 'national', 'Season 1', 11, 85]);
+  assert.deepEqual([profile.career.matches, profile.career.weekends], [18, 3]);
+  at(first + 4 * 7 * D - D);
+  await runNational(web.db, now);
+  assert.equal((await see()).season, 2, 'the next season has begun');
+  assert.deepEqual((await see()).all.list, []);
+
+  // Someone who deletes their account leaves the public list.
+  await tobi('POST', '/delete-account', { key: 'a'.repeat(64) });
+  assert.equal((await web.db.get("SELECT COUNT(*) n FROM national_points p JOIN users u ON u.id = p.user_id WHERE u.username LIKE 'deleted-%'")).n, 0);
+});
+
+test('levels grow with experience, and playing alone earns nothing', async () => {
+  assert.deepEqual([0, 10, 29, 30, 550, 3250, 12750, 28500, 49500, 10 ** 7].map((n) => { const l = levelOf(n); return `${l.level} ${l.title}`; }),
+    ['1 Rookie', '2 Rookie', '2 Rookie', '3 Rookie', '11 Regular', '26 Veteran', '51 All-Star', '76 Legend', '100 Legend', '100 Legend']);
+  assert.deepEqual([levelOf(20).left, levelOf(20).done], [10, 0.5]);
+  const { db, ada, tobi, matches, id, code } = await twoPlayers();
+  await ada('POST', `/leagues/${id}/predictions`, { predictions: [{ match: matches[0].id, home: 1, away: 0 }] });
+  const level = async () => (await ada('GET', '/players/Ada')).data.career.level;
+  await db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0 WHERE id = ?", matches[0].id);
+  assert.equal(await level(), 1, 'alone in the league');
+  await db.run("UPDATE matches SET status = 'TIMED', home_score = NULL, away_score = NULL WHERE id = ?", matches[0].id);
+  await tobi('POST', '/join', { code });
+  await db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0 WHERE id = ?", matches[0].id);
+  assert.equal(await level(), 2);
 });

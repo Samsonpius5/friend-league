@@ -86,8 +86,8 @@ export async function syncMatches(db, key, now = Date.now(), get = fetch) {
   const found = await ask(`dateFrom=${isoDay(now - 2 * DAY)}&dateTo=${isoDay(now + 7 * DAY)}`);
 
   // Catch up on league matches that finished while the site was switched off.
-  const old = await db.all(`SELECT DISTINCT m.id FROM matches m JOIN league_matches l ON l.match_id = m.id
-    WHERE m.id LIKE 'fd-%' AND m.kickoff < ? AND m.status NOT IN ('FINISHED','CANCELLED','AWARDED')
+  const old = await db.all(`SELECT m.id FROM matches m WHERE (EXISTS (SELECT 1 FROM league_matches WHERE match_id = m.id) OR EXISTS (SELECT 1 FROM national_matches WHERE match_id = m.id))
+    AND m.id LIKE 'fd-%' AND m.kickoff < ? AND m.status NOT IN ('FINISHED','CANCELLED','AWARDED')
     ORDER BY m.kickoff DESC LIMIT 20`, now - 2 * DAY);
   if (old.length) found.push(...await ask('ids=' + old.map((m) => m.id.slice(3)).join(',')));
 

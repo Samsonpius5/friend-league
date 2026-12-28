@@ -2,7 +2,7 @@
 
 // The site's own files, with a fingerprint of each one. scripts/stamp.js writes the fingerprints. Nothing about a player is kept here.
 const FILES = {
-  '/': '7db5bbc3a74d8af7', '/style.css': 'dbe8e49cceacfa28', '/app.js': 'e6bdf3f541911d62', '/words.js': '4ac217a06a04b060', '/game.js': 'e42748bc5d78ffb9', '/play.js': '295046c864ec0a11', '/card.js': '54a07726ee55399a', '/password.js': '79500b3dd30eee5b',
+  '/': '7db5bbc3a74d8af7', '/style.css': 'd92976339f7fc921', '/app.js': '07ba52d95b2eb0fe', '/words.js': '4ac217a06a04b060', '/game.js': 'e42748bc5d78ffb9', '/play.js': '295046c864ec0a11', '/card.js': '54a07726ee55399a', '/password.js': '79500b3dd30eee5b',
   '/manifest.json': 'dca65ae4cab76918', '/logo.svg': 'a20f7386fc7658d4', '/icon.svg': '73ea4111752859a7', '/pitch.svg': 'd4e7481c85f91f9c', '/icon-180.png': '87dcb5c32f91d620', '/icon-512.png': '46c9843e73423e3f',
 };
 const COPY = 'site-' + Object.values(FILES).join('');
