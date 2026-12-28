@@ -146,7 +146,21 @@ const price = (l) => (l.amounts?.[0] && isDuel(l) ? `You each put in ${naira(l.a
 // The price and the rule, for people who have not joined yet.
 const deal = (l) => [price(l), isDuel(l) ? l.about : rules.league.find((x) => x.format === l.format)?.text ?? l.about].filter(Boolean).join(' ');
 // What people want to know before they tap: how many are in, what it costs and how many matches.
-const facts = (l) => `<ul class="facts">${isDuel(l) ? (l.amounts?.[0] ? `<li><strong>${naira(l.amounts[0])}</strong> each (play money)</li>` : '') : `<li><strong>${l.members}</strong> ${l.members === 1 ? 'player' : 'players'}</li>
+const MOST_PLAYERS = 100; // the same number as MAX_MEMBERS in src/app.js
+// Where someone writes how many players fit in their league. It can't go above the highest number.
+const limitBox = (now = '') => `<label>How many players?<input name="most" id="most" inputmode="numeric" autocomplete="off" maxlength="3" placeholder="For example 10" value="${now}" aria-describedby="most-help" required></label>
+  <p class="soft" id="most-help">The most people that can be in this league, you included. When it’s full, nobody else can join. Choose from 2 to ${MOST_PLAYERS}.</p>`;
+function watchLimit() {
+  const box = $('#most');
+  let last = box.value;
+  box.oninput = () => {
+    const now = box.value.replace(/\D/g, '');
+    const high = Number(now) > MOST_PLAYERS;
+    if (high) notice(`The most is ${MOST_PLAYERS} players.`);
+    box.value = last = high ? last : now;
+  };
+}
+const facts = (l) => `<ul class="facts">${isDuel(l) ? (l.amounts?.[0] ? `<li><strong>${naira(l.amounts[0])}</strong> each (play money)</li>` : '') : `<li>${l.most < MOST_PLAYERS ? `<strong>${l.members} of ${l.most}</strong> players` : `<strong>${l.members}</strong> ${l.members === 1 ? 'player' : 'players'}`}</li>
   <li>${l.amounts?.[0] ? `<strong>${naira(l.amounts[0])}</strong> each (play money)` : '<strong>Free</strong>'}</li>`}<li><strong>${l.matches}</strong> ${l.matches === 1 ? 'match' : 'matches'}</li></ul>`;
 const PAY = `${pay.how} ${pay.demo} 18+ only.`;
 const terms = (format) => `${format === 'own' ? pay.own : ties(format)} ${PAY}`;
@@ -681,7 +695,7 @@ async function look(code) {
     page.innerHTML = hero(duel ? `${safe(l.owner)} wants to bet with you` : safe(l.name), [duel ? safe(l.name) : `Started by ${safe(l.owner)}`, l.about && safe(l.about), deal({ ...l, about: '' })].filter(Boolean).join('<br>'), timing(time))
       + `<div class="wide"><div class="wrap split league matches-first">
         <aside class="stack">
-          <section class="card stack"><h2>${duel ? 'Who you’re betting with' : plural(l.members, 'player')}</h2><p class="names">${l.players.map((p) => (me ? playerLink(p) : `<span class="with-face">${face(p.username)}${safe(p.username)}</span>`)).join('')}</p></section>
+          <section class="card stack"><h2>${duel ? 'Who you’re betting with' : l.most < MOST_PLAYERS ? `${l.members} of ${l.most} players` : plural(l.members, 'player')}</h2><p class="names">${l.players.map((p) => (me ? playerLink(p) : `<span class="with-face">${face(p.username)}${safe(p.username)}</span>`)).join('')}</p></section>
           ${money({ ...l, table: duel ? [...l.players, {}] : l.players, over: false, staked: false })}
           ${duel ? `<section class="card"><p>You both predict the score, and more points wins. ${Date.now() < l.cancelUntil ? 'You can take your money back until 30 minutes before the first match.' : 'The first match starts in less than 30 minutes, so you can’t take your money back after this.'}</p></section>` : ''}
           ${!duel && !l.closed ? lockRule(time.first - 30 * 60_000, !!amount) : ''}
@@ -998,19 +1012,20 @@ async function create(kind, old) {
       ${again.length ? `<section class="card stack"><h2>Playing again</h2><p class="names">${again.map((n) => `<span class="with-face">${face(n)}${safe(n)}</span>`).join('')}</p>
         <p class="soft">${duel ? 'Send them the link once it’s made, so they can accept the new bet.' : 'They’re added for you, and will see it on their home page. If you set an amount, send them the link instead, so everyone agrees first.'}</p></section>` : ''}
       ${duel ? '' : `<fieldset class="card stack"><legend><h2>Who can join?</h2></legend>
-        <p class="soft">You can change this later, until 30 minutes before the first match.</p>${whoCanJoin(false)}</fieldset>`}</div>
+        <p class="soft">You can change this later, until 30 minutes before the first match.</p>${whoCanJoin(false)}${limitBox(last?.most)}</fieldset>`}</div>
       <div class="row between"><h2>Pick the matches</h2>${samples ? '<span class="soft">Made-up sample matches</span>' : ''}</div>
       ${matches.length ? '<div id="picker" class="stack"></div>' : '<p class="card empty">No matches to pick yet. Check back soon.</p>'}
       <div class="bar row between"><strong id="count">0 matches picked</strong><button>${last ? 'Start next round' : duel ? 'Create challenge' : 'Create league'}</button></div>
     </form></div>`;
     const picked = new Set();
+    if (!duel) watchLimit();
     if (matches.length) matchPicker($('#picker'), matches, picked, () => { $('#count').textContent = plural(picked.size, 'match') + ' picked'; });
     onSubmit('#new', async (form) => {
       const rule = readRule(kind);
       if (!picked.size) throw new Error('Pick at least one match.');
       if (!await afford(rule.amounts?.[0])) return;
       go('/league/' + (await api('/leagues', {
-        kind, rematch: last?.id, name: form.name, ...rule, public: form.who === 'public', matches: [...picked] })).id);
+        kind, rematch: last?.id, name: form.name, ...rule, public: form.who === 'public', most: form.most, matches: [...picked] })).id);
     });
   };
 }
@@ -1104,6 +1119,7 @@ async function league(id) {
     const open = data.matches.filter((m) => m.open && !m.mine).length;
     const canPlay = data.owner && data.matches.some((m) => m.sample && m.status === 'TIMED');
     const canInvite = data.matches.every((m) => m.kickoff > Date.now()) && (duel || Date.now() < data.lockedFrom) && (!duel || data.table.length < 2);
+    const full = !duel && data.table.length >= data.most;
     const started = data.matches.some((m) => m.kickoff <= Date.now());
     const late = data.table.filter((p) => !p.you && p.missing), LATE_SHOWN = 5;
     const lateRow = (p) => `<li><span class="with-face">${face(p.username)}<span>${safe(p.username)}<span class="soft">${p.predicted ? `${plural(p.missing, 'match')} left` : 'Nothing picked yet'}</span></span></span>
@@ -1124,14 +1140,16 @@ async function league(id) {
       + `<div class="wide"><div class="wrap split league${open || duel ? ' matches-first' : ''}">
         ${data.owner && canInvite && !duel ? `<fieldset class="card stack join-rule" id="who"><legend><h2>${openTo(data.public)}</h2></legend>
           <div class="choices">${whoCanJoin(data.public)}</div>
-          <p class="soft">You can switch until ${when(data.lockedFrom)}. Anyone already in stays in.</p></fieldset>` : ''}
+          <p class="soft">You can switch until ${when(data.lockedFrom)}. Anyone already in stays in.</p></fieldset>
+          <form class="card stack join-rule" id="limit"><h2>${full ? 'Your league is full' : `${data.table.length} of ${data.most} players are in`}</h2>${limitBox(data.most)}<div><button class="quiet">Save the number</button></div></form>` : ''}
         <aside class="stack">${treats(data)}${money(data)}${duel && !hasResults ? '' : `<section class="card"><h2>${data.over ? 'Final table' : 'Table'}</h2>
           <div class="grid"><table><thead><tr><th>#</th><th>Player</th><th>PTS</th><th>EXT</th><th>DIF</th><th>WIN</th><th>WRG</th></tr></thead><tbody>
           ${data.table.map((p) => `<tr${p.you ? ' class="you"' : ''}><td><span class="place${p.points && p.position <= ({ top3: 3, pairs: 2, split2: 2, split3: 3 }[data.format] ?? 1) ? ` m${p.position}` : ''}">${p.position}</span></td><td>${playerLink(p)}</td><td>${p.points}</td><td>${p.exact}</td><td>${p.difference}</td><td>${p.winner}</td><td>${p.wrong}</td></tr>`).join('')}</tbody></table></div>
           ${key}
           ${data.matches.some((m) => ['IN_PLAY', 'PAUSED'].includes(m.status)) ? '<p class="soft"><strong>A match is being played.</strong> Its points are added at full time.</p>' : ''}
           <p class="soft">${ties(duel ? 'duel' : data.amounts ? data.format : '')}</p></section>`}
-          ${canInvite ? `<section class="invite"><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2><output>${safe(data.code)}</output>
+          ${canInvite && full ? `<section class="card"><h2>This league is full</h2><p>All ${data.most} places are taken, so nobody else can join.${data.owner ? ' To invite more people, choose a higher number of players.' : ''}</p></section>` : ''}
+          ${canInvite && !full ? `<section class="invite"><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2><output>${safe(data.code)}</output>
             <div class="row"><a class="button" href="https://wa.me/?text=${encodeURIComponent(message)}" target="_blank" rel="noopener">Share on WhatsApp</a>
             <button class="ghost" id="copy">Copy link</button></div></section>` : ''}
           ${late.length ? `<section class="card stack"><h2>Still to predict</h2><ul class="lines late">${late.slice(0, LATE_SHOWN).map(lateRow).join('')}</ul>
@@ -1213,7 +1231,15 @@ async function league(id) {
       await api(`/leagues/${data.id}/remove`, { username: me });
       go('/');
     });
-    if (canInvite) $('#copy').onclick = () => copy(link, 'Link copied.');
+    if ($('#limit')) {
+      watchLimit();
+      onSubmit('#limit', async (form) => {
+        const { most } = await api(`/leagues/${data.id}/limit`, { most: form.most });
+        await show();
+        notice(`Saved. Up to ${most} players can be in this league.`);
+      });
+    }
+    if (canInvite && !full) $('#copy').onclick = () => copy(link, 'Link copied.');
     if ($('#who')) $('#who').onchange = async (e) => {
       const box = $('#who'), want = e.target.value === 'public';
       box.disabled = true; // one change at a time

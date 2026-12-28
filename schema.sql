@@ -77,6 +77,9 @@ CREATE TABLE IF NOT EXISTS league_info (
 );
 CREATE INDEX IF NOT EXISTS league_info_public ON league_info(public);
 
+-- How many players a league can have, with the person who made it. Leagues made before this table existed have no row: they can have 100.
+CREATE TABLE IF NOT EXISTS league_limits (league_id INTEGER PRIMARY KEY REFERENCES leagues(id), most INTEGER NOT NULL);
+
 -- Recovery codes for forgotten passwords. Scrambled, so they cannot be read back.
 CREATE TABLE IF NOT EXISTS recovery (
   user_id INTEGER PRIMARY KEY REFERENCES users(id),

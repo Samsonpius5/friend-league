@@ -75,6 +75,8 @@ function site(options = {}) {
   const player = () => {
     const jar = {};
     return async (method, path, body, type = 'application/json') => {
+      // A league needs a player limit. Tests that don't care about it get the highest one.
+      if (method === 'POST' && path === '/leagues' && body && !('most' in body)) body = { ...body, most: 100 };
       const r = await app(new Request('http://site/api' + path, {
         method, headers: { cookie: Object.entries(jar).map((c) => c.join('=')).join('; '), 'content-type': type }, body: body && JSON.stringify(body) }));
       if (r.headers.get('set-cookie')) {
@@ -1479,4 +1481,39 @@ test('someone who joins just before a countdown notice gets 30 minutes, and only
   assert.deepEqual(await about(first - 220 * MIN, window), [180], 'the countdown is close, so just that one');
   assert.deepEqual(await about(first - 210 * MIN, window), [180]);
   assert.deepEqual(await about(first - 10 * HOUR, window), [180]);
+});
+
+test('the creator chooses how many players fit, up to 100', async () => {
+  const { ada, tobi, matches, ...web } = await twoPlayers();
+  const [kemi, bola] = [web.player(), web.player()];
+  await kemi('POST', '/signup', { username: 'Kemi', key: 'c'.repeat(64) });
+  await bola('POST', '/signup', { username: 'Bola', key: 'd'.repeat(64) });
+  const make = (most, more) => ada('POST', '/leagues', { name: 'Small', public: true, matches: matches.map((m) => m.id), most, ...more });
+  for (const wrong of [undefined, '', 'ten', 0, 1, 101, 1000, -5, 9.5, '1e1']) assert.equal((await make(wrong)).status, 400, String(wrong));
+  for (const fine of [2, 99, '100']) assert.equal((await make(fine)).status, 200, String(fine));
+  assert.equal((await make(undefined, { kind: 'duel', amounts: [500] })).status, 200, 'a one-on-one has no limit to choose');
+
+  const { id } = (await make(3)).data, { code } = (await ada('GET', '/leagues/' + id)).data;
+  const listed = async () => (await bola('GET', '/explore')).data.find((l) => l.code === code);
+  assert.deepEqual([(await listed()).members, (await listed()).most], [1, 3]);
+  for (const who of [tobi, kemi]) assert.equal((await who('POST', '/join', { code })).status, 200);
+  assert.equal((await bola('POST', '/join', { code })).data.error, 'This league is full.', 'the creator counts');
+  assert.equal((await bola('GET', '/invite/' + code)).data.closed, 'This league is full.');
+  assert.equal(await listed(), undefined, 'a full one leaves Discover');
+
+  const limit = async (who, most) => (await who('POST', `/leagues/${id}/limit`, { most })).status;
+  assert.deepEqual([await limit(tobi, 50), await limit(ada, 2), await limit(ada, 101)], [403, 400, 400], 'only the creator, and never fewer than are in');
+  assert.equal(await limit(ada, 4), 200);
+  assert.ok(await listed());
+  assert.equal((await bola('POST', '/join', { code })).status, 200);
+  assert.equal((await ada('GET', '/leagues/' + id)).data.most, 4);
+
+  const [old] = (await ada('GET', '/leagues')).data.filter((l) => l.id === id);
+  assert.deepEqual([old.members, old.most], [4, 4]);
+  web.forward(Math.min(...matches.map((m) => m.kickoff)) - LOCK - Date.UTC(2027, 0, 1));
+  assert.equal(await limit(ada, 10), 400, 'too late');
+  for (const m of matches) await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0 WHERE id = ?", m.id);
+  const next = (await ada('GET', '/matches')).data.slice(0, 1).map((m) => m.id);
+  const again = (most) => ada('POST', '/leagues', { name: 'Round 2', rematch: id, matches: next, most });
+  assert.deepEqual([(await again(3)).status, (await again(4)).status], [400, 200], 'the same players must fit');
 });

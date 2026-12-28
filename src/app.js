@@ -9,7 +9,7 @@ import { createSignIn } from './signin.js';
 import { balanceOf, callOff, deleteLeague, giveBack, isShort, MAX_BALANCE, payWinners, restoreLeague, stake, stateOf, withdraw } from './wallet.js';
 
 const MAX_MATCHES = 30;
-const MAX_MEMBERS = 100;
+const MAX_MEMBERS = 100; // the highest limit someone can choose for a league. Also change MOST_PLAYERS in public/app.js
 const SESSION_LENGTH = 30 * 86_400_000;
 const SIGN_IN_TIME = 15 * 60_000; // to finish signing in with Google or Facebook
 
@@ -53,6 +53,14 @@ function readBet(amounts) {
   return readAmounts('winner', amounts);
 }
 const AMOUNTS = '(SELECT json_array(first, second) FROM league_amounts WHERE league_id = l.id) amounts';
+const MOST = `COALESCE((SELECT most FROM league_limits WHERE league_id = l.id), ${MAX_MEMBERS}) most`;
+
+// How many players a league can have, with the person who made it. Everyone who makes a league has to choose.
+function readLimit(value) {
+  const most = /^\d+$/.test(String(value ?? '').trim()) ? Number(value) : NaN;
+  if (!(most >= 2 && most <= MAX_MEMBERS)) throw new Problem(`Write how many players can be in the league, from 2 to ${MAX_MEMBERS}.`);
+  return most;
+}
 
 export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn(), siteOwner = '', get = fetch, mail = null, background = (work) => work }) {
   const runsSite = (user) => !!user && !!siteOwner && user.username.toLowerCase() === siteOwner.trim().toLowerCase();
@@ -399,7 +407,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const league = await db.get(`SELECT l.id, l.name, u.username owner, ${AMOUNTS},
         EXISTS (SELECT 1 FROM members WHERE league_id = l.id AND user_id = ?) joined, COALESCE(i.kind, 'league') kind, COALESCE(i.about, '') about,
         (SELECT format FROM league_rules WHERE league_id = l.id) format,
-        (SELECT COUNT(*) FROM members WHERE league_id = l.id) members,
+        (SELECT COUNT(*) FROM members WHERE league_id = l.id) members, ${MOST},
         (SELECT COUNT(*) FROM league_matches WHERE league_id = l.id) matches,
         EXISTS (SELECT 1 FROM banned WHERE league_id = l.id AND user_id = ?) banned,
         EXISTS (SELECT 1 FROM paid_leagues WHERE league_id = l.id) ended,
@@ -414,7 +422,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
             : isOver(matches) ? 'This league is over.'
               : started && duel ? 'This challenge has already started, so nobody can accept it now.'
                 : !duel && clock() >= matches[0].kickoff - LOCK ? 'It\u2019s less than 30 minutes to the first match, or it has started, so nobody can join now.'
-                  : league.members >= MAX_MEMBERS ? 'This league is full.' : null;
+                  : league.members >= league.most ? 'This league is full.' : null;
       const secret = (duel && closed) || deleted; // a bet that is taken or over is nobody else's business
       return { data: { ...shown, amounts: JSON.parse(league.amounts), joined: !!league.joined, ended: !!ended, closed,
         ...(league.joined ? { id: number } : {}),
@@ -464,7 +472,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
           + CASE WHEN created > ? THEN 5 ELSE 0 END + CASE WHEN next < ? THEN 3 ELSE 0 END score FROM (
         SELECT l.id, l.name, l.code, l.created, u.username owner, l.owner_id = ? mine, i.kind, i.about, ${AMOUNTS},
           (SELECT format FROM league_rules WHERE league_id = l.id) format,
-          (SELECT COUNT(*) FROM members WHERE league_id = l.id) members,
+          (SELECT COUNT(*) FROM members WHERE league_id = l.id) members, ${MOST},
           (SELECT COUNT(DISTINCT user_id) FROM predictions WHERE league_id = l.id AND user_id != l.owner_id) active,
           (SELECT COUNT(*) FROM members WHERE league_id = l.id AND user_id != l.owner_id AND joined > ?) fresh,
           COUNT(*) matches, MIN(m.kickoff) first, MAX(m.kickoff) end,
@@ -479,10 +487,10 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
           AND NOT EXISTS (SELECT 1 FROM suspended WHERE user_id = l.owner_id)
           AND (SELECT COUNT(*) FROM reports WHERE league_id = l.id AND user_id = 0 AND handled = 0) < ?
         GROUP BY l.id)
-        WHERE first > ? AND last > ? AND members < ?
+        WHERE first > ? AND last > ? AND members < most
         ORDER BY mine DESC, score DESC, created DESC, id DESC LIMIT ? OFFSET ?`,
         now - DAY, now + DAY, me, now - 2 * DAY, now, me, me, me, REPORTS_TO_HIDE,
-        now + LOCK, now, MAX_MEMBERS, DISCOVER_PAGE, skip);
+        now + LOCK, now, DISCOVER_PAGE, skip);
       return { data: list.map(({ id, mine, score, active, fresh, ...l }) => ({ ...l, amounts: JSON.parse(l.amounts), ...(mine ? { mine: true, id } : {}) })) };
     },
 
@@ -505,7 +513,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const list = await db.all(`SELECT l.id, l.name, COALESCE(i.about, '') about, ${AMOUNTS}, COALESCE(i.kind, 'league') kind, COALESCE(i.public, 0) public,
         (SELECT u.username FROM members o JOIN users u ON u.id = o.user_id
           WHERE i.kind = 'duel' AND o.league_id = l.id AND o.user_id != me.user_id) opponent,
-        (SELECT COUNT(*) FROM members WHERE league_id = l.id) members,
+        (SELECT COUNT(*) FROM members WHERE league_id = l.id) members, ${MOST},
         (SELECT COUNT(*) FROM league_matches WHERE league_id = l.id) matches,
         (SELECT COUNT(*) FROM league_matches x JOIN matches m ON m.id = x.match_id
           WHERE x.league_id = l.id AND m.kickoff > ? AND m.status IN ('TIMED','SCHEDULED')
@@ -587,6 +595,10 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const amounts = duel ? readBet(body.amounts) : readAmounts(format, body.amounts);
       const ids = [...new Set(Array.isArray(body.matches) ? body.matches.map(String) : [])];
       if (name.length < 2) throw new Problem(`Give your ${kind === 'duel' ? 'challenge' : 'league'} a name.`);
+      const most = duel ? null : readLimit(body.most);
+      if (old && !duel && !amounts && (await db.get('SELECT COUNT(*) n FROM members WHERE league_id = ?', old.id)).n > most) {
+        throw new Problem('The same players are added for you, and there are more of them than that. Choose a higher number of players.');
+      }
       if (!ids.length) throw new Problem('Pick at least one match.');
       if (ids.length > MAX_MATCHES) throw new Problem(`Pick at most ${MAX_MATCHES} matches.`);
       const found = await db.all(`SELECT * FROM matches WHERE id IN (${ids.map(() => '?')})`, ...ids);
@@ -599,6 +611,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         ['INSERT INTO leagues (name, code, owner_id, created) VALUES (?, ?, ?, ?)', name, code, user.id, clock()],
         [`INSERT INTO members SELECT id, owner_id, created FROM leagues WHERE code = ?`, code],
         ['INSERT INTO league_info SELECT id, ?, ?, ? FROM leagues WHERE code = ?', kind, !duel && body.public === true ? 1 : 0, about, code],
+        ...(most ? [['INSERT INTO league_limits SELECT id, ? FROM leagues WHERE code = ?', most, code]] : []),
         ...(format ? [['INSERT INTO league_rules SELECT id, ? FROM leagues WHERE code = ?', format, code]] : []),
         ...(amounts ? [['INSERT INTO league_amounts SELECT id, ?, ? FROM leagues WHERE code = ?', ...amounts, code], stake(user.id, code, amounts[0], clock())] : []),
         // With an amount, everyone has to agree again by joining, so nobody is added for them.
@@ -616,7 +629,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
 
     'POST /api/join': async ({ user, body }) => {
       needs(user);
-      const league = await db.get(`SELECT l.id, l.code, i.kind, (SELECT first FROM league_amounts WHERE league_id = l.id) amount
+      const league = await db.get(`SELECT l.id, l.code, i.kind, ${MOST}, (SELECT first FROM league_amounts WHERE league_id = l.id) amount
         FROM leagues l LEFT JOIN league_info i ON i.league_id = l.id WHERE l.code = ?`, String(body.code ?? '').trim().toUpperCase());
       if (!league) throw new Problem('No league has that code. Check it with your friend.', 404);
       if (await isMember(league.id, user)) return { data: { id: league.id } };
@@ -642,7 +655,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         [`INSERT INTO members SELECT ?, ?, ? WHERE
           (SELECT COUNT(*) FROM members WHERE league_id = ?) < ?
           AND NOT EXISTS (SELECT 1 FROM paid_leagues WHERE league_id = ?) ON CONFLICT DO NOTHING`,
-          league.id, user.id, clock(), league.id, duel ? 2 : MAX_MEMBERS, league.id],
+          league.id, user.id, clock(), league.id, duel ? 2 : league.most, league.id],
         ...(staked && league.amount ? [stake(user.id, league.code, league.amount, clock())] : []),
       ]);
       if (!await isMember(league.id, user)) throw new Problem(duel ? 'Someone has already accepted this challenge.' : 'This league is full.');
@@ -689,6 +702,20 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       await db.run(`INSERT INTO league_info (league_id, kind, public) VALUES (?, 'league', ?)
         ON CONFLICT(league_id) DO UPDATE SET public = excluded.public`, league.id, on);
       return { data: { public: !!on } };
+    },
+
+    // The owner can change how many players fit until nobody can join any more, but never to fewer than are already in.
+    'POST /api/leagues/:id/limit': async ({ user, id, body }) => {
+      needs(user);
+      const league = await findLeague(id, user);
+      if (league.owner_id !== user.id) throw new Problem('Only the person who made this can do that.', 403);
+      if (league.kind === 'duel') throw new Problem('A one-on-one is always for two people.');
+      if (clock() >= (await matchesOf(league.id))[0].kickoff - LOCK) throw new Problem('It\u2019s less than 30 minutes to the first match, or it has started, so this can\u2019t change now.');
+      const most = readLimit(body.most);
+      const { changes } = await db.run(`INSERT INTO league_limits SELECT ?, ? WHERE (SELECT COUNT(*) FROM members WHERE league_id = ?) <= ?
+        ON CONFLICT DO UPDATE SET most = excluded.most`, league.id, most, league.id, most);
+      if (!changes) throw new Problem('More players than that are already in, so choose a higher number.');
+      return { data: { most } };
     },
 
     // The owner can change the rules until the first match starts, so nobody changes them halfway.
@@ -1008,7 +1035,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
 
   async function findLeague(id, user) {
     const league = await db.get(`SELECT l.*, COALESCE(i.kind, 'league') kind, COALESCE(i.public, 0) public,
-      COALESCE(i.about, '') about, ${AMOUNTS},
+      COALESCE(i.about, '') about, ${AMOUNTS}, ${MOST},
       (SELECT format FROM league_rules WHERE league_id = l.id) format FROM leagues l LEFT JOIN league_info i ON i.league_id = l.id WHERE l.id = ?`, Number(id) || 0);
     if (!league || !await isMember(league.id, user)) {
       if (league && await db.get('SELECT 1 FROM deleted_leagues d, json_each(d.members) m WHERE d.league_id = ? AND m.value->>0 = ?', league.id, user.id)) {
@@ -1048,7 +1075,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     for (const p of players.values()) p.wrong = finished - p.exact - p.difference - p.winner;
     return {
       id: league.id, name: league.name, code: league.code, owner: league.owner_id === user.id,
-      kind: league.kind, public: !!league.public, about: league.about, format: league.format, amounts: JSON.parse(league.amounts),
+      kind: league.kind, public: !!league.public, about: league.about, most: league.most, format: league.format, amounts: JSON.parse(league.amounts),
       lockedFrom: matches[0].kickoff - BET_STOP,
       renamed: await db.get(`SELECT r.old, r.time, u.username, (SELECT COUNT(*) FROM renames WHERE league_id = r.league_id) times
         FROM renames r JOIN users u ON u.id = r.user_id WHERE r.league_id = ? ORDER BY r.id DESC LIMIT 1`, league.id) ?? null,
