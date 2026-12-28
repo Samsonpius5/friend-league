@@ -164,11 +164,10 @@ function watchLimit() {
 const FEW_LEFT = 3; // from here the words turn red
 function places(l) {
   const left = Math.max(0, l.most - l.members);
-  return `<div class="places${left <= FEW_LEFT ? ' few' : ''}"><span class="row between"><strong>${l.members} of ${l.most} players in</strong><b>${left ? `${left <= FEW_LEFT ? 'Only ' : ''}${plural(left, 'place')} left` : 'Full'}</b></span>
+  return `<div class="places${!left ? ' filled' : left <= FEW_LEFT ? ' few' : ''}"><span class="row between"><strong>${l.members} of ${l.most} players in</strong><b>${left ? `${left <= FEW_LEFT ? 'Only ' : ''}${plural(left, 'place')} left` : 'Full'}</b></span>
     <progress max="${l.most}" value="${l.members}" aria-hidden="true"></progress></div>`;
 }
-// roomy: the card already shows the players on their own line, so they aren't repeated.
-const facts = (l, roomy = false) => `<ul class="facts">${isDuel(l) ? (l.amounts?.[0] ? `<li><strong>${naira(l.amounts[0])}</strong> each (play money)</li>` : '') : `${roomy ? '' : `<li>${l.most < MOST_PLAYERS ? `<strong>${l.members} of ${l.most}</strong> players` : `<strong>${l.members}</strong> ${l.members === 1 ? 'player' : 'players'}`}</li>`}
+const facts = (l) => `<ul class="facts">${isDuel(l) ? (l.amounts?.[0] ? `<li><strong>${naira(l.amounts[0])}</strong> each (play money)</li>` : '') : `<li>${l.most < MOST_PLAYERS ? `<strong>${l.members} of ${l.most}</strong> players` : `<strong>${l.members}</strong> ${l.members === 1 ? 'player' : 'players'}`}</li>
   <li>${l.amounts?.[0] ? `<strong>${naira(l.amounts[0])}</strong> each (play money)` : '<strong>Free</strong>'}</li>`}<li><strong>${l.matches}</strong> ${l.matches === 1 ? 'match' : 'matches'}</li></ul>`;
 const PAY = `${pay.how} ${pay.demo} 18+ only.`;
 const terms = (format) => `${format === 'own' ? pay.own : ties(format)} ${PAY}`;
@@ -371,7 +370,7 @@ function until(time) {
 }
 const dayOf = (time) => new Date(time).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 // l.first is the first kick-off, l.end the last one, l.next the next one, and l.loose the first one without a set time.
-const startText = (l) => (l.first > Date.now() ? (noTime({ status: l.loose === l.first ? 'SCHEDULED' : '', kickoff: l.first }) ? `Starts ${dayOf(l.first)}, time not set yet` : `First match starts in ${until(l.first)}`)
+const startText = (l) => (l.first > Date.now() ? (noTime({ status: l.loose === l.first ? 'SCHEDULED' : '', kickoff: l.first }) ? `Starts ${dayOf(l.first)}, time not set yet` : `${l.short ? 'Starts' : 'First match starts'} in ${until(l.first)}`)
   : l.next > Date.now() ? `Already started. Next match in ${until(l.next)}` : 'Already started');
 function timing(l) {
   const midnight = (time) => new Date(time).setHours(0, 0, 0, 0);
@@ -382,11 +381,27 @@ function timing(l) {
 // Keeps the countdowns right while a page stays open.
 setInterval(() => document.querySelectorAll('[data-start]').forEach((x) => { x.textContent = startText(JSON.parse(x.dataset.start)); }), 20_000);
 
-const openCard = (l) => `<li class="card game${l.mine ? ' mine' : ''}"><div class="row between"><span class="kind">League</span>${l.mine ? '<span class="own-tag">★ Yours</span>' : ''}</div>
-  <h3>${safe(l.name)}</h3>${l.about ? `<p>${safe(l.about)}</p>` : ''}
-  ${timing(l)}${places(l)}${facts(l, true)}<p class="soft with-face">${face(l.owner)}${safe(l.owner)}</p>
-  <a class="button quiet" href="#/${l.mine ? `league/${l.id}` : `join/${safe(l.code)}`}">${l.mine ? 'Open league' : 'See matches'}</a>
-  ${me && !l.mine ? `<button class="plain" data-report="${safe(l.code)}" data-name="${safe(l.name)}">Report</button>` : ''}</li>`;
+// The card for a league or one-on-one, on Home and Discover. From top to bottom: what it is, when it starts, who is in, then the small facts.
+const stats = (list) => `<dl class="stats">${list.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
+const entry = (l) => (l.amounts?.[0] ? ['Play money', `${naira(l.amounts[0])}`] : ['Entry', 'Free']);
+const panel = (strong, text) => `<div class="when"><strong>${strong}</strong><span>${text}</span></div>`;
+function cardBody(l, time) {
+  const now = Date.now(), waiting = time.first > now, duel = isDuel(l);
+  const canJoin = time.first - 30 * 60_000 > now, full = duel ? !!l.opponent : l.members >= l.most;
+  const days = Math.round((new Date(time.end).setHours(0, 0, 0, 0) - new Date(time.first).setHours(0, 0, 0, 0)) / 86_400_000) + 1;
+  const loose = noTime({ status: time.loose === time.first ? 'SCHEDULED' : '', kickoff: time.first });
+  const start = `<span data-start="${safe(JSON.stringify({ first: time.first, next: time.next, loose: time.loose, short: true }))}">${startText({ ...time, short: true })}</span>`;
+  const when = waiting ? panel(`${full && !duel ? '<b>Filled up!</b>' : ''}${start}`, loose ? 'Time not set yet' : `${dayOf(time.first)}, ${new Date(time.first).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`)
+    : panel(`${time.done} of ${plural(l.matches, 'match')} finished`, time.live ? 'A match is being played now' : time.next ? `Next match in ${until(time.next)}` : 'Waiting for the final score');
+  const who = duel ? `<p class="versus-line"><strong>${l.opponent ? `You v ${safe(l.opponent)}` : canJoin || waiting ? 'Waiting for someone to accept' : 'Nobody accepted in time'}</strong></p>`
+    : canJoin ? places(l) : `<div class="places"><span class="row between"><strong>${plural(l.members, 'player')} in</strong><b>Locked in</b></span></div>`;
+  return `${when}${who}${stats([entry(l), ['Matches', l.matches], ['Lasts', plural(days, 'day')]])}`;
+}
+const openCard = (l) => `<li class="card game${l.mine ? ' mine' : ''}"><div class="game-top"><span class="by">${face(l.owner)}<span>${safe(l.owner)}</span></span>${l.mine ? '<span class="own-tag">Yours</span>' : ''}</div>
+  <div><h3>${safe(l.name)}</h3>${l.about ? `<p class="about">${safe(l.about)}</p>` : ''}</div>
+  ${cardBody(l, l)}
+  <div class="game-end"><a class="button quiet" href="#/${l.mine ? `league/${l.id}` : `join/${safe(l.code)}`}">${l.mine ? 'Open league' : 'See matches'}</a>
+  ${me && !l.mine ? `<button class="plain" data-report="${safe(l.code)}" data-name="${safe(l.name)}">Report</button>` : ''}</div></li>`;
 
 async function landing() {
   const open = (await api('/explore')).slice(0, 3);
@@ -735,11 +750,9 @@ function ending(l) {
 }
 const dateOf = (time) => new Date(time).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 const oldName = (l) => (l.oldName ? `<p class="soft">New name. It was “${safe(l.oldName)}”.</p>` : '');
-const endedCard = (l) => `<li><a class="card game" href="#/league/${l.id}"><div class="row between">
-    <span class="kind ${l.kind}">${isDuel(l) ? 'One-on-one' : 'League'}</span><span class="soft">Ended ${dateOf(l.ended)}</span></div>
-  <h3>${safe(l.name)}</h3>${oldName(l)}<p class="ending">${ending(l)}</p>
-  <ul class="facts"><li><strong>${l.players}</strong> ${l.players === 1 ? 'player' : 'players'}</li><li><strong>${l.matches}</strong> ${l.matches === 1 ? 'match' : 'matches'}</li>
-    ${l.money ? `<li><strong class="${l.money > 0 ? 'credit' : 'debit'}">${l.money > 0 ? '+' : '−'}${naira(Math.abs(l.money))}</strong> play money</li>` : ''}</ul>
+const endedCard = (l) => `<li><a class="card game" href="#/league/${l.id}"><div class="game-top"><span class="by">${isDuel(l) ? 'One-on-one' : 'League'}</span><span class="soft">Ended ${dateOf(l.ended)}</span></div>
+  <div><h3>${safe(l.name)}</h3>${oldName(l)}</div><p class="ending">${ending(l)}</p>
+  ${stats([['Players', l.players], ['Matches', l.matches], ...(l.money ? [['Play money', `<span class="${l.money > 0 ? 'credit' : 'debit'}">${l.money > 0 ? '+' : '−'}${naira(Math.abs(l.money))}</span>`]] : [])])}
   <span class="see">See scores and table</span></a></li>`;
 
 // Every league and one-on-one that has ended.
@@ -771,11 +784,10 @@ async function home() {
     const latest = news.filter((n) => n.type !== 'todo');
     const unfinished = games.filter((g) => g.todo).sort((a, b) => a.time.next - b.time.next);
     const started = (g) => g.time.first <= Date.now();
-    const row = (g) => `<li><a class="card game" href="#/league/${g.id}"><div class="row between">
-        <span class="kind ${g.kind}">${isDuel(g) ? 'One-on-one' : g.public ? 'Public league' : 'League'}</span>${g.time.live ? '<span class="live">Live now</span>' : ''}${g.todo ? `<span class="todo">${g.todo} to predict</span>` : ''}</div>
-      <h3>${safe(g.name)}</h3>${oldName(g)}${started(g) ? '' : timing(g.time)}
-      ${started(g) ? `<p class="ending">${g.time.done} of ${plural(g.matches, 'match')} finished</p>${g.time.live ? '' : `<p class="soft">${g.time.next ? `Next match in ${until(g.time.next)}` : 'Waiting for the final score'}</p>`}` : ''}
-      ${isDuel(g) ? `<p class="soft">${g.opponent ? `You v ${safe(g.opponent)}` : started(g) ? 'Nobody accepted in time' : 'Waiting for someone to accept'}</p>` : g.about ? `<p>${safe(g.about)}</p>` : ''}${facts(g)}</a></li>`;
+    const row = (g) => `<li><a class="card game" href="#/league/${g.id}"><div class="game-top"><span class="by">${isDuel(g) ? 'One-on-one' : g.public ? 'Public league' : 'Private league'}</span>
+        <span class="tags">${g.time.live ? '<span class="live">Live now</span>' : ''}${g.todo ? `<span class="todo">${g.todo} to predict</span>` : ''}</span></div>
+      <div><h3>${safe(g.name)}</h3>${!isDuel(g) && g.about ? `<p class="about">${safe(g.about)}</p>` : ''}${oldName(g)}</div>
+      ${cardBody(g, g.time)}</a></li>`;
     // Every list keeps the order they arrive in: the one you entered last comes first.
     const playing = games.filter(started), coming = games.filter((g) => !started(g));
     const list = (some, empty) => `<section class="block">${some.length ? `<ul class="cards">${some.map(row).join('')}</ul>` : `<div class="card empty"><p>${empty}</p><a class="button quiet" href="#/explore">Find a league</a></div>`}</section>`;
