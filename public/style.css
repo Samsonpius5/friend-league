@@ -181,6 +181,11 @@ a.game:hover { transform: translateY(-3px); }
 .staff { list-style: none; padding: 0; margin: 0; width: 100%; display: grid; gap: 12px; }
 .staff li { display: flex; justify-content: space-between; align-items: center; }
 .hero .kind { display: inline-block; margin-top: 14px; }
+.ending { font-weight: 650; }
+.see { color: var(--link); font-weight: 650; align-self: end; }
+.facts .credit, .facts .debit { font-size: inherit; }
+.hero .ended { color: var(--yellow); }
+.light-link { color: #fff; }
 .policy { max-width: 680px; margin-inline: auto; }
 .policy section { display: grid; gap: 8px; }
 .policy ol { padding-left: 22px; }

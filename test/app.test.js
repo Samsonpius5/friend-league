@@ -1150,3 +1150,39 @@ test('the winner’s card celebrates the right person', async () => {
   assert.equal(who(true, p('Ada', 1, 0), p('Tobi', 2, 0)), null, 'nobody wins with no points');
   assert.equal(who(true, p('Ada', 1, 9)), null, 'nobody wins alone');
 });
+
+test('a blank or older answer never wipes a score', async () => {
+  const { db } = site(), now = Date.UTC(2027, 0, 1);
+  const at = async (status, home = null, away = null, utcDate = '2026-12-31T20:00:00Z') => {
+    const m = { id: 9, competition: { code: 'PL' }, homeTeam: { shortName: 'A' }, awayTeam: { shortName: 'B' }, utcDate, status, score: { duration: 'REGULAR', fullTime: { home, away } } };
+    await syncMatches(db, 'key', now, async () => Response.json({ matches: [m] }));
+    const r = await db.get("SELECT status, home_score h, away_score a FROM matches WHERE id = 'fd-9'");
+    return `${r.status} ${r.h}-${r.a}`;
+  };
+  assert.equal(await at('TIMED'), 'TIMED null-null');
+  assert.equal(await at('IN_PLAY', 1, 0), 'IN_PLAY 1-0');
+  assert.equal(await at('PAUSED'), 'PAUSED 1-0', 'a blank keeps the last score');
+  assert.equal(await at('FINISHED'), 'PAUSED 1-0', 'finished without a score is not a result');
+  assert.equal(await at('FINISHED', 2, 0), 'FINISHED 2-0');
+  assert.equal(await at('FINISHED'), 'FINISHED 2-0');
+  assert.equal(await at('TIMED'), 'FINISHED 2-0', 'never goes back');
+  assert.equal(await at('IN_PLAY', 1, 0), 'FINISHED 2-0');
+  assert.equal(await at('FINISHED', 2, 1), 'FINISHED 2-1', 'a corrected score is still accepted');
+});
+
+test('ended leagues stay in the history with their result', async () => {
+  const { ada, tobi, matches, id, code, db, ...web } = await twoPlayers();
+  await tobi('POST', '/join', { code });
+  const pick = (who, home, away) => who('POST', `/leagues/${id}/predictions`, { predictions: matches.map((m) => ({ match: m.id, home, away })) });
+  await pick(ada, 2, 0); await pick(tobi, 0, 2);
+  assert.deepEqual((await ada('GET', '/history')).data, [], 'not while it is running');
+  assert.equal((await ada('GET', '/leagues')).data[0].over, false);
+  for (const m of matches) await db.run("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0 WHERE id = ?", m.id);
+  const [a] = (await ada('GET', '/history')).data, [t] = (await tobi('GET', '/history')).data;
+  assert.deepEqual([a.name, a.players, a.matches, a.position, a.points, a.level], ['Lagos Boys', 2, 3, 1, 15, 1]);
+  assert.deepEqual([t.position, t.points, t.winners], [2, 0, [{ username: 'Ada', points: 15, you: false }]]);
+  assert.equal((await ada('GET', '/leagues')).data[0].over, true);
+  assert.deepEqual((await ada('GET', '/history?skip=1')).data, []);
+  assert.equal((await web.player()('GET', '/history')).status, 401);
+  assert.equal((await tobi('GET', '/leagues/' + id)).data.matches[0].others[0].home, 2, 'every prediction can still be seen');
+});

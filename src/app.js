@@ -2,7 +2,7 @@
 import { checkKey, hashKey, hashToken, newCode, newToken } from './auth.js';
 import { addSamples, COMPETITIONS, countryOf, randomGoals } from './matches.js';
 import { isPushAddress, pushKey, sendPush } from './push.js';
-import { POINTS, rank, score } from './scoring.js';
+import { COUNTS_SQL, POINTS, rank, score, SCORE_SQL } from './scoring.js';
 import { monthOf, topPlayers } from './trophies.js';
 import { createSignIn } from './signin.js';
 import { balanceOf, callOff, giveBack, isShort, MAX_BALANCE, payWinners, stake, stateOf, withdraw } from './wallet.js';
@@ -28,6 +28,7 @@ const BADGE_TIME = 30 * 86_400_000; // how long a trophy shows beside a player's
 const ABOUT_LENGTH = 300;
 const MAX_AMOUNT = 1_000_000;
 const DISCOVER_PAGE = 12; // leagues loaded each time someone scrolls down; public/app.js uses the same number
+const HISTORY_PAGE = 20; // ended leagues loaded at a time; public/app.js uses the same number
 const DAY = 86_400_000;
 const REPORTS_TO_HIDE = 3; // this many people reporting a league takes it off Discover until the site owner looks
 const NO_PASSWORD = 'none$none'; // for people who only use Google, Facebook or Apple
@@ -501,10 +502,36 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         (SELECT COUNT(*) FROM league_matches x JOIN matches m ON m.id = x.match_id
           WHERE x.league_id = l.id AND m.kickoff > ? AND m.status IN ('TIMED','SCHEDULED')
           AND NOT EXISTS (SELECT 1 FROM predictions p WHERE p.league_id = l.id
-            AND p.match_id = m.id AND p.user_id = ?)) todo
+            AND p.match_id = m.id AND p.user_id = ?)) todo,
+        NOT EXISTS (SELECT 1 FROM league_matches x JOIN matches m ON m.id = x.match_id
+          WHERE x.league_id = l.id AND m.status NOT IN ('FINISHED','CANCELLED','AWARDED')) over
         FROM leagues l JOIN members me ON me.league_id = l.id AND me.user_id = ?
         LEFT JOIN league_info i ON i.league_id = l.id ORDER BY l.created DESC, l.id DESC`, clock(), user.id, user.id);
-      return { data: list.map((l) => ({ ...l, amounts: JSON.parse(l.amounts) })) };
+      return { data: list.map((l) => ({ ...l, over: !!l.over, amounts: JSON.parse(l.amounts) })) };
+    },
+
+    // Everything the player was in that has ended, newest first, with how it finished.
+    'GET /api/history': async ({ user, request }) => {
+      needs(user);
+      const skip = Math.min(Math.max(Number.parseInt(new URL(request.url).searchParams.get('skip'), 10) || 0, 0), 100_000);
+      const list = await db.all(`SELECT l.id, l.name, COALESCE(i.kind, 'league') kind, COALESCE(i.public, 0) public, MAX(m.kickoff) ended, COUNT(*) matches,
+          (SELECT SUM(amount) FROM wallet WHERE league_id = l.id AND user_id = me.user_id
+            AND EXISTS (SELECT 1 FROM paid_leagues WHERE league_id = l.id)) money
+        FROM members me JOIN leagues l ON l.id = me.league_id LEFT JOIN league_info i ON i.league_id = l.id
+          JOIN league_matches x ON x.league_id = l.id JOIN matches m ON m.id = x.match_id
+        WHERE me.user_id = ? GROUP BY l.id HAVING SUM(m.status NOT IN ('FINISHED','CANCELLED','AWARDED')) = 0
+        ORDER BY ended DESC, l.id DESC LIMIT ? OFFSET ?`, user.id, HISTORY_PAGE, skip);
+      const players = await db.all(`SELECT x.league_id league, u.id, u.username, COALESCE(SUM(CASE WHEN m.id IS NOT NULL THEN ${SCORE_SQL} END), 0) points, ${COUNTS_SQL}
+        FROM members x JOIN users u ON u.id = x.user_id
+          LEFT JOIN predictions p ON p.league_id = x.league_id AND p.user_id = x.user_id
+          LEFT JOIN matches m ON m.id = p.match_id AND m.status = 'FINISHED' AND m.home_score IS NOT NULL AND m.away_score IS NOT NULL
+        WHERE x.league_id IN (SELECT value FROM json_each(?)) GROUP BY x.league_id, u.id`, JSON.stringify(list.map((l) => l.id)));
+      return { data: list.map((l) => {
+        const table = rank(players.filter((p) => p.league === l.id)), you = table.find((p) => p.id === user.id);
+        return { ...l, public: !!l.public, players: table.length, position: you.position, points: you.points,
+          winners: table.filter((p) => p.position === 1).map((p) => ({ username: p.username, points: p.points, you: p.id === user.id })).slice(0, 3),
+          level: table.filter((p) => p.position === 1).length };
+      }) };
     },
 
     'POST /api/leagues': async ({ user, body }) => {

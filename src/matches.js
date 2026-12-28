@@ -19,14 +19,17 @@ export const countryOf = (name) => Object.values(COMPETITIONS).find((c) => c[1] 
 const isoDay = (time) => new Date(time).toISOString().slice(0, 10);
 
 // Saves a whole list of matches in one go, and only writes the ones that changed.
+// The score service sometimes sends a blank or an older answer for a moment. A finished match never goes back to
+// unfinished, and once a match has started a score is only replaced by another score, never by a blank.
+const KEEP = (side) => `CASE WHEN excluded.status IN ('TIMED','SCHEDULED','POSTPONED') THEN excluded.${side} ELSE COALESCE(excluded.${side}, matches.${side}) END`;
 const SAVE = `INSERT INTO matches (id, competition, home, away, kickoff, status, home_score, away_score, sample)
   SELECT value->>0, value->>1, value->>2, value->>3, value->>4, value->>5, value->>6, value->>7, value->>8
   FROM json_each(?) WHERE true
   ON CONFLICT(id) DO UPDATE SET competition = excluded.competition, home = excluded.home,
     away = excluded.away, kickoff = excluded.kickoff, status = excluded.status,
-    home_score = excluded.home_score, away_score = excluded.away_score
-  WHERE (kickoff, status, home, away, competition) != (excluded.kickoff, excluded.status, excluded.home, excluded.away, excluded.competition)
-    OR home_score IS NOT excluded.home_score OR away_score IS NOT excluded.away_score`;
+    home_score = ${KEEP('home_score')}, away_score = ${KEEP('away_score')}
+  WHERE NOT (matches.status = 'FINISHED' AND excluded.status NOT IN ('FINISHED','AWARDED','CANCELLED')) AND ((kickoff, status, home, away, competition) != (excluded.kickoff, excluded.status, excluded.home, excluded.away, excluded.competition)
+    OR home_score IS NOT ${KEEP('home_score')} OR away_score IS NOT ${KEEP('away_score')})`;
 
 export function readMatch(m) {
   // Cup games that go to extra time are scored on the 90-minute result.
@@ -47,7 +50,8 @@ async function askFootballData(path, key, get) {
 
 // Knockout games appear before the teams are known: skip those until they are.
 async function save(db, rows) {
-  const known = rows.filter((r) => r[2] && r[3]);
+  // "Finished" without a score is not a result yet. Waiting for the score stops a league from ending at zero.
+  const known = rows.filter((r) => r[2] && r[3] && !(r[5] === 'FINISHED' && (r[6] === null || r[7] === null)));
   if (known.length) await db.run(SAVE, JSON.stringify(known));
   return known.length;
 }
