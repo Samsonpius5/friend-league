@@ -63,6 +63,9 @@ const SOUNDS = {
   whistle: () => { note(2150, 0, 0.14, 0.05, { trill: 38 }); note(2150, 0.2, 0.5, 0.06, { trill: 38 }); },
   win: () => { crowd(2.4, 0.16, 900); [523, 659, 784, 1047].forEach((f, i) => note(f, i * 0.13, i === 3 ? 0.7 : 0.2, 0.1, { type: 'triangle' })); },
   kick: () => { note(170, 0, 0.12, 0.3, { to: 48 }); crowd(0.03, 0.12, 1800); },
+  post: () => { note(900, 0, 0.25, 0.09, { type: 'triangle' }); note(1370, 0, 0.18, 0.05); },
+  bounce: () => note(150, 0, 0.09, 0.14, { to: 70 }),
+  goal: () => { crowd(1.1, 0.14, 900); [659, 784, 1047].forEach((f, i) => note(f, i * 0.09, 0.22, 0.09, { type: 'triangle' })); },
   wrong: () => { note(230, 0, 0.12, 0.08, { type: 'triangle' }); note(180, 0.11, 0.18, 0.08, { type: 'triangle' }); },
 };
 const last = {};
@@ -122,10 +125,12 @@ function fall(now) {
 }
 
 // save: scores saved. start: a league was made or joined. win: someone opens a league they won, for the first time.
-export function cheer(kind) {
-  const place = press ?? { x: innerWidth / 2, y: innerHeight * 0.7 };
+// goal: a goal in the menu or in the game, at the place given.
+export function cheer(kind, where) {
+  const place = where ?? press ?? { x: innerWidth / 2, y: innerHeight * 0.7 };
   if (kind === 'save') { play('save'); buzz(15); confetti(36, place); }
   if (kind === 'start') { play('whistle'); buzz([20, 60, 40]); confetti(80, place); }
+  if (kind === 'goal') { play('goal'); buzz([20, 40, 40]); confetti(45, place); }
   if (kind === 'win') {
     play('win');
     buzz([30, 60, 30, 60, 80]);
@@ -141,7 +146,9 @@ export function wrong(box) {
 const bump = (x, size = 1.18) => { if (x && !CALM.matches) x.animate([{ scale: 1 }, { scale: size }, { scale: 1 }], { duration: 220, easing: 'ease-out' }); };
 
 // THE BALL. It lies on the blue pitch on a computer, and rolls away when the mouse runs into it.
-const BALL = '<svg viewBox="0 0 100 100" aria-hidden="true"><defs><clipPath id="ball-edge"><circle cx="50" cy="50" r="47"/></clipPath></defs><circle cx="50" cy="50" r="47" fill="#fff"/><g clip-path="url(#ball-edge)" fill="#0a1433" stroke="#0a1433" stroke-width="3" stroke-linejoin="round"><path d="M50 33l16 12-6 19H40l-6-19z"/><path d="M50 33V14M66 45l18-7M60 64l12 16M40 64L28 80M34 45l-18-7" fill="none"/><path d="M36 0h28l-3 11-11 6-11-6zM103 26l-9 26-10-6-3-12 9-10zM88 92l-24 12-1-14 9-10 12 1zM12 92l24 12 1-14-9-10-12 1zM-3 26l9 26 10-6 3-12-9-10z"/></g><circle cx="50" cy="50" r="47" fill="none" stroke="#c5d0f2" stroke-width="2"/></svg>';
+export const BALL_LINES = ['M50 33l16 12-6 19H40l-6-19z', 'M50 33V14M66 45l18-7M60 64l12 16M40 64L28 80M34 45l-18-7',
+  'M36 0h28l-3 11-11 6-11-6zM103 26l-9 26-10-6-3-12 9-10zM88 92l-24 12-1-14 9-10 12 1zM12 92l24 12 1-14-9-10-12 1zM-3 26l9 26 10-6 3-12-9-10z'];
+const BALL = `<svg viewBox="0 0 100 100" aria-hidden="true"><defs><clipPath id="ball-edge"><circle cx="50" cy="50" r="47"/></clipPath></defs><circle cx="50" cy="50" r="47" fill="#fff"/><g clip-path="url(#ball-edge)" fill="#0a1433" stroke="#0a1433" stroke-width="3" stroke-linejoin="round"><path d="${BALL_LINES[0]}"/><path d="${BALL_LINES[1]}" fill="none"/><path d="${BALL_LINES[2]}"/></g><circle cx="50" cy="50" r="47" fill="none" stroke="#c5d0f2" stroke-width="2"/></svg>`;
 const R = 21;
 const ball = { box: null, el: null, x: 0.5, y: 0.5, from: 0, to: 0, vx: 0, vy: 0, turn: 0, rolling: false };
 function placeBall() {
@@ -178,7 +185,7 @@ function grass(box) {
 function addBall() {
   const box = document.querySelector('.hero');
   box?.querySelector('.ball')?.remove();
-  if (!box || !MOUSE.matches || !WIDE.matches || CALM.matches) return;
+  if (loose || !box || !MOUSE.matches || !WIDE.matches || CALM.matches) return;
   [ball.from, ball.to] = grass(box);
   if (ball.to - ball.from < 90) return;
   ball.el = document.createElement('span');
@@ -188,15 +195,105 @@ function addBall() {
   Object.assign(ball, { box, vx: 0, vy: 0, px: ball.from + ball.x * (ball.to - ball.from), py: Math.min(Math.max(ball.y * box.clientHeight, R), box.clientHeight - R) });
   placeBall();
 }
+// How close the mouse came to a point since the last look. A fast mouse jumps, so this checks the whole line it moved along.
+let mouse = null;
+function hit(was, now, x, y) {
+  const mx = now.x - was.x, my = now.y - was.y, gone = Math.hypot(mx, my);
+  const along = gone ? Math.min(1, Math.max(0, ((x - was.x) * mx + (y - was.y) * my) / gone ** 2)) : 1;
+  const dx = x - was.x - mx * along, dy = y - was.y - my * along, far = Math.hypot(dx, dy) || 1;
+  return { far, gone, nx: dx / far, ny: dy / far, mx: gone ? mx / gone : 0, my: gone ? my / gone : 0 };
+}
 function kick(e) {
+  const now = { x: e.clientX, y: e.clientY }, was = mouse ?? now;
+  mouse = now;
+  if (loose) return kickLoose(was, now);
   if (!ball.box?.isConnected || !ball.el?.isConnected) return;
-  const edge = ball.box.getBoundingClientRect(), dx = edge.left + ball.px - e.clientX, dy = edge.top + ball.py - e.clientY, far = Math.hypot(dx, dy) || 1;
-  if (far > R + 8) return;
-  const power = Math.min(15, 3 + Math.hypot(e.movementX, e.movementY) * 0.35);
+  const edge = ball.box.getBoundingClientRect(), h = hit(was, now, edge.left + ball.px, edge.top + ball.py);
+  if (h.far > R + 8) return;
+  const power = Math.min(15, 3 + h.gone * 0.35);
   if (Math.hypot(ball.vx, ball.vy) < 5) play('kick');
-  ball.vx = (dx / far) * power;
-  ball.vy = (dy / far) * power;
+  ball.vx = (h.nx * 0.6 + h.mx * 0.6) * power;
+  ball.vy = (h.ny * 0.6 + h.my * 0.6) * power;
+  if (ball.vy > 5 && ball.vy > Math.abs(ball.vx)) return drop(ball.vx, ball.vy); // knocked down, out of the blue
   if (!ball.rolling) { ball.rolling = true; requestAnimationFrame(roll); }
+}
+
+// THE LOOSE BALL. Knock it down (or press it) and it falls out of the blue. It bounces on cards and on the menu,
+// the mouse kicks it back up, and there is a goal in the menu. Left alone for a few seconds, it goes home.
+let loose = null;
+const LEDGES = '#page .card, #page .bar, #page .way, #nav a:not(.goal), #nav .sound';
+function drop(vx, vy) {
+  if (loose || !ball.el?.isConnected) return;
+  const edge = ball.box.getBoundingClientRect();
+  loose = { x: edge.left + ball.px, y: edge.top + ball.py, vx, vy, turn: ball.turn, still: 0, kicked: 0, before: 0, look: 0, ledges: [], el: ball.el };
+  loose.el.classList.add('loose');
+  document.body.append(loose.el);
+  document.body.classList.add('ball-out');
+  requestAnimationFrame(tumble);
+}
+export function ballHome() {
+  if (!loose) return;
+  loose.el.remove();
+  loose = null;
+  document.body.classList.remove('ball-out');
+  ball.x = ball.y = 0.5;
+  addBall();
+}
+function kickLoose(was, now) {
+  const h = hit(was, now, loose.x, loose.y), time = performance.now();
+  if (h.far > R + 6 || time - loose.kicked < 110) return;
+  loose.kicked = time;
+  loose.still = 0;
+  const power = Math.min(24, 6 + h.gone * 0.45);
+  loose.vx = (h.nx * 0.5 + h.mx * 0.7) * power;
+  loose.vy = (h.ny * 0.5 + h.my * 0.7) * power - 5; // always a little up, so it's easy to keep in the air
+  play('kick');
+}
+function tumble(now) {
+  const b = loose;
+  if (!b) return;
+  const part = Math.min(2, b.before ? (now - b.before) / 16.7 : 1), W = document.documentElement.clientWidth, H = innerHeight, feet = b.y + R;
+  b.before = now;
+  if (b.look-- <= 0) { b.ledges = [...document.querySelectorAll(LEDGES)]; b.look = 20; } // the page can change under the ball
+  b.vy = Math.min(24, b.vy + 0.55 * part);
+  b.vx *= 0.996 ** part;
+  b.x += b.vx * part;
+  b.y += b.vy * part;
+  if (b.x < R || b.x > W - R) { b.x = Math.min(Math.max(b.x, R), W - R); b.vx *= -0.8; }
+  if (b.y < R) { b.y = R; b.vy = Math.abs(b.vy) * 0.6; }
+  let floor = H;
+  if (b.vy > 0) for (const x of b.ledges) {
+    const edge = x.getBoundingClientRect();
+    if (edge.width && b.x > edge.left && b.x < edge.right && feet <= edge.top + 3 && b.y + R >= edge.top) floor = Math.min(floor, edge.top);
+  }
+  if (b.y + R >= floor) {
+    b.y = floor - R;
+    if (b.vy > 5) play('bounce');
+    b.vy = b.vy < 1.6 ? 0 : b.vy * -0.62;
+    b.vx *= 0.985 ** part;
+  }
+  b.turn += b.vx * 2.6 * part;
+  b.el.style.transform = `translate(${b.x - R}px, ${b.y - R}px) rotate(${b.turn}deg)`;
+  const net = document.querySelector('#nav .goal .net')?.getBoundingClientRect();
+  if (net?.width && b.x > net.left + 8 && b.x < net.right - 8 && b.y > net.top + 10 && b.y < net.bottom) {
+    let n = 1;
+    try { n += Number(localStorage.getItem('menu-goals')) || 0; localStorage.setItem('menu-goals', n); } catch { /* storage is off */ }
+    cheer('goal', { x: b.x, y: b.y });
+    bump(document.querySelector('#nav .goal .net'), 1.15);
+    const words = document.querySelector('#nav .goal [data-scored]');
+    if (words) words.textContent = scored(n);
+    return ballHome();
+  }
+  b.still = Math.hypot(b.vx, b.vy) < 0.9 ? b.still + part : 0;
+  if (b.still > 300) return ballHome(); // about five seconds
+  requestAnimationFrame(tumble);
+}
+const scored = (n) => (n ? `${n} scored here` : 'Play the game');
+// The goal in the menu. Pressing it opens the game.
+export function menuGoal() {
+  let n = 0;
+  try { n = Number(localStorage.getItem('menu-goals')) || 0; } catch { /* storage is off */ }
+  return `<a class="goal" href="#/play"><span class="net"></span><span class="say"><strong>Kick-about</strong><small data-scored>${scored(n)}</small></span><span class="aim">Kick it in here!</span></a>`;
 }
 
 // THE MOUSE. Cards lean towards it, and a soft light follows it.
@@ -223,6 +320,12 @@ const HOVERS = '#nav a, #nav button, #tabs a, .game, .matches .pick, .pill, .way
 export function startPlay(isMember) {
   allowed = isMember;
   addEventListener('resize', addBall);
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') ballHome(); });
+  addEventListener('pointerdown', (e) => {
+    if (loose || !ball.el?.isConnected || e.pointerType !== 'mouse') return;
+    const edge = ball.box.getBoundingClientRect();
+    if (Math.hypot(edge.left + ball.px - e.clientX, edge.top + ball.py - e.clientY) < R + 6) { play('kick'); drop((Math.random() - 0.5) * 6, -10); }
+  }, { passive: true });
   for (const type of ['pointerdown', 'keydown']) addEventListener(type, wake, { capture: true, passive: true });
   addEventListener('pointerdown', (e) => { press = { x: e.clientX, y: e.clientY }; }, { capture: true, passive: true });
   if (MOUSE.matches) {

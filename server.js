@@ -16,6 +16,7 @@ const PAGES = {
   '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'],
   '/app.js': ['app.js', 'text/javascript'], '/words.js': ['words.js', 'text/javascript'],
   '/privacy': ['privacy.html', 'text/html'],
+  '/game.js': ['game.js', 'text/javascript'],
   '/play.js': ['play.js', 'text/javascript'],
   '/card.js': ['card.js', 'text/javascript'],
   '/sw.js': ['sw.js', 'text/javascript'], '/manifest.json': ['manifest.json', 'application/manifest+json'],

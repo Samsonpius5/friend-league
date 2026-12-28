@@ -372,10 +372,19 @@ header { view-transition-name: top; } #tabs { view-transition-name: menu; } .ope
 @keyframes rise { from { opacity: 0; transform: translateY(18px); } }
 .fresh .places progress { animation: fill .7s .15s ease-out backwards; }
 @keyframes fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
-#nav .sound { display: none; }
+#nav .sound, #nav a.goal { display: none; }
+
+/* KICK-ABOUT, the little game */
+.game-card { width: 100%; max-width: 720px; margin-inline: auto; }
+.kickabout { display: grid; gap: 10px; touch-action: none; user-select: none; -webkit-user-select: none; } .kickabout > p { text-align: center; }
+.tally { display: flex; justify-content: space-between; font-weight: 600; } .tally b { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; margin-left: 4px; }
+.pitch { position: relative; border-radius: 20px; overflow: clip; } .pitch canvas { display: block; width: 100%; height: clamp(250px, 42vh, 460px); -webkit-touch-callout: none; cursor: crosshair; }
+@media (min-width: 700px) { .pitch canvas { height: clamp(280px, 52vh, 460px); } }
+.over { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 20px; background: #0a1433d9; color: #fff; text-align: center; } .over[hidden] { display: none; }
+.over strong { font-size: 32px; line-height: 1.1; font-weight: 800; color: var(--yellow); } .over button { margin-top: 10px; }
 @media (hover: hover) and (pointer: fine) {
   .hero { position: relative; overflow: clip; } .hero > .wrap { position: relative; }
-  .ball { position: absolute; left: 0; top: 0; width: 42px; height: 42px; filter: drop-shadow(0 6px 8px #050a1f80); } .ball svg { display: block; }
+  .ball { position: absolute; left: 0; top: 0; width: 42px; height: 42px; filter: drop-shadow(0 6px 8px #050a1f80); } .ball svg { display: block; } .ball.loose { position: fixed; z-index: 6; pointer-events: none; }
 
   .brand img { transition: transform .22s cubic-bezier(.3, 1.8, .5, 1); } .brand:hover img { transform: scale(1.06) rotate(-2deg); }
 
@@ -427,8 +436,16 @@ header { view-transition-name: top; } #tabs { view-transition-name: menu; } .ope
   .tabbed #nav a { min-height: 48px; font-size: 16px; gap: 14px; flex: none; }
   .tabbed #nav a[aria-current] { background: var(--blue); }
   .tabbed #nav .sound { display: flex; justify-content: flex-start; gap: 14px; margin-top: auto; min-height: 48px; padding: 0 12px; background: none; color: #d5defb; font-weight: 600; font-size: 16px; }
+  /* The goal in the menu */
+  .tabbed #nav a.goal { display: grid; gap: 8px; margin: auto 0 12px; padding: 12px; border-radius: 16px; background: #ffffff0f; text-align: center; }
+  .tabbed #nav .goal:hover { background: #ffffff1c; }
+  .goal .net { display: block; height: 84px; border: 6px solid #fff; border-bottom: 0; border-radius: 6px 6px 0 0; background: repeating-linear-gradient(90deg, #ffffff40 0 1px, transparent 1px 13px), repeating-linear-gradient(#ffffff40 0 1px, transparent 1px 13px); }
+  .goal .say { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; } .goal small { font-size: 13px; font-weight: 500; } .goal .aim { display: none; }
+  .ball-out .goal .say { display: none; } .ball-out .goal .aim { display: block; color: var(--yellow); } .ball-out .goal .net { border-color: var(--yellow); }
+  .tabbed #nav a.goal + .sound { margin-top: 0; }
   .tabbed #nav .sound:hover { background: #ffffff1c; color: #fff; }
   .tabbed #nav .me { padding-left: 8px; }
+  @media (max-height: 740px) { .tabbed #nav a.goal { display: none; } .tabbed #nav a.goal + .sound { margin-top: auto; } }
   /* The blue mark slides from one menu item to the next. */
   .tabbed #nav a[aria-current] { view-transition-name: here; }
   .tabbed #nav .bell b { position: static; margin-left: auto; }

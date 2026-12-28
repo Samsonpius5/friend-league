@@ -1,7 +1,8 @@
 // The front end: draws the pages and talks to /api/...
 import { champion, drawCard } from './card.js';
 import { passwordKey } from './password.js';
-import { cheer, dress, play, setSound, soundOn, startPlay, wrong } from './play.js';
+import { gameBox, playing, startGame } from './game.js';
+import { cheer, dress, menuGoal, play, setSound, soundOn, startPlay, wrong } from './play.js';
 import { about, footer, headline, intro, points, rules, sharesOf, shareOut, payersIn, payouts, pay, ties, edge, key } from './words.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -351,7 +352,7 @@ function drawNav() {
   const here = location.hash.split('/')[1] ?? '';
   const link = (path, name, text) => `<a href="#/${path}"${here === path ? ' aria-current="page"' : ''}>${icon(name)}<span>${text}</span></a>`;
   $('#nav').innerHTML = me
-    ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}${link('top', 'cup', 'Top players')}<a class="to-wallet bell" href="#/notifications"${here === 'notifications' ? ' aria-current="page"' : ''}></a><a class="to-wallet" href="#/wallet" aria-label="Your wallet"${here === 'wallet' ? ' aria-current="page"' : ''}>${icon('wallet')}<span>Wallet</span></a>${link('history', 'clock', 'History')}<button class="sound" data-sound="menu"></button><a class="me" href="#/account"${here === 'account' ? ' aria-current="page"' : ''}>${face(me)}<span>${safe(me)}</span></a>`
+    ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}${link('top', 'cup', 'Top players')}<a class="to-wallet bell" href="#/notifications"${here === 'notifications' ? ' aria-current="page"' : ''}></a><a class="to-wallet" href="#/wallet" aria-label="Your wallet"${here === 'wallet' ? ' aria-current="page"' : ''}>${icon('wallet')}<span>Wallet</span></a>${link('history', 'clock', 'History')}${menuGoal()}<button class="sound" data-sound="menu"></button><a class="me" href="#/account"${here === 'account' ? ' aria-current="page"' : ''}>${face(me)}<span>${safe(me)}</span></a>`
     : `<a class="extra" href="#/explore">Discover</a><a class="extra" href="#/top">Top players</a><a href="#/login">Log in</a><a class="button small" href="#/signup">Sign up</a>`;
   $('#tabs').innerHTML = me ? link('', 'home', 'Home') + link('explore', 'find', 'Discover') + link('new', 'add', 'Create') + link('top', 'cup', 'Top') + link('account', 'person', 'Account') : '';
   document.body.classList.toggle('tabbed', !!me);
@@ -702,6 +703,7 @@ async function myAccount() {
     page.innerHTML = hero(`<span class="with-face">${face(me)}${safe(me)}</span>`, '', role ? `<span class="kind duel">${ROLES[role]}</span>` : '') + `<div class="wide"><div class="wrap split">
       ${role ? `<section class="card stack"><h2>${role === 'owner' ? 'You run this site' : 'You’re an admin'}</h2><p>${role === 'owner' ? 'Answer reports, lock players out and choose who helps you.' : 'Answer reports and lock players out.'} Nobody else sees this.</p><a class="button" href="#/admin">Open admin</a></section>` : ''}
       <section class="card stack" data-app hidden><h2>Get the app</h2><p>${APP_WORDS}</p><button data-get-app>Add it</button></section>
+      <section class="card stack"><h2>Kick-about</h2><p>Beat the keeper as many times as you can in 60 seconds. It works without internet too.</p><a class="button" href="#/play">Play</a></section>
       <section class="card stack"><h2>Sound</h2><p>Soft sounds when you pick, save and win. On some phones it also vibrates.</p><button class="quiet" data-sound="account"></button></section>
       <section class="card stack"><h2>Reminders</h2>
         <p>${reminding ? 'On for this device. We’ll tell you about an hour before a match you haven’t predicted.'
@@ -1446,12 +1448,24 @@ const bones = `<div role="status" aria-label="Loading"><section class="hero"><di
   <div class="wide"><div class="wrap"><div class="cards">${'<div class="card stack"><span class="bone"></span><span class="bone big"></span><span class="bone box"></span><span class="bone"></span></div>'.repeat(3)}</div></div></div></div>`;
 function offlinePage() {
   const none = !navigator.onLine;
-  page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>${none ? 'You’re offline' : 'The network is too slow'}</h1>
-    <p>${none ? 'Comeboard needs the internet for live scores and to save your predictions.' : 'We couldn’t reach Comeboard.'} Scores you already saved are safe.</p>
-    <p>${none ? 'This page carries on by itself when you’re back online.' : 'Check your connection, then try again.'}</p><button id="retry">Try again</button></section></div>`;
+  page.innerHTML = `<div class="stage"><section class="card stack game-card"><h1>${none ? 'You’re offline' : 'The network is too slow'}</h1>
+    <p>Your saved scores are safe. Score some goals while you wait.</p>
+    ${gameBox}<button id="retry" class="quiet">Try again</button></section></div>`;
+  startGame(page);
   $('#retry').onclick = (e) => attempt(e.target, () => show());
 }
-window.addEventListener('online', () => { if ($('#retry')) show(); });
+window.addEventListener('online', () => {
+  if (!$('#retry')) return;
+  if (!playing()) return show();
+  // Never stop someone in the middle of a game.
+  page.querySelector('h1').textContent = 'You’re back online';
+  $('#retry').textContent = 'Leave the game';
+  notice('You’re back online. Finish your game first if you like.');
+});
+function gamePage() {
+  page.innerHTML = `<div class="stage"><section class="card stack game-card"><h1>Kick-about</h1>${gameBox}</section></div>`;
+  startGame(page);
+}
 
 async function begin() {
   [{ username: me, samples, signIn, role, mail, hasEmail }, badges] = await Promise.all([api('/me'), api('/badges').catch(() => ({}))]);
@@ -1483,6 +1497,7 @@ async function show(moved = false) {
     } else if (name === 'result' && id) draw = await result(decodeURIComponent(id));
     else if (name === 'explore') draw = await explore();
     else if (name === 'top') draw = await topList();
+    else if (name === 'play') draw = gamePage;
     else if (name === 'signin-failed') throw new Error(`Signing in didn’t finish. Try again, or use your ${mail ? 'email' : 'username'} and password.`);
     else if (name === 'signin-exists') throw new Error('You already have an account with that email. Log in to it first, then connect this one on your Account page.');
     else if (name === 'forgot') draw = mail && id !== 'code' ? () => forgot() : useRecoveryCode;
@@ -1518,7 +1533,7 @@ async function show(moved = false) {
 window.addEventListener('hashchange', async () => { await show(true); window.scrollTo(0, 0); page.focus({ preventScroll: true }); });
 
 // True when nothing would be lost by drawing the page again: nothing typed or ticked, no box open, and no recovery code showing.
-const untouched = () => !$('#confirm').open && !$('.ticket') && !$('#code') && !document.activeElement?.matches('input, textarea, select')
+const untouched = () => !playing() && !$('#confirm').open && !$('.ticket') && !$('#code') && !document.activeElement?.matches('input, textarea, select')
   && ![...page.querySelectorAll('input, textarea')].some((i) => (['checkbox', 'radio'].includes(i.type) ? i.checked !== i.defaultChecked : i.value !== i.defaultValue));
 
 // An app stays open in the background, so coming back to it gets the newest scores.
