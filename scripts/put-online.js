@@ -31,6 +31,11 @@ if (known.status !== 0) {
 const prepare = () => cloudflare(['d1', 'execute', 'DB', '--remote', '--yes', '--file', 'schema.sql']);
 // The very first upload creates the database. After that, prepare it first so the new pages never miss a table.
 const exists = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8').includes('"database_id"');
+// Nothing is changed online until a checked backup is on this computer.
+if (exists && spawnSync(process.execPath, [fileURLToPath(new URL('back-up.js', import.meta.url))], { cwd: root, stdio: 'inherit' }).status !== 0) {
+  console.error('\nNothing was changed online, because the backup did not work.');
+  process.exit(1);
+}
 console.log('\n1 of 2: preparing the database and uploading the site');
 if (exists) prepare();
 cloudflare(['deploy']);

@@ -5,7 +5,7 @@ import { isPushAddress, pushKey, sendPush } from './push.js';
 import { COUNTS_SQL, POINTS, rank, score, SCORE_SQL } from './scoring.js';
 import { monthOf, topPlayers } from './trophies.js';
 import { createSignIn } from './signin.js';
-import { balanceOf, callOff, giveBack, isShort, MAX_BALANCE, payWinners, stake, stateOf, withdraw } from './wallet.js';
+import { balanceOf, callOff, deleteLeague, giveBack, isShort, MAX_BALANCE, payWinners, restoreLeague, stake, stateOf, withdraw } from './wallet.js';
 
 const MAX_MATCHES = 30;
 const MAX_MEMBERS = 100;
@@ -23,12 +23,14 @@ const tidyCode = (code) => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g
 const REASONS = ['Offensive words', 'Asking for money', 'Spam or scam', 'Cheating', 'Something else'];
 const FORMATS = ['winner', 'top3', 'fun', 'lastfirst', 'pairs', 'split2', 'split3', 'own']; // see rules in public/words.js
 const EDIT_STOP = 30 * 60_000; // a saved score can be changed until this long before kick-off
-const BET_STOP = 30 * 60_000; // a one-on-one bet can be called off until this long before its first kick-off
+const BET_STOP = 30 * 60_000; // from this long before the first kick-off, bets can't be called off, leagues can't be deleted and paying players can't leave
 const BADGE_TIME = 30 * 86_400_000; // how long a trophy shows beside a player's name
 const ABOUT_LENGTH = 300;
 const MAX_AMOUNT = 1_000_000;
 const DISCOVER_PAGE = 12; // leagues loaded each time someone scrolls down; public/app.js uses the same number
 const HISTORY_PAGE = 20; // ended leagues loaded at a time; public/app.js uses the same number
+const MAX_RENAMES = 3; // how many times one league can change its name
+const OLD_NAME = '(SELECT old FROM renames WHERE league_id = l.id ORDER BY id DESC LIMIT 1) oldName';
 const DAY = 86_400_000;
 const REPORTS_TO_HIDE = 3; // this many people reporting a league takes it off Discover until the site owner looks
 const NO_PASSWORD = 'none$none'; // for people who only use Google, Facebook or Apple
@@ -399,19 +401,20 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         (SELECT COUNT(*) FROM members WHERE league_id = l.id) members,
         (SELECT COUNT(*) FROM league_matches WHERE league_id = l.id) matches,
         EXISTS (SELECT 1 FROM banned WHERE league_id = l.id AND user_id = ?) banned,
-        EXISTS (SELECT 1 FROM paid_leagues WHERE league_id = l.id) ended
+        EXISTS (SELECT 1 FROM paid_leagues WHERE league_id = l.id) ended,
+        EXISTS (SELECT 1 FROM deleted_leagues WHERE league_id = l.id) deleted
         FROM leagues l JOIN users u ON u.id = l.owner_id LEFT JOIN league_info i ON i.league_id = l.id WHERE l.code = ?`, user?.id ?? 0, user?.id ?? 0, id.toUpperCase());
       if (!league) throw new Problem('No league has that code. Check it with your friend.', 404);
-      const { id: number, ended, banned, ...shown } = league, duel = league.kind === 'duel', taken = duel && league.members > 1;
+      const { id: number, ended, banned, deleted, ...shown } = league, duel = league.kind === 'duel', taken = duel && league.members > 1;
       const matches = await matchesOf(number), started = matches[0].kickoff <= clock();
-      const closed = league.joined ? null : ended ? (duel ? 'This bet was called off or is over.' : 'This league is over.')
+      const closed = league.joined ? null : deleted ? 'This one was deleted.' : ended ? (duel ? 'This bet was called off or is over.' : 'This league is over.')
         : banned ? 'The owner removed you, so you can\u2019t join this one.'
           : taken ? 'Someone has already accepted this bet. Ask your friend to start a new one with you.'
             : isOver(matches) ? 'This league is over.'
               : started && duel ? 'This challenge has already started, so nobody can accept it now.'
                 : started ? 'The first match has started, so nobody can join this league now.'
                   : league.members >= MAX_MEMBERS ? 'This league is full.' : null;
-      const secret = duel && closed; // a bet that is taken or over is nobody else's business
+      const secret = (duel && closed) || deleted; // a bet that is taken or over is nobody else's business
       return { data: { ...shown, amounts: JSON.parse(league.amounts), joined: !!league.joined, ended: !!ended, closed,
         ...(league.joined ? { id: number } : {}),
         fixtures: secret ? [] : matches.map((m) => ({ competition: m.competition, home: m.home, away: m.away, kickoff: m.kickoff,
@@ -502,7 +505,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         (SELECT COUNT(*) FROM league_matches x JOIN matches m ON m.id = x.match_id
           WHERE x.league_id = l.id AND m.kickoff > ? AND m.status IN ('TIMED','SCHEDULED')
           AND NOT EXISTS (SELECT 1 FROM predictions p WHERE p.league_id = l.id
-            AND p.match_id = m.id AND p.user_id = ?)) todo,
+            AND p.match_id = m.id AND p.user_id = ?)) todo, ${OLD_NAME},
         NOT EXISTS (SELECT 1 FROM league_matches x JOIN matches m ON m.id = x.match_id
           WHERE x.league_id = l.id AND m.status NOT IN ('FINISHED','CANCELLED','AWARDED')) over,
         (SELECT json_object('first', MIN(m.kickoff), 'end', MAX(m.kickoff), 'loose', MIN(CASE WHEN m.status = 'SCHEDULED' THEN m.kickoff END),
@@ -526,7 +529,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     // Anyone with that link can open this. It never has the money, the invite code or the losers' predictions.
     'GET /api/result/:id': async ({ id }) => {
       const league = await db.get(`SELECT l.*, COALESCE(i.kind, 'league') kind, 0 public, '' about, NULL format, NULL amounts FROM shared_results s
-        JOIN leagues l ON l.id = s.league_id LEFT JOIN league_info i ON i.league_id = l.id WHERE s.code = ?`, id.toUpperCase());
+        JOIN leagues l ON l.id = s.league_id LEFT JOIN league_info i ON i.league_id = l.id
+        WHERE s.code = ? AND NOT EXISTS (SELECT 1 FROM deleted_leagues WHERE league_id = l.id)`, id.toUpperCase());
       if (!league) throw new Problem('No result has that link. Ask your friend to send it again.', 404);
       const all = await showLeague(league, { id: 0 });
       if (!all.over) throw new Problem('This one isn\u2019t over yet.', 404);
@@ -542,7 +546,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     'GET /api/history': async ({ user, request }) => {
       needs(user);
       const skip = Math.min(Math.max(Number.parseInt(new URL(request.url).searchParams.get('skip'), 10) || 0, 0), 100_000);
-      const list = await db.all(`SELECT l.id, l.name, COALESCE(i.kind, 'league') kind, COALESCE(i.public, 0) public, MAX(m.kickoff) ended, COUNT(*) matches,
+      const list = await db.all(`SELECT l.id, l.name, COALESCE(i.kind, 'league') kind, COALESCE(i.public, 0) public, MAX(m.kickoff) ended, COUNT(*) matches, ${OLD_NAME},
           (SELECT SUM(amount) FROM wallet WHERE league_id = l.id AND user_id = me.user_id
             AND EXISTS (SELECT 1 FROM paid_leagues WHERE league_id = l.id)) money
         FROM members me JOIN leagues l ON l.id = me.league_id LEFT JOIN league_info i ON i.league_id = l.id
@@ -623,6 +627,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         WHERE x.league_id = ? AND m.kickoff <= ?`, league.id, clock())) {
         throw new Problem('The first match has started, so nobody can join this league now.');
       }
+      if (await isDeleted(league.id)) throw new Problem('This one was deleted.');
       const { staked, paid } = await stateOf(db, league.id);
       if (paid) throw new Problem(duel ? 'This bet was called off or is over.' : 'This league is over.');
       if (body.amount !== undefined && body.amount !== league.amount) {
@@ -775,8 +780,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const leaving = player.id === user.id;
       if (!leaving && league.owner_id !== user.id) throw new Problem('Only the person who made this can remove players.', 403);
       if (player.id === league.owner_id) throw new Problem('The person who made this can\u2019t leave it.');
-      if ((league.kind === 'duel' || league.amounts) && (await matchesOf(league.id)).some((m) => m.kickoff <= clock())) {
-        throw new Problem('The first match has started, so everyone stays in.');
+      if ((league.kind === 'duel' || league.amounts) && clock() >= (await matchesOf(league.id))[0].kickoff - BET_STOP) {
+        throw new Problem('It\u2019s less than 30 minutes to the first match, so everyone stays in.');
       }
       const { staked, paid } = await stateOf(db, league.id);
       if (paid) throw new Problem('This league is over, so everyone stays in.');
@@ -801,6 +806,84 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       }
       await db.batch(callOff(league.id, clock()));
       return { data: { balance: await balanceOf(db, user.id) } };
+    },
+
+    // The person who made a league can delete it until 30 minutes before its first match. After that people's money
+    // is locked in, and only the site owner can. Helpers (admins) can't. Everyone gets their stake back.
+    'POST /api/leagues/:id/delete': async ({ user, id }) => {
+      needs(user);
+      const league = runsSite(user) ? await db.get('SELECT * FROM leagues WHERE id = ?', Number(id) || 0) : await findLeague(id, user);
+      if (!league || await isDeleted(league.id)) throw new Problem('That league is already gone.', 404);
+      if (!runsSite(user)) {
+        if (league.owner_id !== user.id) throw new Problem('Only the person who made this can delete it.', 403);
+        if (clock() >= (await matchesOf(league.id))[0].kickoff - BET_STOP) {
+          throw new Problem('It\u2019s less than 30 minutes to the first match, so this can\u2019t be deleted any more.');
+        }
+      }
+      const { paid } = await stateOf(db, league.id);
+      if (!await db.get('SELECT 1 FROM members WHERE league_id = ?', league.id)) throw new Problem('This bet was already called off.');
+      await db.batch(deleteLeague(league.id, user.id, paid, clock()));
+      return { data: {} };
+    },
+
+    // The person who made it can change its name until it ends. Every other player is told on their Home page.
+    'POST /api/leagues/:id/rename': async ({ user, id, body }) => {
+      needs(user);
+      const league = await findLeague(id, user), name = String(body.name ?? '').trim().slice(0, 40);
+      if (league.owner_id !== user.id) throw new Problem('Only the person who made this can change its name.', 403);
+      if (!name) throw new Problem('Write the new name first.');
+      if (name === league.name) throw new Problem('That is already its name.');
+      if (isOver(await matchesOf(league.id))) throw new Problem('This one has ended, so its name stays as it is.');
+      const [added] = await db.batch([
+        [`INSERT INTO renames (league_id, user_id, old, new, time) SELECT id, ?, name, ?, ? FROM leagues
+          WHERE id = ? AND (SELECT COUNT(*) FROM renames WHERE league_id = ?) < ?`, user.id, name, clock(), league.id, league.id, MAX_RENAMES],
+        [`UPDATE leagues SET name = COALESCE((SELECT new FROM renames WHERE league_id = ? ORDER BY id DESC LIMIT 1), name) WHERE id = ?`, league.id, league.id],
+      ]);
+      if (!added.changes) throw new Problem(`The name was already changed ${MAX_RENAMES} times, so it stays as it is now.`);
+      return { data: { name } };
+    },
+
+    // Name changes this player hasn't pressed OK on yet. Only ones made while they were in the league.
+    'GET /api/news': async ({ user }) => {
+      needs(user);
+      return { data: await db.all(`SELECT r.id, r.league_id league, r.old, r.new, u.username FROM renames r
+        JOIN members me ON me.league_id = r.league_id AND me.user_id = ? JOIN users u ON u.id = r.user_id
+        WHERE r.user_id != ? AND r.time >= me.joined AND NOT EXISTS (SELECT 1 FROM seen_renames WHERE user_id = ? AND rename_id = r.id)
+        ORDER BY r.id DESC LIMIT 10`, user.id, user.id, user.id) };
+    },
+    'POST /api/news': async ({ user, body }) => {
+      needs(user);
+      await db.run(`INSERT INTO seen_renames SELECT ?, r.id FROM renames r JOIN members m ON m.league_id = r.league_id AND m.user_id = ?
+        WHERE r.id = ? ON CONFLICT DO NOTHING`, user.id, user.id, Number(body.id) || 0);
+      return { data: {} };
+    },
+
+    'POST /api/leagues/:id/restore': async ({ user, id }) => {
+      if (!runsSite(user)) throw new Problem('Not found.', 404);
+      const old = await db.get('SELECT * FROM deleted_leagues WHERE league_id = ?', Number(id) || 0);
+      if (!old) throw new Problem('That league isn\u2019t deleted.', 404);
+      try { await db.batch(restoreLeague(old, clock())); } catch (error) {
+        if (isShort(error)) throw new Problem('It can\u2019t come back yet. Someone who was in it no longer has enough play money for their stake.');
+        throw error;
+      }
+      return { data: {} };
+    },
+
+    // Every league on the site, private ones too, so the owner can look into a problem. Search by name, code or creator.
+    'GET /api/all-leagues': async ({ user, request }) => {
+      if (!runsSite(user)) throw new Problem('Not found.', 404);
+      const q = (new URL(request.url).searchParams.get('q') ?? '').trim().slice(0, 60).toLowerCase();
+      const list = await db.all(`SELECT l.id, l.name, l.code, u.username owner, COALESCE(i.kind, 'league') kind, d.deleted, b.username deletedBy,
+          (SELECT COUNT(*) FROM members WHERE league_id = l.id) members, (SELECT first FROM league_amounts WHERE league_id = l.id) amount,
+          (SELECT MIN(m.kickoff) FROM league_matches x JOIN matches m ON m.id = x.match_id WHERE x.league_id = l.id) first,
+          NOT EXISTS (SELECT 1 FROM league_matches x JOIN matches m ON m.id = x.match_id
+            WHERE x.league_id = l.id AND m.status NOT IN ('FINISHED','CANCELLED','AWARDED')) over
+        FROM leagues l JOIN users u ON u.id = l.owner_id LEFT JOIN league_info i ON i.league_id = l.id
+          LEFT JOIN deleted_leagues d ON d.league_id = l.id LEFT JOIN users b ON b.id = d.deleted_by
+        WHERE (d.league_id IS NOT NULL OR EXISTS (SELECT 1 FROM members WHERE league_id = l.id))
+          AND (? = '' OR instr(lower(l.name), ?) OR lower(l.code) = ? OR instr(lower(u.username), ?))
+        ORDER BY COALESCE(d.deleted, l.created) DESC LIMIT 30`, q, q, q, q);
+      return { data: list.map((l) => ({ ...l, over: !!l.over })) };
     },
 
     // Undo a removal: the player can use the invite again.
@@ -909,13 +992,19 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     if (!player) throw new Problem('That player is not in this league.', 404);
     return player;
   }
+  const isDeleted = (id) => db.get('SELECT 1 FROM deleted_leagues WHERE league_id = ?', id);
   const isMember = (id, user) => db.get('SELECT 1 FROM members WHERE league_id = ? AND user_id = ?', id, user.id);
 
   async function findLeague(id, user) {
     const league = await db.get(`SELECT l.*, COALESCE(i.kind, 'league') kind, COALESCE(i.public, 0) public,
       COALESCE(i.about, '') about, ${AMOUNTS},
       (SELECT format FROM league_rules WHERE league_id = l.id) format FROM leagues l LEFT JOIN league_info i ON i.league_id = l.id WHERE l.id = ?`, Number(id) || 0);
-    if (!league || !await isMember(league.id, user)) throw new Problem('You are not in this league.', 404);
+    if (!league || !await isMember(league.id, user)) {
+      if (league && await db.get('SELECT 1 FROM deleted_leagues d, json_each(d.members) m WHERE d.league_id = ? AND m.value->>0 = ?', league.id, user.id)) {
+        throw new Problem('This league was deleted. If your stake was still in it, it went back to your wallet.', 404);
+      }
+      throw new Problem('You are not in this league.', 404);
+    }
     return league;
   }
 
@@ -949,6 +1038,9 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     return {
       id: league.id, name: league.name, code: league.code, owner: league.owner_id === user.id,
       kind: league.kind, public: !!league.public, about: league.about, format: league.format, amounts: JSON.parse(league.amounts),
+      lockedFrom: matches[0].kickoff - BET_STOP,
+      renamed: await db.get(`SELECT r.old, r.time, u.username, (SELECT COUNT(*) FROM renames WHERE league_id = r.league_id) times
+        FROM renames r JOIN users u ON u.id = r.user_id WHERE r.league_id = ? ORDER BY r.id DESC LIMIT 1`, league.id) ?? null,
       ...(league.kind === 'duel' ? { cancelUntil: matches[0].kickoff - BET_STOP } : {}),
       over: isOver(matches), ...await stateOf(db, league.id),
       removed: league.owner_id !== user.id ? [] : (await db.all(`SELECT u.username FROM banned b

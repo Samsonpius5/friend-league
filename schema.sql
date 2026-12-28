@@ -239,3 +239,32 @@ CREATE TABLE IF NOT EXISTS shared_results (
   code TEXT NOT NULL UNIQUE,
   created INTEGER NOT NULL
 );
+
+-- Leagues that were deleted. Everything needed to bring one back is kept here, and nothing is really erased.
+CREATE TABLE IF NOT EXISTS deleted_leagues (
+  league_id INTEGER PRIMARY KEY REFERENCES leagues(id),
+  deleted INTEGER NOT NULL,
+  deleted_by INTEGER NOT NULL REFERENCES users(id),
+  public INTEGER NOT NULL,           -- was it on Discover?
+  paid INTEGER NOT NULL,             -- had the winners been paid already?
+  settled INTEGER NOT NULL,          -- were its trophies given out already?
+  stakes TEXT NOT NULL,              -- [[player, amount]] that went back to wallets
+  members TEXT NOT NULL,             -- [[player, joined]]
+  predictions TEXT NOT NULL          -- [[player, match, home, away, created]]
+);
+
+-- Every time a league's name changed, so its players can be told. seen_renames: who has pressed OK.
+CREATE TABLE IF NOT EXISTS renames (
+  id INTEGER PRIMARY KEY,
+  league_id INTEGER NOT NULL REFERENCES leagues(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  old TEXT NOT NULL,
+  new TEXT NOT NULL,
+  time INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS renames_league ON renames(league_id);
+CREATE TABLE IF NOT EXISTS seen_renames (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  rename_id INTEGER NOT NULL REFERENCES renames(id),
+  PRIMARY KEY (user_id, rename_id)
+);

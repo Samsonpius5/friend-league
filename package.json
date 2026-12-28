@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
     "test": "node --test",
+    "back-up": "node --env-file-if-exists=.env scripts/back-up.js",
     "put-online": "node --env-file-if-exists=.env scripts/put-online.js",
     "reset-password": "node --env-file-if-exists=.env scripts/reset-password.js"
   },

@@ -62,7 +62,7 @@ It prints your address, which ends in `workers.dev`. To update the site after a 
 The online site and the copy on your computer have separate players and leagues.
 Cloudflare's free plan has daily limits: if they are reached, the site stops until the next day instead of charging you.
 
-To download a backup of the online players and leagues: `npx wrangler d1 export DB --remote --output data/online-backup.sql`
+To download a backup of the online players and leagues, double-click `back-up.bat`. Publishing does this by itself first, and stops if the backup fails.
 
 ## Trophies and top players
 
@@ -154,6 +154,10 @@ the Services ID, your Team ID, the key's ID, and the text of the key file on one
 
 - **The code** is this folder. Copy it anywhere, or keep it on GitHub.
 - **The players and predictions on your computer** are in `data/`. This is private and is *not* sent to GitHub, so stop the site and copy that folder yourself to back it up.
+- **The online players, leagues and wallets** are at Cloudflare, not on GitHub. `back-up.bat` saves a checked copy in `data/`. Set `BACKUP_FOLDER=` in `.env` to save a second copy in another folder. These files hold private data, so never put them on GitHub.
+- **Cloudflare's own rewind** (Time Travel) can put the online database back to any minute of the last 7 days: `npx wrangler d1 time-travel restore DB --timestamp=2026-12-28T15:00:00Z`. Everything after that minute is lost, so make a backup first.
+- **To rebuild from a backup file**, make a new empty D1 database, run `npx wrangler d1 execute NAME --remote --file data/THE-FILE.sql`, then put its id in `wrangler.jsonc` and publish. The old database stays untouched.
+- **One deleted league** needs none of this. The site owner can bring it back on the Admin page.
 - The site is ordinary JavaScript with an SQLite database and no paid parts. It runs on Cloudflare, or on any host with Node and a disk that keeps files.
 
 ## If a friend forgets their password

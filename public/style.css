@@ -186,6 +186,15 @@ a.game:hover { transform: translateY(-3px); }
 .facts .credit, .facts .debit { font-size: inherit; }
 .hero .ended { color: var(--yellow); }
 .light-link { color: #fff; }
+.stage-name { font-size: 18px; color: var(--soft); }
+.stages { flex-wrap: wrap; gap: 8px; }
+#games:first-child { padding-top: 64px; }
+#games .blocks { gap: 28px; }
+#games .block { padding-top: 0; }
+.count { opacity: .7; margin-left: 4px; }
+#found .row { flex-wrap: nowrap; padding-block: 10px; border-top: 1px solid var(--line); }
+#found .soft { display: block; font-size: 15px; }
+#found .quiet { flex: none; }
 .policy { max-width: 680px; margin-inline: auto; }
 .policy section { display: grid; gap: 8px; }
 .policy ol { padding-left: 22px; }

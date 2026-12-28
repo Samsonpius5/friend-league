@@ -1220,3 +1220,92 @@ test('the home page knows what is playing and what is coming up', async () => {
   const b = await time();
   assert.deepEqual([b.first, b.live, b.done], [now - 1000, 1, 0]);
 });
+
+test('a league can be deleted until 30 minutes before, then only by the site owner, who can bring it back', async () => {
+  const web = site({ siteOwner: 'boss' }), key = 'a'.repeat(64), p = {}, { db } = web;
+  for (const n of ['boss', 'Ada', 'Tobi', 'Helper']) { p[n] = web.player(); await p[n]('POST', '/signup', { username: n, key }); }
+  await p.boss('POST', '/admins', { username: 'Helper', on: true });
+  const matches = (await p.Ada('GET', '/matches')).data.slice(0, 2), first = Math.min(...matches.map((m) => m.kickoff));
+  const make = async (name) => {
+    const { id } = (await p.Ada('POST', '/leagues', { name, public: true, format: 'winner', amounts: [1000], matches: matches.map((m) => m.id) })).data;
+    const { code } = (await p.Ada('GET', '/leagues/' + id)).data;
+    await p.Tobi('POST', '/join', { code, amount: 1000 });
+    for (const [n, home] of [['Ada', 2], ['Tobi', 0]]) await p[n]('POST', `/leagues/${id}/predictions`, { predictions: matches.map((m) => ({ match: m.id, home, away: 1 })) });
+    return { id, code };
+  };
+  const del = async (who, id) => (await p[who]('POST', `/leagues/${id}/delete`, {})).status;
+  const back = async (who, id) => (await p[who]('POST', `/leagues/${id}/restore`, {})).status;
+  const money = async () => Promise.all(['Ada', 'Tobi'].map(async (n) => (await p[n]('GET', '/wallet')).data.balance));
+  const count = async () => (await p.Ada('GET', '/leagues')).data.length;
+
+  const early = await make('Early'), late = await make('Late');
+  assert.deepEqual(await money(), [8000, 8000]);
+  assert.equal(await del('Tobi', early.id), 403, 'players cannot delete it');
+  assert.equal(await del('Helper', early.id), 404, 'neither can helpers');
+  assert.equal(await del('Ada', early.id), 200);
+  assert.deepEqual([await money(), await count()], [[9000, 9000], 1], 'everyone gets their stake back');
+  assert.equal(await del('Ada', early.id), 404, 'only once');
+  assert.match((await p.Tobi('GET', '/leagues/' + early.id)).data.error ?? (await p.Tobi('GET', '/leagues/' + early.id)).error, /was deleted/);
+  assert.equal((await p.Helper('POST', '/join', { code: early.code, amount: 1000 })).status, 400);
+  assert.deepEqual((await p.Helper('GET', '/invite/' + early.code)).data.fixtures, []);
+  assert.ok(!(await p.Helper('GET', '/explore')).data.some((l) => l.name === 'Early'));
+
+  web.forward(first - 30 * 60_000 - Date.UTC(2027, 0, 1) - 1);
+  assert.equal((await p.Ada('GET', '/leagues/' + late.id)).data.lockedFrom, first - 30 * 60_000);
+  web.forward(1);
+  assert.equal(await del('Ada', late.id), 400, 'locked from exactly 30 minutes before');
+  assert.equal((await p.Ada('POST', `/leagues/${late.id}/remove`, { username: 'Tobi' })).status, 400, 'and nobody can be pushed out instead');
+  assert.equal((await p.Tobi('POST', `/leagues/${late.id}/remove`, { username: 'Tobi' })).status, 400);
+
+  web.forward(3_600_000);
+  assert.equal((await p.Helper('GET', '/all-leagues')).status, 404);
+  assert.deepEqual((await p.boss('GET', '/all-leagues?q=LATE')).data.map((l) => [l.name, l.members, l.amount]), [['Late', 2, 1000]]);
+  assert.equal(await del('boss', late.id), 200, 'the site owner can, even after it starts');
+  assert.deepEqual([await money(), await count()], [[10000, 10000], 0]);
+  await payWinners(db, first); await giveTrophies(db, first);
+  assert.equal(await back('Ada', late.id), 404);
+  await p.Tobi('POST', '/wallet/withdraw', { amount: 9500 });
+  assert.equal(await back('boss', late.id), 400, 'not when someone cannot cover their stake');
+  assert.deepEqual([await money(), await count()], [[10000, 500], 0], 'and then nothing changes');
+  await p.Tobi('POST', '/wallet/add', { amount: 9500 });
+  assert.equal(await back('boss', late.id), 200);
+  assert.deepEqual([await money(), await count()], [[9000, 9000], 1]);
+  const again = (await p.Tobi('GET', '/leagues/' + late.id)).data;
+  assert.deepEqual([again.table.length, again.matches[0].mine.home], [2, 0], 'players and predictions are back');
+
+  for (const m of matches) await db.run("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 1 WHERE id = ?", m.id);
+  await payWinners(db, first);
+  assert.deepEqual(await money(), [11000, 9000]);
+  assert.equal(await del('boss', late.id), 200, 'an ended one too');
+  assert.deepEqual(await money(), [11000, 9000], 'money that was paid out stays');
+  assert.equal(await back('boss', late.id), 200);
+  await payWinners(db, first);
+  assert.deepEqual(await money(), [11000, 9000], 'and is never paid twice');
+});
+
+test('a new name is told to every player, and only the creator can choose it', async () => {
+  const { ada, tobi, id, code, matches, db, ...web } = await twoPlayers();
+  await tobi('POST', '/join', { code });
+  const rename = async (who, name) => (await who('POST', `/leagues/${id}/rename`, { name })).status;
+  const news = async (who) => (await who('GET', '/news')).data.map((n) => [n.username, n.old, n.new]);
+  assert.equal(await rename(tobi, 'Mine'), 403);
+  assert.equal(await rename(ada, '  '), 400);
+  assert.equal(await rename(ada, 'Lagos Boys'), 400, 'the same name is not a change');
+  assert.deepEqual(await news(tobi), []);
+  assert.equal(await rename(ada, 'Lagos Kings'), 200);
+  assert.deepEqual([await news(tobi), await news(ada)], [[['Ada', 'Lagos Boys', 'Lagos Kings']], []]);
+  assert.deepEqual((await tobi('GET', '/leagues')).data.map((l) => [l.name, l.oldName]), [['Lagos Kings', 'Lagos Boys']]);
+  assert.equal((await tobi('GET', '/leagues/' + id)).data.renamed.old, 'Lagos Boys');
+  const kemi = web.player();
+  await kemi('POST', '/signup', { username: 'Kemi', key: 'd'.repeat(64) });
+  const n = (await tobi('GET', '/news')).data[0].id;
+  await kemi('POST', '/news', { id: n });
+  await tobi('POST', '/news', { id: n });
+  assert.deepEqual(await news(tobi), [], 'gone after OK');
+  assert.equal((await db.get('SELECT COUNT(*) n FROM seen_renames')).n, 1);
+  assert.deepEqual([await rename(ada, 'B'), await rename(ada, 'C'), await rename(ada, 'D')], [200, 200, 400], 'three times at most');
+  assert.equal((await ada('GET', '/leagues/' + id)).data.name, 'C');
+  for (const m of matches) await db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0 WHERE id = ?", m.id);
+  assert.deepEqual((await tobi('GET', '/history')).data.map((l) => [l.name, l.oldName]), [['C', 'B']]);
+  assert.equal(await rename(ada, 'E'), 400);
+});

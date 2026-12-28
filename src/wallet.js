@@ -40,6 +40,41 @@ export const callOff = (league, now) => [
   ['DELETE FROM members WHERE league_id = ?', league],
 ];
 
+// Deletes a league. Unless the winners were already paid, everyone gets their stake back.
+// Everything is copied into deleted_leagues first, so the site owner can bring it back.
+// If the winners are paid at the very same moment, the second line fails and nothing at all happens.
+export const deleteLeague = (league, by, paid, now) => {
+  const [, refund, ...clear] = callOff(league, now);
+  return [
+    [`INSERT INTO deleted_leagues SELECT l.id, ?, ?, COALESCE((SELECT public FROM league_info WHERE league_id = l.id), 0), ?,
+        EXISTS (SELECT 1 FROM settled_leagues WHERE league_id = l.id),
+        CASE WHEN ? THEN '[]' ELSE (SELECT json_group_array(json_array(user_id, n)) FROM
+          (SELECT user_id, -SUM(amount) n FROM wallet WHERE league_id = l.id GROUP BY user_id HAVING SUM(amount) < 0)) END,
+        (SELECT json_group_array(json_array(user_id, joined)) FROM members WHERE league_id = l.id),
+        (SELECT json_group_array(json_array(user_id, match_id, home, away, created)) FROM predictions WHERE league_id = l.id)
+      FROM leagues l WHERE l.id = ?`, now, by, paid ? 1 : 0, paid ? 1 : 0, league],
+    ...(paid ? [] : [['INSERT INTO paid_leagues VALUES (?)', league], refund]),
+    ...clear,
+    ['UPDATE league_info SET public = 0 WHERE league_id = ?', league],
+    ['UPDATE reports SET handled = 1 WHERE league_id = ? AND user_id = 0', league],
+  ];
+};
+
+// Brings a deleted league back exactly as it was. The stakes leave the wallets again,
+// and if one player no longer has enough, nothing changes for anyone.
+export const restoreLeague = (d, now) => [
+  ...JSON.parse(d.stakes).map(([user, amount]) => [`INSERT INTO wallet (user_id, league_id, kind, amount, time)
+    SELECT ?, ?, 'stake', ${ENOUGH}, ?`, user, d.league_id, user, amount, amount, now]),
+  ['INSERT INTO members SELECT league_id, m.value->>0, m.value->>1 FROM deleted_leagues d, json_each(d.members) m WHERE league_id = ?', d.league_id],
+  [`INSERT INTO predictions (league_id, user_id, match_id, home, away, created)
+    SELECT league_id, p.value->>0, p.value->>1, p.value->>2, p.value->>3, p.value->>4
+    FROM deleted_leagues d, json_each(d.predictions) p WHERE league_id = ?`, d.league_id],
+  ['UPDATE league_info SET public = ? WHERE league_id = ?', d.public, d.league_id],
+  ...(d.paid ? [] : [['DELETE FROM paid_leagues WHERE league_id = ?', d.league_id]]),
+  ...(d.settled ? [] : [['DELETE FROM settled_leagues WHERE league_id = ?', d.league_id]]),
+  ['DELETE FROM deleted_leagues WHERE league_id = ?', d.league_id],
+];
+
 // staked: does this league use wallets? Leagues made before wallets existed don't.
 export const stateOf = async (db, league) => {
   const s = await db.get(`SELECT EXISTS (SELECT 1 FROM wallet WHERE league_id = ?) staked,
