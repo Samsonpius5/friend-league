@@ -160,7 +160,15 @@ function watchLimit() {
     box.value = last = high ? last : now;
   };
 }
-const facts = (l) => `<ul class="facts">${isDuel(l) ? (l.amounts?.[0] ? `<li><strong>${naira(l.amounts[0])}</strong> each (play money)</li>` : '') : `<li>${l.most < MOST_PLAYERS ? `<strong>${l.members} of ${l.most}</strong> players` : `<strong>${l.members}</strong> ${l.members === 1 ? 'player' : 'players'}`}</li>
+// How much room a league still has. Discover and the page before joining show it.
+const FEW_LEFT = 3; // from here the words turn red
+function places(l) {
+  const left = Math.max(0, l.most - l.members);
+  return `<div class="places${left <= FEW_LEFT ? ' few' : ''}"><span class="row between"><strong>${l.members} of ${l.most} players in</strong><b>${left ? `${left <= FEW_LEFT ? 'Only ' : ''}${plural(left, 'place')} left` : 'Full'}</b></span>
+    <progress max="${l.most}" value="${l.members}" aria-hidden="true"></progress></div>`;
+}
+// roomy: the card already shows the players on their own line, so they aren't repeated.
+const facts = (l, roomy = false) => `<ul class="facts">${isDuel(l) ? (l.amounts?.[0] ? `<li><strong>${naira(l.amounts[0])}</strong> each (play money)</li>` : '') : `${roomy ? '' : `<li>${l.most < MOST_PLAYERS ? `<strong>${l.members} of ${l.most}</strong> players` : `<strong>${l.members}</strong> ${l.members === 1 ? 'player' : 'players'}`}</li>`}
   <li>${l.amounts?.[0] ? `<strong>${naira(l.amounts[0])}</strong> each (play money)` : '<strong>Free</strong>'}</li>`}<li><strong>${l.matches}</strong> ${l.matches === 1 ? 'match' : 'matches'}</li></ul>`;
 const PAY = `${pay.how} ${pay.demo} 18+ only.`;
 const terms = (format) => `${format === 'own' ? pay.own : ties(format)} ${PAY}`;
@@ -376,7 +384,7 @@ setInterval(() => document.querySelectorAll('[data-start]').forEach((x) => { x.t
 
 const openCard = (l) => `<li class="card game${l.mine ? ' mine' : ''}"><div class="row between"><span class="kind">League</span>${l.mine ? '<span class="own-tag">★ Yours</span>' : ''}</div>
   <h3>${safe(l.name)}</h3>${l.about ? `<p>${safe(l.about)}</p>` : ''}
-  ${timing(l)}${facts(l)}<p class="soft with-face">${face(l.owner)}${safe(l.owner)}</p>
+  ${timing(l)}${places(l)}${facts(l, true)}<p class="soft with-face">${face(l.owner)}${safe(l.owner)}</p>
   <a class="button quiet" href="#/${l.mine ? `league/${l.id}` : `join/${safe(l.code)}`}">${l.mine ? 'Open league' : 'See matches'}</a>
   ${me && !l.mine ? `<button class="plain" data-report="${safe(l.code)}" data-name="${safe(l.name)}">Report</button>` : ''}</li>`;
 
@@ -695,7 +703,7 @@ async function look(code) {
     page.innerHTML = hero(duel ? `${safe(l.owner)} wants to bet with you` : safe(l.name), [duel ? safe(l.name) : `Started by ${safe(l.owner)}`, l.about && safe(l.about), deal({ ...l, about: '' })].filter(Boolean).join('<br>'), timing(time))
       + `<div class="wide"><div class="wrap split league matches-first">
         <aside class="stack">
-          <section class="card stack"><h2>${duel ? 'Who you’re betting with' : l.most < MOST_PLAYERS ? `${l.members} of ${l.most} players` : plural(l.members, 'player')}</h2><p class="names">${l.players.map((p) => (me ? playerLink(p) : `<span class="with-face">${face(p.username)}${safe(p.username)}</span>`)).join('')}</p></section>
+          <section class="card stack"><h2>${duel ? 'Who you’re betting with' : 'Players'}</h2>${duel ? '' : places(l)}<p class="names">${l.players.map((p) => (me ? playerLink(p) : `<span class="with-face">${face(p.username)}${safe(p.username)}</span>`)).join('')}</p></section>
           ${money({ ...l, table: duel ? [...l.players, {}] : l.players, over: false, staked: false })}
           ${duel ? `<section class="card"><p>You both predict the score, and more points wins. ${Date.now() < l.cancelUntil ? 'You can take your money back until 30 minutes before the first match.' : 'The first match starts in less than 30 minutes, so you can’t take your money back after this.'}</p></section>` : ''}
           ${!duel && !l.closed ? lockRule(time.first - 30 * 60_000, !!amount) : ''}

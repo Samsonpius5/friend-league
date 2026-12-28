@@ -103,6 +103,9 @@ fieldset .pick, .rules .pick { padding: 12px 14px; border-radius: 15px; border: 
 .rules { gap: 10px; }
 .rules:not(:has(.write :checked)) .own { display: none; }
 textarea { resize: vertical; }
+.places b { color: var(--credit); } .places.few b { color: var(--debit); }
+.places progress { appearance: none; display: block; width: 100%; height: 8px; margin-top: 8px; border: 0; border-radius: 99px; overflow: hidden; background: var(--tint); }
+.places progress::-webkit-progress-bar { background: var(--tint); } .places progress::-webkit-progress-value { background: var(--blue); border-radius: 99px; } .places progress::-moz-progress-bar { background: var(--blue); border-radius: 99px; }
 .facts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .facts li { background: var(--tint); color: var(--ink); border-radius: 10px; padding: 5px 11px; font-size: 15px; }
 .amounts { display: none; padding: 4px 14px 12px; }

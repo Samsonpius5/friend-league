@@ -1501,6 +1501,13 @@ test('the creator chooses how many players fit, up to 100', async () => {
   assert.equal((await bola('GET', '/invite/' + code)).data.closed, 'This league is full.');
   assert.equal(await listed(), undefined, 'a full one leaves Discover');
 
+  await kemi('POST', `/leagues/${id}/remove`, { username: 'Kemi' });
+  assert.deepEqual([(await listed()).members, (await listed()).most], [2, 3], 'back on Discover as soon as someone leaves');
+  assert.equal((await bola('POST', '/join', { code })).status, 200, 'and someone else gets the place');
+  assert.equal((await kemi('GET', '/explore')).data.find((l) => l.code === code), undefined, 'full again');
+  await bola('POST', `/leagues/${id}/remove`, { username: 'Bola' });
+  assert.equal((await kemi('POST', '/join', { code })).status, 200);
+
   const limit = async (who, most) => (await who('POST', `/leagues/${id}/limit`, { most })).status;
   assert.deepEqual([await limit(tobi, 50), await limit(ada, 2), await limit(ada, 101)], [403, 400, 400], 'only the creator, and never fewer than are in');
   assert.equal(await limit(ada, 4), 200);
@@ -1510,7 +1517,14 @@ test('the creator chooses how many players fit, up to 100', async () => {
 
   const [old] = (await ada('GET', '/leagues')).data.filter((l) => l.id === id);
   assert.deepEqual([old.members, old.most], [4, 4]);
-  web.forward(Math.min(...matches.map((m) => m.kickoff)) - LOCK - Date.UTC(2027, 0, 1));
+  assert.equal(await limit(ada, 5), 200);
+  const zainab = web.player();
+  await zainab('POST', '/signup', { username: 'Zainab', key: 'e'.repeat(64) });
+  const seen = async () => (await zainab('GET', '/explore')).data.some((l) => l.code === code);
+  web.forward(Math.min(...matches.map((m) => m.kickoff)) - LOCK - Date.UTC(2027, 0, 1) - 1);
+  assert.equal(await seen(), true, 'listed until 30 minutes before');
+  web.forward(1);
+  assert.deepEqual([await seen(), (await zainab('POST', '/join', { code })).status], [false, 400], 'then off Discover, even with a place left');
   assert.equal(await limit(ada, 10), 400, 'too late');
   for (const m of matches) await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0 WHERE id = ?", m.id);
   const next = (await ada('GET', '/matches')).data.slice(0, 1).map((m) => m.id);
