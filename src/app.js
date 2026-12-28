@@ -409,7 +409,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
           : taken ? 'Someone has already accepted this bet. Ask your friend to start a new one with you.'
             : isOver(matches) ? 'This league is over.'
               : started && duel ? 'This challenge has already started, so nobody can accept it now.'
-                : started && league.amounts ? 'The first match has started, so nobody can join this league now.'
+                : started ? 'The first match has started, so nobody can join this league now.'
                   : league.members >= MAX_MEMBERS ? 'This league is full.' : null;
       const secret = duel && closed; // a bet that is taken or over is nobody else's business
       return { data: { ...shown, amounts: JSON.parse(league.amounts), joined: !!league.joined, ended: !!ended, closed,
@@ -449,7 +449,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         trophies: trophies.map((t) => ({ kind: t.source.split(':')[0], place: t.place, name: t.name, time: t.time })) } };
     },
 
-    // Public leagues that can still be joined, a page at a time. One-on-ones are always private. Anyone can look, even logged out.
+    // Public leagues that can still be joined, a page at a time. Nobody can join once the first match starts, so they leave then. One-on-ones are always private. Anyone can look, even logged out.
     // Your own come first. The rest are ordered by a score:
     //   1 for each player who has predicted, 2 for each person who joined in the last two days (up to 20 people each),
     //   5 for being less than a day old, and 3 when the next match is less than a day away. The owner never counts.
@@ -475,10 +475,10 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
           AND NOT EXISTS (SELECT 1 FROM suspended WHERE user_id = l.owner_id)
           AND (SELECT COUNT(*) FROM reports WHERE league_id = l.id AND user_id = 0 AND handled = 0) < ?
         GROUP BY l.id)
-        WHERE CASE WHEN amounts IS NULL THEN last ELSE first END > ? AND members < ?
+        WHERE first > ? AND last > ? AND members < ?
         ORDER BY mine DESC, score DESC, created DESC, id DESC LIMIT ? OFFSET ?`,
         now - DAY, now + DAY, me, now - 2 * DAY, now, me, me, me, REPORTS_TO_HIDE,
-        now, MAX_MEMBERS, DISCOVER_PAGE, skip);
+        now, now, MAX_MEMBERS, DISCOVER_PAGE, skip);
       return { data: list.map(({ id, mine, score, active, fresh, ...l }) => ({ ...l, amounts: JSON.parse(l.amounts), ...(mine ? { mine: true, id } : {}) })) };
     },
 
@@ -504,10 +504,38 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
           AND NOT EXISTS (SELECT 1 FROM predictions p WHERE p.league_id = l.id
             AND p.match_id = m.id AND p.user_id = ?)) todo,
         NOT EXISTS (SELECT 1 FROM league_matches x JOIN matches m ON m.id = x.match_id
-          WHERE x.league_id = l.id AND m.status NOT IN ('FINISHED','CANCELLED','AWARDED')) over
+          WHERE x.league_id = l.id AND m.status NOT IN ('FINISHED','CANCELLED','AWARDED')) over,
+        (SELECT json_object('first', MIN(m.kickoff), 'end', MAX(m.kickoff), 'loose', MIN(CASE WHEN m.status = 'SCHEDULED' THEN m.kickoff END),
+            'next', MIN(CASE WHEN m.kickoff > ? THEN m.kickoff END), 'live', SUM(m.status IN ('IN_PLAY','PAUSED')),
+            'done', SUM(m.status IN ('FINISHED','CANCELLED','AWARDED')))
+          FROM league_matches x JOIN matches m ON m.id = x.match_id WHERE x.league_id = l.id) time
         FROM leagues l JOIN members me ON me.league_id = l.id AND me.user_id = ?
-        LEFT JOIN league_info i ON i.league_id = l.id ORDER BY l.created DESC, l.id DESC`, clock(), user.id, user.id);
-      return { data: list.map((l) => ({ ...l, over: !!l.over, amounts: JSON.parse(l.amounts) })) };
+        LEFT JOIN league_info i ON i.league_id = l.id ORDER BY l.created DESC, l.id DESC`, clock(), user.id, clock(), user.id);
+      return { data: list.map((l) => ({ ...l, over: !!l.over, time: JSON.parse(l.time), amounts: JSON.parse(l.amounts) })) };
+    },
+
+    // Makes a link that shows how an ended league went. Only its players can, and until one does nobody outside sees it.
+    'POST /api/leagues/:id/result': async ({ user, id }) => {
+      needs(user);
+      const league = await findLeague(id, user);
+      if (!isOver(await matchesOf(league.id))) throw new Problem('You can share the result when every match is over.');
+      await db.run('INSERT INTO shared_results VALUES (?, ?, ?) ON CONFLICT DO NOTHING', league.id, newCode(12), clock());
+      return { data: await db.get('SELECT code FROM shared_results WHERE league_id = ?', league.id) };
+    },
+
+    // Anyone with that link can open this. It never has the money, the invite code or the losers' predictions.
+    'GET /api/result/:id': async ({ id }) => {
+      const league = await db.get(`SELECT l.*, COALESCE(i.kind, 'league') kind, 0 public, '' about, NULL format, NULL amounts FROM shared_results s
+        JOIN leagues l ON l.id = s.league_id LEFT JOIN league_info i ON i.league_id = l.id WHERE s.code = ?`, id.toUpperCase());
+      if (!league) throw new Problem('No result has that link. Ask your friend to send it again.', 404);
+      const all = await showLeague(league, { id: 0 });
+      if (!all.over) throw new Problem('This one isn\u2019t over yet.', 404);
+      const level = all.table.filter((p) => p.position === 1);
+      const winners = level.length === all.table.length || !level[0].points ? [] : level.slice(0, 3).map((p) => p.username);
+      return { data: { name: all.name, kind: all.kind, winners, level: level.length,
+        table: all.table.map(({ username, position, points, exact, difference, winner, wrong }) => ({ username, position, points, exact, difference, winner, wrong })),
+        matches: all.matches.map(({ competition, home, away, kickoff, status, homeScore, awayScore, others }) => ({ competition, home, away, kickoff, status, homeScore, awayScore,
+          picks: others.filter((p) => winners.includes(p.username)).map((p) => ({ username: p.username, home: p.home, away: p.away, points: p.points })) })) } };
     },
 
     // Everything the player was in that has ended, newest first, with how it finished.
@@ -591,8 +619,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         WHERE x.league_id = ? AND m.kickoff <= ?`, league.id, clock())) {
         throw new Problem('This challenge has already started, so nobody can accept it now.');
       }
-      if (!duel && await db.get(`SELECT 1 FROM league_amounts a JOIN league_matches x ON x.league_id = a.league_id
-        JOIN matches m ON m.id = x.match_id WHERE a.league_id = ? AND m.kickoff <= ?`, league.id, clock())) {
+      if (!duel && await db.get(`SELECT 1 FROM league_matches x JOIN matches m ON m.id = x.match_id
+        WHERE x.league_id = ? AND m.kickoff <= ?`, league.id, clock())) {
         throw new Problem('The first match has started, so nobody can join this league now.');
       }
       const { staked, paid } = await stateOf(db, league.id);

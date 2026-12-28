@@ -232,3 +232,10 @@ CREATE TABLE IF NOT EXISTS admins (
   user_id INTEGER PRIMARY KEY REFERENCES users(id),
   added INTEGER NOT NULL
 );
+
+-- Results a player chose to share. Anyone with the link sees who won, the final table and the winner's predictions.
+CREATE TABLE IF NOT EXISTS shared_results (
+  league_id INTEGER PRIMARY KEY REFERENCES leagues(id),
+  code TEXT NOT NULL UNIQUE,
+  created INTEGER NOT NULL
+);

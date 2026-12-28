@@ -104,16 +104,21 @@ async function report(code, name, username) {
   notice('Thanks. Your report was sent.');
 }
 
+// A link that proves how it ended. Nobody can open the result until a player asks for this.
+const resultLink = async (data) => `${location.origin}/#/result/${(await api(`/leagues/${data.id}/result`, {})).code}`;
+
 // Shows the result picture, then shares it, or saves it where sharing pictures isn't possible.
 async function shareCard(data) {
   const canvas = drawCard(data, location.host), winner = champion(data);
-  const words = winner?.you ? `I won “${data.name}” on Friend League. Think you can beat me? ${location.origin}` : `${winner ? `${winner.username} won “${data.name}”` : data.name} on Friend League. Think you know ball? ${location.origin}`;
+  const proof = data.over ? await resultLink(data) : '';
+  const words = winner?.you ? `I won “${data.name}” on Friend League. See the proof, then come and beat me: ${proof}`
+    : `${winner ? `${winner.username} won “${data.name}”` : data.name} on Friend League. ${proof ? `See how it ended: ${proof}` : `Think you know ball? ${location.origin}`}`;
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', `Result card for ${data.name}`);
   const blob = await new Promise((done) => canvas.toBlob(done, 'image/png'));
   const file = new File([blob], 'friend-league.png', { type: 'image/png' });
   const canShare = !!navigator.canShare?.({ files: [file] });
-  if (!await ask(winner?.you ? 'You won. Show them.' : 'Share the result', canShare ? 'Send it to WhatsApp or anywhere else.' : 'Save the picture, then add it to your WhatsApp chat or status.',
+  if (!await ask(winner?.you ? 'You won. Show them.' : 'Share the result', canShare ? `Send it to WhatsApp or anywhere else.${proof ? ' It goes with a link that shows the final table and the winner’s predictions, so friends can see it’s real. It never shows money.' : ''}` : 'Save the picture, then add it to your WhatsApp chat or status.',
     canShare ? 'Share' : 'Save picture', canvas)) return;
   if (canShare) {
     try { await navigator.share({ files: [file], text: words }); return; }
@@ -677,18 +682,20 @@ async function history() {
 }
 
 async function home() {
-  const [all, wallet, admin, ended] = await Promise.all([api('/leagues'), api('/wallet'), role && api('/reports').catch(() => null), api('/history').catch(() => [])]);
+  const [all, wallet, admin] = await Promise.all([api('/leagues'), api('/wallet'), role && api('/reports').catch(() => null)]);
   const games = all.filter((g) => !g.over);
   return () => {
     const todo = games.reduce((n, g) => n + g.todo, 0);
+    const started = (g) => g.time.first <= Date.now();
     const row = (g) => `<li><a class="card game" href="#/league/${g.id}"><div class="row between">
-        <span class="kind ${g.kind}">${isDuel(g) ? 'One-on-one' : g.public ? 'Public league' : 'League'}</span>${g.todo ? `<span class="todo">${g.todo} to predict</span>` : ''}</div>
-      <h3>${safe(g.name)}</h3>${g.about ? `<p>${safe(g.about)}</p>` : ''}${isDuel(g) ? `<p class="soft">${g.opponent ? `You v ${safe(g.opponent)}` : 'Waiting for someone to accept'}</p>` : ''}${facts(g)}</a></li>`;
-    const list = (title, kind, empty) => {
-      const some = games.filter((g) => isDuel(g) === (kind === 'duel'));
-      return `<section class="block"><div class="row between"><h2>${title}</h2><a href="#/new/${kind}">Create new</a></div>
-        ${some.length ? `<ul class="cards">${some.map(row).join('')}</ul>` : `<p class="card empty">${empty}</p>`}</section>`;
-    };
+        <span class="kind ${g.kind}">${isDuel(g) ? 'One-on-one' : g.public ? 'Public league' : 'League'}</span>${g.time.live ? '<span class="live">Live now</span>' : ''}${g.todo ? `<span class="todo">${g.todo} to predict</span>` : ''}</div>
+      <h3>${safe(g.name)}</h3>${started(g) ? '' : timing(g.time)}
+      ${started(g) ? `<p class="ending">${g.time.done} of ${plural(g.matches, 'match')} finished</p>${g.time.live ? '' : `<p class="soft">${g.time.next ? `Next match in ${until(g.time.next)}` : 'Waiting for the final score'}</p>`}` : ''}
+      ${isDuel(g) ? `<p class="soft">${g.opponent ? `You v ${safe(g.opponent)}` : started(g) ? 'Nobody accepted in time' : 'Waiting for someone to accept'}</p>` : g.about ? `<p>${safe(g.about)}</p>` : ''}${facts(g)}</a></li>`;
+    const playing = games.filter(started).sort((a, b) => !!b.time.live - !!a.time.live || (a.time.next ?? Infinity) - (b.time.next ?? Infinity) || 0);
+    const coming = games.filter((g) => !started(g)).sort((a, b) => a.time.first - b.time.first);
+    const list = (title, some, empty) => (some.length || empty ? `<section class="block"><h2>${title}</h2>
+        ${some.length ? `<ul class="cards">${some.map(row).join('')}</ul>` : `<div class="card empty"><p>${empty}</p><a class="button quiet" href="#/explore">Find a league</a></div>`}</section>` : '');
     page.innerHTML = hero(`Hi, ${safe(me)}`, todo ? `You have ${plural(todo, 'match')} left to predict.` : all.length ? 'You’re all caught up.' : 'Start a league, or challenge your friend.',
         `<div class="row"><a class="button" href="#/new/league">Create a league</a><a class="button ghost" href="#/new/duel">Challenge your friend</a></div>`)
       + `<div class="wide"><div class="wrap blocks">
@@ -697,9 +704,9 @@ async function home() {
         <a class="card row between purse" href="#/wallet"><span class="with-face"><span class="coin">${icon('wallet')}</span><span>Your wallet<span class="soft">Play money</span></span></span><strong>${naira(wallet.balance)}</strong></a>
         ${mail && !hasEmail ? '<section class="card row between"><p><strong>Add your email.</strong> You’ll log in with it, and it’s how you get back in if you forget your password.</p><a class="button" href="#/account">Add my email</a></section>' : ''}
         ${games.length && canRemind && Notification.permission === 'default' ? '<section class="card row between" id="remind-card"><p><strong>Never miss a kick-off.</strong> Get a reminder before matches you haven’t predicted.</p><button id="remind-on">Turn on reminders</button></section>' : ''}
-        ${list('Your leagues', 'league', all.length > games.length ? 'Nothing is running right now. Create a league, or find one on Discover.' : 'No leagues yet. Create one, or find a public one on Discover.')}
-        ${list('Your one-on-ones', 'duel', 'No challenges yet. Pick a match and bet with a friend you know.')}
-        ${ended.length ? `<section class="block"><div class="row between"><h2>Ended</h2><a href="#/history">See all history</a></div><ul class="cards">${ended.slice(0, 3).map(endedCard).join('')}</ul></section>` : ''}
+        ${list('Playing now', playing)}
+        ${list('Coming up', coming, playing.length ? 'Nothing else is coming up. Create something new, or look on Discover.' : all.length ? 'Nothing is running right now. Create something new, or look on Discover.' : 'Nothing yet. Create a league, challenge your friend, or find a public league.')}
+        ${all.length > games.length ? '<p><a href="#/history">See how your ended leagues went</a></p>' : ''}
         ${about}${scoring}</div></div>`;
     if ($('#remind-on')) $('#remind-on').onclick = (e) => attempt(e.target, async () => { await remindersOn(); $('#remind-card').remove(); });
     onSubmit('#join', async (form) => {
@@ -908,7 +915,8 @@ const LABELS = { IN_PLAY: 'Playing now', PAUSED: 'Half-time', FINISHED: 'Full ti
 // A saved score can still be changed for a while. The server decides how long.
 const canEdit = (m) => m.open && !!m.mine && Date.now() < m.editUntil;
 
-function drawMatch(m) {
+// watching: someone looking at a shared result, who never had anything to predict.
+function drawMatch(m, watching = false) {
   const hasScore = m.homeScore !== null && m.awayScore !== null;
   const edit = canEdit(m), enter = (m.open && !m.mine) || edit;
   const box = (side, team) => `<input inputmode="numeric" pattern="[0-9]*" maxlength="2" data-side="${side}" aria-label="${safe(team)} goals" autocomplete="off"${edit ? ` value="${m.mine[side]}"` : ''}>`;
@@ -920,7 +928,7 @@ function drawMatch(m) {
   return `<article class="card match" ${enter ? `data-match="${safe(m.id)}"` : ''}>
     <p class="soft row between"><span>${safe(m.competition)}</span><span${live ? ' class="live"' : ''}>${LABELS[m.status] ?? starts(m)}</span></p>
     <div class="sides"><span>${badge(m.home)}${safe(m.home)}</span>${middle}<span>${badge(m.away)}${safe(m.away)}</span></div>
-    ${!m.open && !m.mine ? '<p class="soft">You didn’t predict this one.</p>' : ''}
+    ${!m.open && !m.mine && !watching ? '<p class="soft">You didn’t predict this one.</p>' : ''}
     ${edit ? `<p class="soft">Saved. You can change it until ${when(m.editUntil)}.</p>` : ''}
     ${picks.length ? `<ul class="picks">${picks.join('')}</ul>` : ''}</article>`;
 }
@@ -941,6 +949,24 @@ function finalLine(data) {
   return ending({ players: data.table.length, points: you.points, position: you.position, level: top.length, winners: top });
 }
 
+// What friends see when someone shares a result link. No account needed.
+async function result(code) {
+  const l = await api('/result/' + encodeURIComponent(code)), duel = isDuel(l), [first] = l.table;
+  const names = l.winners.map(safe).join(' and ');
+  const line = !first.points ? 'Nobody got a point.' : !l.winners.length ? `It ended level, with ${plural(first.points, 'point')} each.`
+    : l.level > l.winners.length ? `${l.level} players shared first place with ${plural(first.points, 'point')}.` : l.table.length < 2 ? `${names} got ${plural(first.points, 'point')}.`
+      : `${names} won with ${plural(first.points, 'point')}${duel && edge(l.table[0], l.table[1]) ? ` and ${edge(l.table[0], l.table[1])}` : ''}.`;
+  return () => {
+    page.innerHTML = hero(safe(l.name), `<strong class="ended">${line}</strong><br>Final result, straight from Friend League. Players can’t change it.`, `<div class="row"><a class="button" href="#/${me ? 'new' : 'signup'}">Think you can do better? Play</a></div>`)
+      + `<div class="wide"><div class="wrap split league"><aside class="stack"><section class="card"><h2>Final table</h2>
+          <div class="grid"><table><thead><tr><th>#</th><th>Player</th><th>PTS</th><th>EXT</th><th>DIF</th><th>WIN</th><th>WRG</th></tr></thead><tbody>
+          ${l.table.map((p) => `<tr><td><span class="place${l.winners.includes(p.username) ? ' m1' : ''}">${p.position}</span></td><td><span class="with-face">${face(p.username)}${safe(p.username)}</span></td><td>${p.points}</td><td>${p.exact}</td><td>${p.difference}</td><td>${p.winner}</td><td>${p.wrong}</td></tr>`).join('')}</tbody></table></div>
+          ${key}</section></aside>
+        <section class="stack"><h2>${l.winners.length ? `What ${names} predicted` : 'Matches'}</h2>
+          ${l.matches.map((m) => drawMatch({ ...m, id: '', open: false, mine: null, others: m.picks }, true)).join('')}</section></div></div>`;
+  };
+}
+
 async function league(id) {
   const data = await api('/leagues/' + encodeURIComponent(id));
   return () => {
@@ -950,7 +976,7 @@ async function league(id) {
       : `Join my league "${data.name}" on Friend League and predict the scores.${data.amounts ? ` ${deal(data)}` : ''} Code: ${data.code} ${link}`;
     const open = data.matches.filter((m) => m.open && !m.mine).length;
     const canPlay = data.owner && data.matches.some((m) => m.sample && m.status === 'TIMED');
-    const canInvite = !data.over && (!duel || (data.table.length < 2 && data.matches.every((m) => m.kickoff > Date.now())));
+    const canInvite = data.matches.every((m) => m.kickoff > Date.now()) && (!duel || data.table.length < 2);
     const started = data.matches.some((m) => m.kickoff <= Date.now());
     const late = data.table.filter((p) => !p.you && p.missing);
     const hasResults = data.table.length > 1 && data.matches.some((m) => m.status === 'FINISHED');
@@ -961,7 +987,8 @@ async function league(id) {
     // The winner's first button is sharing. For everyone else it is playing again.
     const both = [canRematch && `<a class="button${won ? ' ghost' : ''}" href="#/new/${data.kind}/${data.id}">Play again</a>`,
       hasResults && `<button class="${canRematch && !won ? 'ghost' : ''}" id="share">${won ? 'Share my win' : `Share ${data.over ? 'the result' : 'the score'}`}</button>`].filter(Boolean);
-    const buttons = both.length ? `<div class="row">${(won ? both.reverse() : both).join('')}</div>` : '';
+    const proof = hasResults && data.over ? '<button class="ghost" id="proof">Copy result link</button>' : '';
+    const buttons = both.length ? `<div class="row">${(won ? both.reverse() : both).join('')}${proof}</div>` : '';
     page.innerHTML = hero(safe(data.name), [data.over && !duel && `<strong class="ended">Ended. ${finalLine(data)}</strong>`, data.about && safe(data.about), price(data), open ? `You have ${plural(open, 'match')} left to predict.` : ''].filter(Boolean).join('<br>'), (duel ? versus(data) : '') + buttons)
       + `<div class="wide"><div class="wrap split league${open || duel ? ' matches-first' : ''}">
         <aside class="stack">${treats(data)}${money(data)}${duel && !hasResults ? '' : `<section class="card"><h2>${data.over ? 'Final table' : 'Table'}</h2>
@@ -987,7 +1014,7 @@ async function league(id) {
             ${data.owner ? '' : `<div class="row"><button class="quiet small" id="report">Report this ${duel ? 'challenge' : 'league'}</button>
               ${bet || ((duel || data.amounts) && started) ? '' : `<button class="quiet small" id="leave">Leave</button>`}</div>`}</details></aside>
         <section class="stack"><h2>Matches</h2>
-          <form id="predict"><div class="stack">${data.matches.map(drawMatch).join('')}</div>
+          <form id="predict"><div class="stack">${data.matches.map((m) => drawMatch(m)).join('')}</div>
           ${open || data.matches.some(canEdit) ? `<div class="bar row between"><span class="soft">Others see your scores at kick-off</span><button>${open ? 'Save scores' : 'Save changes'}</button></div>` : ''}</form>
           ${canPlay ? '<div class="card stack"><p class="soft">These are made-up matches. When everyone has predicted, give them random results to see the points.</p><button class="quiet" id="play">Play sample matches</button></div>' : ''}
         </section></div></div>`;
@@ -1003,6 +1030,11 @@ async function league(id) {
     });
     keepFresh(data);
     click('#share', () => shareCard(data));
+    click('#proof', async () => {
+      const link = await resultLink(data);
+      try { await navigator.clipboard.writeText(link); notice('Copied. Anyone with this link sees the final table and the winner’s predictions.'); }
+      catch { await ask('Your result link', 'Press and hold the link to copy it.', 'Done', `<p><a href="${safe(link)}">${safe(link)}</a></p>`); }
+    });
     click('#report', () => report(data.code, data.name));
     click('[data-player]', (b) => report(data.code, b.dataset.player, b.dataset.player));
     click('[data-remove]', async (b) => {
@@ -1090,7 +1122,8 @@ async function show() {
     let draw;
     if (name === 'join' && id) {
       draw = await look(decodeURIComponent(id));
-    } else if (name === 'explore') draw = await explore();
+    } else if (name === 'result' && id) draw = await result(decodeURIComponent(id));
+    else if (name === 'explore') draw = await explore();
     else if (name === 'top') draw = await topList();
     else if (name === 'signin-failed') throw new Error(`Signing in didn’t finish. Try again, or use your ${mail ? 'email' : 'username'} and password.`);
     else if (name === 'signin-exists') throw new Error('You already have an account with that email. Log in to it first, then connect this one on your Account page.');

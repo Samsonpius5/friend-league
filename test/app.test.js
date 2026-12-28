@@ -841,7 +841,7 @@ test('every rule but "just for fun" pays out exactly what went in', async () => 
   assert.deepEqual(mine.map((l) => [l.about, l.amounts[0], l.members]), Array(3).fill(['My rule', 500, 1]), 'cards show the rule, price and players');
 });
 
-test('a league with an amount leaves Discover when its first match starts', async () => {
+test('leagues leave Discover when their first match starts', async () => {
   const { player, ada, matches, forward } = await twoPlayers();
   const all = matches.map((m) => m.id);
   await ada('POST', '/leagues', { name: 'Paid', public: true, format: 'winner', amounts: [1000], matches: all });
@@ -849,7 +849,7 @@ test('a league with an amount leaves Discover when its first match starts', asyn
   const names = async () => (await player()('GET', '/explore')).data.map((l) => l.name).sort();
   assert.deepEqual(await names(), ['Fun', 'Paid']);
   forward(Math.min(...matches.map((m) => m.kickoff)) - Date.UTC(2027, 0, 1));
-  assert.deepEqual(await names(), ['Fun'], 'nobody can join the paid one now, so it is not offered');
+  assert.deepEqual(await names(), [], 'nobody can join now, so they are not offered');
 });
 
 test('play money: stakes leave the wallet, winners are paid once, and nothing appears or disappears', async () => {
@@ -1086,7 +1086,8 @@ test('people see the matches, players and timing before they join, but a taken b
   web.forward(kicks[0] - Date.UTC(2027, 0, 1) + 1);
   assert.match((await see(kemi, open.code)).closed, /first match has started/);
   assert.equal((await kemi('POST', '/join', { code: open.code, amount: 1000 })).status, 400, 'the page and the button agree');
-  assert.equal((await see(kemi, free.code)).closed, null, 'free leagues stay open');
+  assert.match((await see(kemi, free.code)).closed, /first match has started/, 'free leagues close too');
+  assert.equal((await kemi('POST', '/join', { code: free.code })).status, 400);
   await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0");
   assert.match((await see(kemi, free.code)).closed, /over/);
 });
@@ -1185,4 +1186,37 @@ test('ended leagues stay in the history with their result', async () => {
   assert.deepEqual((await ada('GET', '/history?skip=1')).data, []);
   assert.equal((await web.player()('GET', '/history')).status, 401);
   assert.equal((await tobi('GET', '/leagues/' + id)).data.matches[0].others[0].home, 2, 'every prediction can still be seen');
+});
+
+test('a shared result shows the win and nothing private', async () => {
+  const { ada, tobi, matches, id, code, db, ...web } = await twoPlayers();
+  await tobi('POST', '/join', { code });
+  const pick = (who, home, away) => who('POST', `/leagues/${id}/predictions`, { predictions: matches.map((m) => ({ match: m.id, home, away })) });
+  await pick(ada, 2, 0); await pick(tobi, 7, 8);
+  const share = (who) => who('POST', `/leagues/${id}/result`, {});
+  assert.equal((await share(ada)).status, 400, 'not before the end');
+  for (const m of matches) await db.run("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0 WHERE id = ?", m.id);
+  const kemi = web.player(), visitor = web.player();
+  await kemi('POST', '/signup', { username: 'Kemi', key: 'd'.repeat(64) });
+  assert.equal((await share(kemi)).status, 404, 'only players can share it');
+  assert.equal((await visitor('GET', '/result/' + code)).status, 404, 'the invite code does not open it');
+  const link = (await share(ada)).data.code;
+  assert.equal((await share(tobi)).data.code, link, 'one link for everyone');
+  assert.match(link, /^\w{12}$/);
+  const seen = (await visitor('GET', '/result/' + link)).data;
+  assert.deepEqual([seen.name, seen.winners, seen.table.map((p) => [p.username, p.points])], ['Lagos Boys', ['Ada'], [['Ada', 15], ['Tobi', 0]]]);
+  assert.deepEqual(seen.matches[0].picks, [{ username: 'Ada', home: 2, away: 0, points: 5 }]);
+  const text = JSON.stringify(seen);
+  for (const word of [code, 'amounts', '"home":7', '"id"', 'staked']) assert.ok(!text.includes(word), word);
+});
+
+test('the home page knows what is playing and what is coming up', async () => {
+  const { ada, matches, db } = await twoPlayers();
+  const time = async () => (await ada('GET', '/leagues')).data[0].time;
+  const kicks = matches.map((m) => m.kickoff).sort((a, b) => a - b), now = Date.UTC(2027, 0, 1);
+  const a = await time();
+  assert.deepEqual([a.first, a.end, a.next, a.live, a.done], [kicks[0], kicks[2], kicks[0], 0, 0]);
+  await db.run("UPDATE matches SET status = 'IN_PLAY', kickoff = ? WHERE id = ?", now - 1000, matches[0].id);
+  const b = await time();
+  assert.deepEqual([b.first, b.live, b.done], [now - 1000, 1, 0]);
 });
