@@ -59,7 +59,7 @@ The FA Cup, Carabao Cup, Spanish, Italian and French cups, and the Turkish leagu
 2. Put your football key in `.env` (see above).
 3. Double-click `put-online.bat`. Your browser opens so you can sign in and approve.
 
-It prints an address which ends in `workers.dev`. The short address https://comeboard.pages.dev is prepared but not claimed yet. Once it is, the `address` folder passes its visits to the site, and the old address sends people there when `ADDRESS` is filled in (in `wrangler.jsonc`). To update the site after a change, double-click `put-online.bat` again.
+It prints an address which ends in `workers.dev`. The site's short address is https://comeboard.pages.dev: the `address` folder passes its visits to the site, and the old address sends people there (`ADDRESS` in `wrangler.jsonc`). To update the site after a change, double-click `put-online.bat` again.
 The online site and the copy on your computer have separate players and leagues.
 Cloudflare's free plan has daily limits: if they are reached, the site stops until the next day instead of charging you.
 

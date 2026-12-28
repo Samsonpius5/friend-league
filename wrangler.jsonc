@@ -12,9 +12,9 @@
 			"/api/*"
 		]
 	},
-	// The short address, once it works: https://comeboard.pages.dev. Anyone who opens the workers.dev address is then sent there. Empty: nobody is sent anywhere.
+	// The address people should use. Anyone who opens the workers.dev address is sent here. Empty: nobody is sent anywhere.
 	"vars": {
-		"ADDRESS": ""
+		"ADDRESS": "https://comeboard.pages.dev"
 	},
 	"d1_databases": [
 		{
