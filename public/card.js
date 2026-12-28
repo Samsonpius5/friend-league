@@ -17,8 +17,8 @@ function bestCall(data, name) {
     .sort((a, b) => b.homeScore + b.awayScore - a.homeScore - a.awayScore)[0];
 }
 
-// data is a league as the site sends it; site is the address printed at the bottom.
-export function drawCard(data, site) {
+// data is a league as the site sends it; site is the address printed at the bottom, and logo the picture from logo.svg.
+export function drawCard(data, site, logo) {
   const canvas = document.createElement('canvas');
   const W = canvas.width = 1080, H = canvas.height = 1350;
   const c = canvas.getContext('2d');
@@ -46,14 +46,9 @@ export function drawCard(data, site) {
 
   const tilt = (x, y, degrees, draw) => { c.save(); c.translate(x, y); c.rotate(degrees * Math.PI / 180); draw(); c.restore(); };
 
-  // The logo and name
-  tilt(100, 100, -10, () => box(-20, -30, 40, 60, 10, '#ffcf33'));
-  tilt(134, 100, 10, () => {
-    box(-20, -30, 40, 60, 10, '#ffffff');
-    c.strokeStyle = '#1d4dff'; c.lineWidth = 8; c.lineCap = c.lineJoin = 'round';
-    c.beginPath(); c.moveTo(-9, 1); c.lineTo(-2, 10); c.lineTo(10, -8); c.stroke();
-  });
-  write('Comeboard', 180, 115, { size: 42, weight: 800, width: 400 });
+  // The logo
+  if (logo?.naturalWidth) c.drawImage(logo, 76, 34, 187, 92);
+  else write('Comeboard', 80, 115, { size: 42, weight: 800, width: 400 });
   const hero = champion(data);
   if (hero) { drawChampion(); return canvas; }
 
@@ -85,7 +80,7 @@ export function drawCard(data, site) {
   write(site, 80, 1290, { size: 34, weight: 500, colour: '#dfe7ff' });
   return canvas;
 
-  // The winner's card is the logo brought to life: two tilted cards, with the champion on the front one.
+  // The winner's card: two tilted cards in the logo's colours, with the champion on the front one.
   function drawChampion() {
     const NIGHT = '#0a1433', duel = data.kind === 'duel', loser = data.table.find((p) => p.position > 1);
     const joint = data.table.filter((p) => p.position === 1).length > 1;

@@ -2,8 +2,8 @@
 
 // The site's own files, with a fingerprint of each one. scripts/stamp.js writes the fingerprints. Nothing about a player is kept here.
 const FILES = {
-  '/': '3ade1149ef2d2b4e', '/style.css': '1714ccf351a634a5', '/app.js': '99a6918a557a9069', '/words.js': '4ac217a06a04b060', '/card.js': '7b6302d3ed4d6b6c', '/password.js': '79500b3dd30eee5b',
-  '/manifest.json': 'dca65ae4cab76918', '/icon.svg': 'b54cb10062cb57e4', '/pitch.svg': 'd4e7481c85f91f9c', '/icon-180.png': '9b652d45d0160b36', '/icon-512.png': 'a0a77ecba604083b',
+  '/': '7db5bbc3a74d8af7', '/style.css': '887479156f508a7d', '/app.js': '61cd1e6a47e6e211', '/words.js': '4ac217a06a04b060', '/play.js': 'e57af41cd58e8f65', '/card.js': '54a07726ee55399a', '/password.js': '79500b3dd30eee5b',
+  '/manifest.json': 'dca65ae4cab76918', '/logo.svg': 'a20f7386fc7658d4', '/icon.svg': '73ea4111752859a7', '/pitch.svg': 'd4e7481c85f91f9c', '/icon-180.png': '87dcb5c32f91d620', '/icon-512.png': '46c9843e73423e3f',
 };
 const COPY = 'site-' + Object.values(FILES).join('');
 // While someone changes the site on their own computer, always show the newest files.

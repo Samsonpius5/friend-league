@@ -1,6 +1,7 @@
 // The front end: draws the pages and talks to /api/...
 import { champion, drawCard } from './card.js';
 import { passwordKey } from './password.js';
+import { cheer, dress, play, setSound, soundOn, startPlay, wrong } from './play.js';
 import { about, footer, headline, intro, points, rules, sharesOf, shareOut, payersIn, payouts, pay, ties, edge, key } from './words.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -43,7 +44,7 @@ function notice(text) {
 async function attempt(button, action) {
   $('#notice').textContent = '';
   if (button) button.disabled = true;
-  try { await action(); } catch (error) { notice(error.message); }
+  try { await action(); } catch (error) { notice(error.message); wrong($('#notice')); }
   if (button) button.disabled = false;
 }
 function onSubmit(selector, action) {
@@ -83,6 +84,8 @@ const ICONS = {
   down: '<path d="M6 9.500l6 6 6-6"/>',
   lock: '<rect x="5" y="10.500" width="14" height="9.500" rx="2.500"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/>',
   world: '<circle cx="12" cy="12" r="8.5"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17"/>',
+  sound: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
+  quiet: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/>',
   person: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1-4 4-6 7.5-6s6.500 2 7.500 6"/>',
 };
 const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -119,7 +122,10 @@ const resultLink = async (data) => `${location.origin}/#/result/${(await api(`/l
 
 // Shows the result picture, then shares it, or saves it where sharing pictures isn't possible.
 async function shareCard(data) {
-  const canvas = drawCard(data, location.host), winner = champion(data);
+  const logo = new Image();
+  logo.src = '/logo.svg';
+  await logo.decode().catch(() => {}); // without it, the card is drawn with the name in letters
+  const canvas = drawCard(data, location.host, logo), winner = champion(data);
   const proof = data.over ? await resultLink(data) : '';
   const words = winner?.you ? `I won “${data.name}” on Comeboard. See the proof, then come and beat me: ${proof}`
     : `${winner ? `${winner.username} won “${data.name}”` : data.name} on Comeboard. ${proof ? `See how it ended: ${proof}` : `Think you know ball? ${location.origin}`}`;
@@ -345,12 +351,26 @@ function drawNav() {
   const here = location.hash.split('/')[1] ?? '';
   const link = (path, name, text) => `<a href="#/${path}"${here === path ? ' aria-current="page"' : ''}>${icon(name)}<span>${text}</span></a>`;
   $('#nav').innerHTML = me
-    ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}${link('top', 'cup', 'Top players')}<a class="to-wallet bell" href="#/notifications"${here === 'notifications' ? ' aria-current="page"' : ''}></a><a class="to-wallet" href="#/wallet" aria-label="Your wallet"${here === 'wallet' ? ' aria-current="page"' : ''}>${icon('wallet')}<span>Wallet</span></a>${link('history', 'clock', 'History')}<a class="me" href="#/account"${here === 'account' ? ' aria-current="page"' : ''}>${face(me)}<span>${safe(me)}</span></a>`
+    ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}${link('top', 'cup', 'Top players')}<a class="to-wallet bell" href="#/notifications"${here === 'notifications' ? ' aria-current="page"' : ''}></a><a class="to-wallet" href="#/wallet" aria-label="Your wallet"${here === 'wallet' ? ' aria-current="page"' : ''}>${icon('wallet')}<span>Wallet</span></a>${link('history', 'clock', 'History')}<button class="sound" data-sound="menu"></button><a class="me" href="#/account"${here === 'account' ? ' aria-current="page"' : ''}>${face(me)}<span>${safe(me)}</span></a>`
     : `<a class="extra" href="#/explore">Discover</a><a class="extra" href="#/top">Top players</a><a href="#/login">Log in</a><a class="button small" href="#/signup">Sign up</a>`;
   $('#tabs').innerHTML = me ? link('', 'home', 'Home') + link('explore', 'find', 'Discover') + link('new', 'add', 'Create') + link('top', 'cup', 'Top') + link('account', 'person', 'Account') : '';
   document.body.classList.toggle('tabbed', !!me);
+  drawSound();
   drawBell();
 }
+
+// The sound switch: in the menu on a computer, and on the Account page everywhere.
+function drawSound() {
+  document.querySelectorAll('[data-sound]').forEach((b) => {
+    b.innerHTML = b.dataset.sound === 'menu' ? `${icon(soundOn() ? 'sound' : 'quiet')}<span>${soundOn() ? 'Sound is on' : 'Sound is off'}</span>` : soundOn() ? 'Turn sound off' : 'Turn sound on';
+  });
+}
+document.addEventListener('click', (e) => {
+  if (!e.target.closest?.('[data-sound]')) return;
+  setSound(!soundOn());
+  drawSound();
+  play('pick');
+});
 
 // The bell at the top, with how many notices are new. It looks again on every page and every two minutes while the site is open.
 let unseen = 0;
@@ -509,6 +529,7 @@ async function accept(code, amount) {
   if (!await afford(amount)) return false;
   const { id } = await api('/join', { code, amount });
   go('/league/' + id);
+  cheer('start');
   notice('You’re in. Now predict your scores.');
   return true;
 }
@@ -681,6 +702,7 @@ async function myAccount() {
     page.innerHTML = hero(`<span class="with-face">${face(me)}${safe(me)}</span>`, '', role ? `<span class="kind duel">${ROLES[role]}</span>` : '') + `<div class="wide"><div class="wrap split">
       ${role ? `<section class="card stack"><h2>${role === 'owner' ? 'You run this site' : 'You’re an admin'}</h2><p>${role === 'owner' ? 'Answer reports, lock players out and choose who helps you.' : 'Answer reports and lock players out.'} Nobody else sees this.</p><a class="button" href="#/admin">Open admin</a></section>` : ''}
       <section class="card stack" data-app hidden><h2>Get the app</h2><p>${APP_WORDS}</p><button data-get-app>Add it</button></section>
+      <section class="card stack"><h2>Sound</h2><p>Soft sounds when you pick, save and win. On some phones it also vibrates.</p><button class="quiet" data-sound="account"></button></section>
       <section class="card stack"><h2>Reminders</h2>
         <p>${reminding ? 'On for this device. We’ll tell you about an hour before a match you haven’t predicted.'
           : canRemind ? 'Get a notification about an hour before a match you haven’t predicted.'
@@ -706,6 +728,7 @@ async function myAccount() {
         <h2>Leave this device</h2><button class="quiet" id="logout">Log out</button>
         <button class="plain" id="delete">Delete my account</button></section></div></div>`;
     showApp();
+    drawSound();
     if ($('#add-email')) onSubmit('#add-email', async (form) => {
       // A password is scrambled together with the name it logs in with, so a new email needs it scrambled again.
       const ask = { email: form.email.trim(), reason: 'add', ...(data.hasPassword ? { key: await passwordKey(data.email ?? me, form.password) } : {}) };
@@ -850,7 +873,7 @@ async function home() {
           <span>${plural(g.todo, 'match')} left${g.time.next ? `, next kick-off in ${until(g.time.next)}` : ''}</span></span><a class="button" href="#/league/${g.id}">Finish now</a></li>`).join('')}</ul>
           ${unfinished.length > 3 ? `<p>And ${unfinished.length - 3} more below, marked in red.</p>` : ''}</section>` : ''}
         ${latest.slice(0, 1).map((n) => `<section class="card row between side"><p><strong>${safe(n.title)}</strong> ${safe(n.text)} ${latest.length > 1 ? `<a href="#/notifications">See all ${latest.length}</a>` : n.league ? `<a href="#/league/${n.league}">Open</a>` : ''}</p><span class="row">${remindButton(n)}<button class="quiet small" data-news="${n.id}">OK</button></span></section>`).join('')}
-        <a class="card row between purse side" href="#/wallet"><span class="with-face"><span class="coin">${icon('wallet')}</span><span>Your wallet<span class="soft">Play money</span></span></span><strong>${naira(wallet.balance)}</strong></a>
+        <a class="card row between purse side" href="#/wallet"><span class="with-face"><span class="coin">${icon('wallet')}</span><span>Your wallet<span class="soft">Play money</span></span></span><strong data-count="${wallet.balance}">${naira(wallet.balance)}</strong></a>
         <section class="card side app-card" data-app="home" hidden><img src="/icon.svg" alt="" width="48" height="48"><div><strong>Get the app</strong><p>${APP_WORDS}</p><button class="small" data-get-app>Add it</button></div>
           <button class="plain clear" id="no-app" aria-label="Close this card">${icon('close')}</button></section>
         <div class="stack" id="games"></div>
@@ -1119,6 +1142,7 @@ async function create(kind, old) {
       if (!await afford(rule.amounts?.[0])) return;
       go('/league/' + (await api('/leagues', {
         kind, rematch: last?.id, name: form.name, ...rule, public: form.who === 'public', most: form.most, matches: [...picked] })).id);
+      cheer('start');
     });
   };
 }
@@ -1202,6 +1226,16 @@ async function result(code) {
   };
 }
 
+// The first time a winner opens a finished league, it celebrates.
+function celebrateOnce(id) {
+  try {
+    const seen = JSON.parse(localStorage.getItem('won') ?? '[]');
+    if (seen.includes(id)) return;
+    localStorage.setItem('won', JSON.stringify([...seen, id].slice(-50)));
+  } catch { return; }
+  setTimeout(() => cheer('win'), 400);
+}
+
 async function league(id) {
   const data = await api('/leagues/' + encodeURIComponent(id));
   return () => {
@@ -1277,6 +1311,7 @@ async function league(id) {
       notice(duel ? 'Bet saved.' : 'Rules saved.');
     });
     keepFresh(data);
+    if (data.over && won) celebrateOnce(data.id);
     click('#share', () => shareCard(data));
     click('#proof', async () => {
       const link = await resultLink(data);
@@ -1369,6 +1404,7 @@ async function league(id) {
       if (late && !await ask(`Save ${plural(predictions.length, 'score')}?`, `Kick-off is less than 30 minutes away for ${plural(late, 'match')}, so you can’t change ${late === 1 ? 'that score' : 'those scores'} after this.`, 'Save')) return;
       const { saved, refused } = await api(`/leagues/${data.id}/predictions`, { predictions });
       await show();
+      if (saved) cheer('save');
       notice(`${plural(saved, 'score')} saved.` + (refused ? ` ${refused} not saved: it’s too close to kick-off.` : ''));
     });
   };
@@ -1468,6 +1504,7 @@ async function show(moved = false) {
       if (mine !== visit) return;
       draw();
       if (moved) window.scrollTo(0, 0);
+      dress(page, !!how);
     }, how);
   } catch (error) {
     clearTimeout(slow);
@@ -1506,6 +1543,7 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }
 
+startPlay(() => !!me);
 me = remembered();
 $('#footer').innerHTML = footer;
 show();
