@@ -6,6 +6,7 @@ import { LOCK, sendNews } from '../src/news.js';
 import { allBadges, readMatch, syncMatches, syncOpenScores } from '../src/matches.js';
 import { isPushAddress, sendReminders } from '../src/push.js';
 import { tick } from '../src/tick.js';
+import worker from '../src/worker.js';
 import { rank, score, SCORE_SQL } from '../src/scoring.js';
 import { giveTrophies } from '../src/trophies.js';
 import { createSignIn } from '../src/signin.js';
@@ -596,6 +597,16 @@ test('reminders go once, to people who still have to predict', async () => {
   assert.equal((await ada('POST', '/push/test', { endpoint: phone('ada') })).status, 400);
   await tobi('POST', '/push/off', { endpoint: phone('tobi') });
   assert.equal((await web.db.get('SELECT COUNT(*) n FROM devices')).n, 0, 'dead and switched-off devices are forgotten');
+});
+
+test('the old address sends people to the new one, and only the front page moves', async () => {
+  const env = { ADDRESS: 'https://comeboard.pages.dev', ASSETS: { fetch: () => new Response('page') }, DB: {} };
+  const open = (url, more) => worker.fetch(new Request(url), { ...env, ...more }, {});
+  const old = await open('https://friend-league.example.workers.dev/?x=1');
+  assert.deepEqual([old.status, old.headers.get('location')], [302, 'https://comeboard.pages.dev/']);
+  assert.equal(await (await open('https://comeboard.pages.dev/')).text(), 'page', 'no loop on the new address');
+  assert.equal(await (await open('https://friend-league.example.workers.dev/', { ADDRESS: '' })).text(), 'page');
+  assert.equal((await open('https://friend-league.example.workers.dev/api/nothing')).status, 404, 'the rest still answers there');
 });
 
 test('push addresses must belong to a real push service', () => {

@@ -53,7 +53,7 @@ export function drawCard(data, site) {
     c.strokeStyle = '#1d4dff'; c.lineWidth = 8; c.lineCap = c.lineJoin = 'round';
     c.beginPath(); c.moveTo(-9, 1); c.lineTo(-2, 10); c.lineTo(10, -8); c.stroke();
   });
-  write('Friend League', 180, 115, { size: 42, weight: 800, width: 400 });
+  write('Comeboard', 180, 115, { size: 42, weight: 800, width: 400 });
   const hero = champion(data);
   if (hero) { drawChampion(); return canvas; }
 

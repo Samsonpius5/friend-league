@@ -1,4 +1,4 @@
-# Friend League
+# Comeboard
 
 Make a league or challenge one friend, pick football matches and predict the scores. The best predictor wins.
 Leagues are private unless you make them public, which lists them on the Discover page.
@@ -59,7 +59,7 @@ The FA Cup, Carabao Cup, Spanish, Italian and French cups, and the Turkish leagu
 2. Put your football key in `.env` (see above).
 3. Double-click `put-online.bat`. Your browser opens so you can sign in and approve.
 
-It prints your address, which ends in `workers.dev`. To update the site after a change, double-click `put-online.bat` again.
+It prints an address which ends in `workers.dev`. The short address https://comeboard.pages.dev is prepared but not claimed yet. Once it is, the `address` folder passes its visits to the site, and the old address sends people there when `ADDRESS` is filled in (in `wrangler.jsonc`). To update the site after a change, double-click `put-online.bat` again.
 The online site and the copy on your computer have separate players and leagues.
 Cloudflare's free plan has daily limits: if they are reached, the site stops until the next day instead of charging you.
 
@@ -133,11 +133,11 @@ Turn it on for good: once people have joined with an email, those emails are how
 
 Free, and optional. The button stays hidden until this is done.
 
-1. Go to https://console.cloud.google.com, sign in and create a project called Friend League.
+1. Go to https://console.cloud.google.com, sign in and create a project called Comeboard.
 2. Search for **Google Auth Platform** and fill in the app name and your email. Choose **External**.
 3. Under **Clients**, create a client of type **Web application**.
 4. Under **Authorised redirect URIs**, add both of these (use your own address in the first one):
-   - `https://friend-league.middleman-ng.workers.dev/api/auth/google/back`
+   - `https://comeboard.pages.dev/api/auth/google/back`
    - `http://localhost:3000/api/auth/google/back`
 5. Copy the client ID and client secret into `.env`, after `GOOGLE_CLIENT_ID=` and `GOOGLE_CLIENT_SECRET=`. No such lines? Add them.
 6. Under **Audience**, publish the app so everyone can use it, not only test users.

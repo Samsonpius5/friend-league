@@ -117,12 +117,12 @@ const resultLink = async (data) => `${location.origin}/#/result/${(await api(`/l
 async function shareCard(data) {
   const canvas = drawCard(data, location.host), winner = champion(data);
   const proof = data.over ? await resultLink(data) : '';
-  const words = winner?.you ? `I won “${data.name}” on Friend League. See the proof, then come and beat me: ${proof}`
-    : `${winner ? `${winner.username} won “${data.name}”` : data.name} on Friend League. ${proof ? `See how it ended: ${proof}` : `Think you know ball? ${location.origin}`}`;
+  const words = winner?.you ? `I won “${data.name}” on Comeboard. See the proof, then come and beat me: ${proof}`
+    : `${winner ? `${winner.username} won “${data.name}”` : data.name} on Comeboard. ${proof ? `See how it ended: ${proof}` : `Think you know ball? ${location.origin}`}`;
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', `Result card for ${data.name}`);
   const blob = await new Promise((done) => canvas.toBlob(done, 'image/png'));
-  const file = new File([blob], 'friend-league.png', { type: 'image/png' });
+  const file = new File([blob], 'comeboard.png', { type: 'image/png' });
   const canShare = !!navigator.canShare?.({ files: [file] });
   if (!await ask(winner?.you ? 'You won. Show them.' : 'Share the result', canShare ? `Send it to WhatsApp or anywhere else.${proof ? ' It goes with a link that shows the final table and the winner’s predictions, so friends can see it’s real. It never shows money.' : ''}` : 'Save the picture, then add it to your WhatsApp chat or status.',
     canShare ? 'Share' : 'Save picture', canvas)) return;
@@ -1047,7 +1047,7 @@ async function result(code) {
     : l.level > l.winners.length ? `${l.level} players shared first place with ${plural(first.points, 'point')}.` : l.table.length < 2 ? `${names} got ${plural(first.points, 'point')}.`
       : `${names} won with ${plural(first.points, 'point')}${duel && edge(l.table[0], l.table[1]) ? ` and ${edge(l.table[0], l.table[1])}` : ''}.`;
   return () => {
-    page.innerHTML = hero(safe(l.name), `<strong class="ended">${line}</strong><br>Final result, straight from Friend League. Players can’t change it.`, `<div class="row"><a class="button" href="#/${me ? 'new' : 'signup'}">Think you can do better? Play</a></div>`)
+    page.innerHTML = hero(safe(l.name), `<strong class="ended">${line}</strong><br>Final result, straight from Comeboard. Players can’t change it.`, `<div class="row"><a class="button" href="#/${me ? 'new' : 'signup'}">Think you can do better? Play</a></div>`)
       + `<div class="wide"><div class="wrap split league"><aside class="stack"><section class="card"><h2>Final table</h2>
           <div class="grid"><table><thead><tr><th>#</th><th>Player</th><th>PTS</th><th>EXT</th><th>DIF</th><th>WIN</th><th>WRG</th></tr></thead><tbody>
           ${l.table.map((p) => `<tr><td><span class="place${l.winners.includes(p.username) ? ' m1' : ''}">${p.position}</span></td><td><span class="with-face">${face(p.username)}${safe(p.username)}</span></td><td>${p.points}</td><td>${p.exact}</td><td>${p.difference}</td><td>${p.winner}</td><td>${p.wrong}</td></tr>`).join('')}</tbody></table></div>
@@ -1062,8 +1062,8 @@ async function league(id) {
   return () => {
     const duel = isDuel(data);
     const link = `${location.origin}/#/join/${data.code}`;
-    const message = duel ? `I’m challenging you on Friend League: "${data.name}".${data.about ? ` ${data.about}.` : ''}${data.amounts ? ` ${price(data)}` : ''} Think you know ball? ${link}`
-      : `Join my league "${data.name}" on Friend League and predict the scores.${data.amounts ? ` ${deal(data)}` : ''} Code: ${data.code} ${link}`;
+    const message = duel ? `I’m challenging you on Comeboard: "${data.name}".${data.about ? ` ${data.about}.` : ''}${data.amounts ? ` ${price(data)}` : ''} Think you know ball? ${link}`
+      : `Join my league "${data.name}" on Comeboard and predict the scores.${data.amounts ? ` ${deal(data)}` : ''} Code: ${data.code} ${link}`;
     const open = data.matches.filter((m) => m.open && !m.mine).length;
     const canPlay = data.owner && data.matches.some((m) => m.sample && m.status === 'TIMED');
     const canInvite = data.matches.every((m) => m.kickoff > Date.now()) && (duel || Date.now() < data.lockedFrom) && (!duel || data.table.length < 2);

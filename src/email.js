@@ -14,10 +14,10 @@ export function createMail(env = {}, get = fetch) {
       method: 'POST',
       headers: { 'api-key': key, 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({
-        sender: { name: 'Friend League', email: from }, to: [{ email: to }], subject,
+        sender: { name: 'Comeboard', email: from }, to: [{ email: to }], subject,
         textContent: [first, code, ...rest].filter(Boolean).join('\n\n'),
         htmlContent: `<div style="font-family:Arial,sans-serif;font-size:16px;line-height:1.5;color:#0a1433;max-width:480px">
-          <p><strong>Friend League</strong></p><p>${plain(first)}</p>
+          <p><strong>Comeboard</strong></p><p>${plain(first)}</p>
           ${code ? `<p style="font-size:34px;font-weight:bold;letter-spacing:6px">${plain(code)}</p>` : ''}
           ${rest.map((line) => `<p>${plain(line)}</p>`).join('')}</div>`,
       }),

@@ -1,0 +1,14 @@
+// The short, free address: https://comeboard.pages.dev. It passes every visit to the site itself,
+// so this is set up once and never needs updating. To upload it again: npm run address
+{
+	"$schema": "../node_modules/wrangler/config-schema.json",
+	"name": "comeboard",
+	"pages_build_output_dir": "./site",
+	"compatibility_date": "2026-12-25",
+	"services": [
+		{
+			"binding": "SITE",
+			"service": "friend-league"
+		}
+	]
+}

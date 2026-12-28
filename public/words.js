@@ -100,5 +100,5 @@ export const points = `<ul class="points">
   <li><b class="p1">1</b><div>Right winner only (WIN)<span>You said 5-0, it ended 2-0</span></div></li>
   <li><b class="p0">0</b><div>Wrong winner (WRG)<span>You said 1-3, it ended 2-0. The gap is right, but the other team won</span></div></li></ul>`;
 
-export const footer = `<div class="wrap"><p><strong>Friend League</strong> is a free football prediction game for friends.
+export const footer = `<div class="wrap"><p><strong>Comeboard</strong> is a free football prediction game for friends.
   Wallets hold play money only: no real money is taken or paid out.</p><p>Match data from football-data.org, and OpenLigaDB. Badges belong to their clubs. Scores can arrive a little late.</p><p><a href="/privacy">Your privacy</a></p></div>`;

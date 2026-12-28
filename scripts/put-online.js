@@ -45,4 +45,4 @@ for (const name of ['FOOTBALL_DATA_KEY', 'SITE_OWNER', ...EMAIL_SETTINGS, ...SIG
   const value = process.env[name]?.trim();
   if (value) cloudflare(['secret', 'put', name], value);
 }
-console.log('\nDone. Your address is the workers.dev link shown above. Matches can take about 15 minutes to appear.');
+console.log('\nDone. Your address is the ADDRESS in wrangler.jsonc, or the workers.dev link shown above if there is none. Matches can take about 15 minutes to appear.');

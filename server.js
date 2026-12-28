@@ -66,7 +66,7 @@ server.on('error', (error) => {
   process.exit(1);
 });
 server.listen(PORT, HOST, () => {
-  console.log(`Friend League is running at http://localhost:${PORT}`);
+  console.log(`Comeboard is running at http://localhost:${PORT}`);
   console.log(KEY ? 'Using real matches from football-data.org.' : 'Using sample matches (no football-data.org key yet).');
 });
 

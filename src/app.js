@@ -131,7 +131,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     const code = String(100_000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900_000);
     await db.run(`INSERT INTO email_codes VALUES (?, ?, ?, ?, 0) ON CONFLICT(email, reason)
       DO UPDATE SET code_hash = excluded.code_hash, expires = excluded.expires, tries = 0`, email, reason, await codeHash(email, reason, code), clock() + CODE_TIME);
-    await mail({ to: email, subject: `${code} is your Friend League code`, code,
+    await mail({ to: email, subject: `${code} is your Comeboard code`, code,
       lines: [reason === 'reset' ? 'Use this code to choose a new password:' : 'Use this code to confirm your email:',
         'It works for 15 minutes. Never share it: we will not ask you for it.', 'Didn\u2019t ask for this? You can ignore this email.'] });
   }
@@ -254,8 +254,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         const owner = await ownerOf(email);
         // The answer is the same whether or not the email has an account. Only its owner finds out, in their inbox.
         const work = reason === 'reset' ? (owner ? () => sendCode(email, reason) : null)
-          : owner && reason !== 'link' ? () => mail({ to: email, subject: 'You already have a Friend League account',
-            lines: [`Someone tried to use this email on Friend League, but it already belongs to ${owner.username}.`, 'If that was you, log in with this email. Forgot the password? Choose \u201CForgot password?\u201D on the log in page.', 'If it wasn\u2019t you, you can ignore this email.'] })
+          : owner && reason !== 'link' ? () => mail({ to: email, subject: 'You already have a Comeboard account',
+            lines: [`Someone tried to use this email on Comeboard, but it already belongs to ${owner.username}.`, 'If that was you, log in with this email. Forgot the password? Choose \u201CForgot password?\u201D on the log in page.', 'If it wasn\u2019t you, you can ignore this email.'] })
             : () => sendCode(email, reason);
         // Resetting answers before the email goes, so the time it takes gives nothing away either.
         if (reason === 'reset') background((async () => work?.())().catch((error) => console.error(error.message)));
@@ -313,8 +313,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         ['DELETE FROM recovery WHERE user_id = ?', user.id], // the email replaces the recovery code
       ]);
       if (old && old !== email) {
-        background(mail({ to: old, subject: 'Your Friend League email was changed',
-          lines: [`${user.username} now uses a different email on Friend League.`, 'If that wasn\u2019t you, tell the person who runs the site.'] }).catch((error) => console.error(error.message)));
+        background(mail({ to: old, subject: 'Your Comeboard email was changed',
+          lines: [`${user.username} now uses a different email on Comeboard.`, 'If that wasn\u2019t you, tell the person who runs the site.'] }).catch((error) => console.error(error.message)));
       }
       return { data: { email } };
     },
