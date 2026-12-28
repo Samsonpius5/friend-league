@@ -1337,7 +1337,7 @@ test('a league can change its name once, until 30 minutes before, and everyone i
   assert.equal(await rename(ada, 'Lagos Kings'), 200);
   const text = '“Lagos Boys” is now “Lagos Kings”.';
   assert.deepEqual(await news(tobi), [['Ada changed a league’s name.', text]]);
-  assert.deepEqual(await news(ada), [['You changed a league’s name.', text]]);
+  assert.deepEqual((await news(ada))[0], ['You changed a league’s name.', text]);
   assert.deepEqual((await tobi('GET', '/leagues')).data.map((l) => [l.name, l.oldName]), [['Lagos Kings', 'Lagos Boys']]);
   assert.equal((await tobi('GET', '/leagues/' + id)).data.renamed.old, 'Lagos Boys');
   assert.equal(await rename(ada, 'Again'), 400, 'only once');
@@ -1366,12 +1366,15 @@ test('the creator hears when someone leaves, and everyone hears when the league 
   const news = async (who) => (await who('GET', '/news')).data.map((n) => n.title + ' ' + n.text);
   const leave = (who, username) => who('POST', `/leagues/${id}/remove`, { username });
   for (const who of [tobi, kemi]) await who('POST', '/join', { code });
+  assert.deepEqual(await news(ada), ['Kemi joined “Lagos Boys”. 3 players are in now.', 'Tobi joined “Lagos Boys”. 2 players are in now.']);
+  await ada('POST', '/news', { upTo: 1e9 });
   await leave(kemi, 'Kemi');
   assert.deepEqual([await news(ada), await news(tobi), await news(kemi)], [['Kemi left “Lagos Boys”. 2 players are still in.'], [], []], 'only the creator');
   await kemi('POST', '/join', { code });
   await leave(kemi, 'Kemi');
-  assert.equal((await news(ada)).length, 1, 'leaving twice is still one notice');
+  assert.equal((await news(ada)).length, 1, 'leaving twice is still one notice, and the joining one goes away');
   await kemi('POST', '/join', { code });
+  await db.run("UPDATE notices SET seen = 1 WHERE type = 'joined'");
 
   const sent = [], get = async (url) => { sent.push(url); return new Response(null, { status: 201 }); };
   await db.run("INSERT INTO devices SELECT 'https://fcm.googleapis.com/' || username, id, 'https://x.example' FROM users WHERE username IN ('Ada','Tobi')");
@@ -1384,10 +1387,86 @@ test('the creator hears when someone leaves, and everyone hears when the league 
   const words = 'Everyone is locked in. Game on! 3 players are officially in “Lagos Boys”. May the best predictions win.';
   assert.deepEqual([(await news(ada))[0], await news(tobi), await news(kemi)], [words, [words], [words]]);
   assert.equal((await tobi('GET', '/news')).data[0].fresh, true);
-  const list = (await ada('GET', '/news?all=1')).data;
+  const list = (await ada('GET', '/news?all=1')).data.filter((n) => n.type !== 'joined');
   assert.deepEqual(list.map((n) => n.seen), [false, false], 'the bell lists everything');
   await ada('POST', '/news', { upTo: list[1].id });
-  assert.deepEqual([(await news(ada)).length, (await ada('GET', '/news?all=1')).data.map((n) => n.seen)], [1, [false, true]], 'opening it marks them, and they stay in the list');
+  assert.deepEqual([(await news(ada)).length, (await ada('GET', '/news?all=1')).data.filter((n) => n.type !== 'joined').map((n) => n.seen)], [1, [false, true]], 'opening it marks them, and they stay in the list');
   assert.equal((await late('POST', '/join', { code })).status, 400, 'so nobody can join after the count');
   assert.equal((await leave(tobi, 'Tobi')).status, 400, 'or leave');
+});
+
+test('players who haven’t finished are reminded, and the creator hears about them', async () => {
+  const { ada, tobi, id, code, matches, db, ...web } = await twoPlayers();
+  const HOUR = 3_600_000, MIN = 60_000, first = Math.min(...matches.map((m) => m.kickoff));
+  let now = Date.UTC(2027, 0, 1);
+  const to = (time) => { web.forward(time - now); now = time; };
+  const sent = [], get = async (url) => { sent.push(url.split('/').at(-1)); return new Response(null, { status: 201 }); };
+  const run = async (time) => { to(time); await sendNews(db, now, get); return sent.splice(0).sort(); };
+  const news = async (who, type) => (await who('GET', '/news')).data.filter((n) => n.type === type).map((n) => n.title + ' ' + n.text);
+  const pick = (who, list) => who('POST', `/leagues/${id}/predictions`, { predictions: list.map((i) => ({ match: matches[i].id, home: 1, away: 0 })) });
+  // Two days before the first match, whatever the samples say.
+  const start = first - 48 * HOUR;
+  to(start);
+  await db.run('UPDATE leagues SET created = ?', start);
+  await db.run('UPDATE members SET joined = ?', start);
+  const kemi = web.player();
+  await kemi('POST', '/signup', { username: 'Kemi', key: 'd'.repeat(64) });
+  await pick(ada, [0, 1, 2]);
+  to(start + 40 * MIN);
+  const joined = now;
+  for (const who of [tobi, kemi]) await who('POST', '/join', { code });
+  await pick(tobi, [0, 1]);
+  await db.run("INSERT INTO devices SELECT 'https://fcm.googleapis.com/' || username, id, 'https://x.example' FROM users");
+  assert.deepEqual(await run(joined + 1), ['Ada'], 'the creator hears that they joined');
+  assert.deepEqual(await run(joined + 30 * MIN - 1), [], 'too early');
+  assert.deepEqual(await run(joined + 30 * MIN), ['Ada', 'Kemi', 'Tobi']);
+  assert.deepEqual(await news(tobi, 'todo'), ['You haven’t finished your predictions. 1 match left in “Lagos Boys”.']);
+  assert.deepEqual(await news(ada, 'behind'), ['2 players haven’t finished predicting. Kemi (none yet) and Tobi (2 of 3) in “Lagos Boys”.']);
+  assert.deepEqual([(await news(kemi, 'behind')).length, (await news(ada, 'todo')).length], [0, 0], 'only the creator, who has finished');
+  assert.deepEqual(await run(joined + 31 * MIN), [], 'only once');
+
+  await pick(tobi, [2]);
+  assert.deepEqual([await news(tobi, 'todo'), (await news(ada, 'behind')).length], [[], 1], 'finished, but Kemi has not');
+  assert.deepEqual(await run(first - 24 * HOUR), ['Ada', 'Kemi']);
+  assert.deepEqual(await news(ada, 'behind'), ['Kemi hasn’t picked any match yet. 3 to predict in “Lagos Boys”. Less than a day to the first match.'], 'the newest replaces the older one');
+  const [about] = (await ada('GET', '/news')).data.filter((n) => n.remind);
+  assert.deepEqual(about.remind, { names: 'Kemi', name: 'Lagos Boys', code });
+  assert.deepEqual(await run(first - 24 * HOUR + 5 * MIN), []);
+  assert.deepEqual(await run(first - 3 * HOUR + 2 * MIN), ['Ada', 'Kemi'], 'a little late still counts');
+  assert.deepEqual(await run(first - HOUR), ['Ada'], 'Kemi’s phone gets the last-hour reminder instead');
+  assert.equal((await news(kemi, 'todo')).length, 1);
+  await pick(kemi, [0, 1, 2]);
+  assert.deepEqual([await news(kemi, 'todo'), await news(ada, 'behind')], [[], []], 'everyone has finished');
+
+  // Once the first match starts, an old reminder is no longer new.
+  await db.run('DELETE FROM predictions WHERE user_id = (SELECT id FROM users WHERE username = ?)', 'Kemi');
+  await db.run("UPDATE notices SET seen = 0 WHERE type IN ('todo', 'behind')");
+  assert.ok((await news(ada, 'behind')).length);
+  to(first);
+  assert.deepEqual([await news(kemi, 'todo'), await news(ada, 'behind')], [[], []]);
+  assert.ok((await ada('GET', '/news?all=1')).data.some((n) => n.type === 'behind'));
+});
+
+test('someone who joins just before a countdown notice gets 30 minutes, and only one notice', async () => {
+  const { ada, tobi, id, code, matches, db, ...web } = await twoPlayers();
+  const HOUR = 3_600_000, MIN = 60_000, first = Math.min(...matches.map((m) => m.kickoff));
+  await db.run('UPDATE members SET joined = 0');
+  await ada('POST', `/leagues/${id}/predictions`, { predictions: matches.map((m) => ({ match: m.id, home: 1, away: 0 })) });
+  const about = async (joined, at) => {
+    await db.run("DELETE FROM notices");
+    await db.run('INSERT INTO members SELECT ?, id, ? FROM users WHERE username = ? ON CONFLICT DO UPDATE SET joined = excluded.joined', id, joined, 'Tobi');
+    const times = [];
+    for (let t = at[0]; t <= at[1]; t += MIN) {
+      const before = (await db.get("SELECT COUNT(*) n FROM notices WHERE type = 'todo'")).n, last = (await db.get("SELECT MAX(id) id FROM notices WHERE type = 'todo'")).id;
+      await sendNews(db, t);
+      const after = await db.get("SELECT COUNT(*) n, MAX(id) id, MAX(time) time FROM notices WHERE type = 'todo'");
+      if (after.id !== last || after.n !== before) times.push((first - t) / MIN);
+    }
+    return times;
+  };
+  const window = [first - 4 * HOUR, first - 90 * MIN];
+  assert.deepEqual(await about(first - 185 * MIN, window), [155], 'their own 30 minutes');
+  assert.deepEqual(await about(first - 220 * MIN, window), [180], 'the countdown is close, so just that one');
+  assert.deepEqual(await about(first - 210 * MIN, window), [180]);
+  assert.deepEqual(await about(first - 10 * HOUR, window), [180]);
 });

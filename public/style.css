@@ -192,7 +192,7 @@ a.game:hover { transform: translateY(-3px); }
 #nav .bell { position: relative; }
 #nav .bell b { position: absolute; top: 3px; left: 24px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 99px; background: var(--red); color: var(--night); font-size: 12px; line-height: 19px; text-align: center; }
 .notices { gap: 0; } .notices li { align-items: center; padding: 16px 0; border-top: 1px solid var(--line); font-weight: 400; } .notices li:first-child { border-top: 0; padding-top: 0; } .notices li:last-child { padding-bottom: 0; }
-.notices .soft { display: block; } .notices .button { flex: none; } .notices .new .soft b { color: var(--link); }
+.notices .soft { display: block; } .notices .button { flex: none; } .notices li > .row { flex: none; } .notices .tall { flex-direction: column; align-items: flex-start; } .notices .new .soft b { color: var(--link); }
 .stages { flex-wrap: wrap; gap: 8px; }
 #games:first-child { padding-top: 64px; }
 #games .blocks { gap: 28px; }
@@ -299,6 +299,13 @@ dialog p { margin-block: 10px 22px; }
 #confirm-extra canvas { display: block; width: auto; max-width: 100%; max-height: 52vh; margin-inline: auto; border-radius: 18px; }
 .plain { background: none; color: var(--link); min-height: 44px; padding: 6px 10px; font-weight: 600; font-size: 15px; }
 .names { display: flex; flex-wrap: wrap; gap: 12px 18px; }
+.late li { align-items: center; } .late .button { flex: none; } details .late { margin-top: 14px; }
+/* Dark text on yellow in both modes, so it can't be missed. */
+.unfinished { background: var(--yellow); color: var(--night); }
+.unfinished ul { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 14px; }
+.unfinished li { display: flex; justify-content: space-between; align-items: center; gap: 14px; overflow-wrap: anywhere; }
+.unfinished li > span > * { display: block; } .unfinished p { margin: 14px 0 0; }
+.unfinished .button { flex: none; background: var(--night); color: #fff; }
 .manage ul { list-style: none; margin: 12px 0; padding: 0; }
 .manage li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .manage li > .with-face { flex: 1; overflow-wrap: anywhere; }

@@ -2,7 +2,7 @@
 import { checkKey, hashKey, hashToken, newCode, newToken } from './auth.js';
 import { addSamples, allBadges, COMPETITIONS, placeOf, randomGoals } from './matches.js';
 import { isPushAddress, pushKey, sendPush } from './push.js';
-import { LOCK, newName, newsFor, someoneLeft } from './news.js';
+import { LOCK, isGone, newName, newsFor, someoneJoined, someoneLeft, someonePredicted } from './news.js';
 import { COUNTS_SQL, POINTS, rank, score, SCORE_SQL } from './scoring.js';
 import { monthOf, topPlayers } from './trophies.js';
 import { createSignIn } from './signin.js';
@@ -646,6 +646,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         ...(staked && league.amount ? [stake(user.id, league.code, league.amount, clock())] : []),
       ]);
       if (!await isMember(league.id, user)) throw new Problem(duel ? 'Someone has already accepted this challenge.' : 'This league is full.');
+      await db.batch(someoneJoined(league.id, user.id, clock()));
       return { data: { id: league.id } };
     },
 
@@ -671,6 +672,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
           WHERE (SELECT kickoff FROM matches WHERE id = excluded.match_id) > ?`,
         user.id, p.home, p.away, clock(), league.id, String(p.match), clock(), clock() + EDIT_STOP]));
       const saved = results.reduce((n, r) => n + r.changes, 0);
+      if (saved) await db.batch(someonePredicted(league.id, user.id, clock()));
       return { data: { saved, refused: list.length - saved } };
     },
 
@@ -795,6 +797,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         ['DELETE FROM members WHERE league_id = ? AND user_id = ?', league.id, player.id],
         giveBack(player.id, league.id, clock()),
         ...(leaving ? [] : [['INSERT INTO banned VALUES (?, ?) ON CONFLICT DO NOTHING', league.id, player.id]]),
+        isGone(league.id, player.id),
         ...(leaving ? someoneLeft(league.id, player.id, clock()) : []),
       ]);
       return { data: {} };

@@ -307,13 +307,17 @@ async function checkBell(list) {
 }
 setInterval(() => { if (!document.hidden) checkBell(); }, 120_000);
 
+// A WhatsApp message to players who haven't finished. The person sending it picks the chat, because we don't have phone numbers.
+const remindLink = (names, league, code, one) => `https://wa.me/?text=${encodeURIComponent(`${names}, you still have ${one ? plural(one, 'match') : 'matches'} to predict in "${league}". Lock in before kick-off! ${location.origin}/#/join/${code}`)}`;
+const remindButton = (n) => (n.remind ? `<a class="button small" href="${remindLink(n.remind.names, n.remind.name, n.remind.code)}" target="_blank" rel="noopener">Remind on WhatsApp</a>` : '');
+
 async function notifications() {
   const list = await api('/news?all=1');
   if (list.some((n) => !n.seen)) api('/news', { upTo: list[0].id }).then(() => checkBell(), () => {});
   return () => {
-    page.innerHTML = hero('Notifications', 'What’s been happening in your leagues.') + `<div class="wide"><div class="wrap">${list.length ? `<div class="card"><ul class="lines notices">${list.map((n) => `<li${n.seen ? '' : ' class="new"'}>
-        <span><strong>${safe(n.title)}</strong> ${safe(n.text)}<span class="soft">${n.seen ? '' : '<b>New</b>, '}${when(n.time)}</span></span>${n.league ? `<a class="button quiet small" href="#/league/${n.league}">Open</a>` : ''}</li>`).join('')}</ul></div>`
-      : '<div class="card empty"><h2>Nothing yet</h2><p>You’ll hear when a league locks before its first match, gets a new name or is deleted. If you made the league, you’ll also hear when someone leaves.</p></div>'}</div></div>`;
+    page.innerHTML = hero('Notifications', 'What’s been happening in your leagues.') + `<div class="wide"><div class="wrap">${list.length ? `<div class="card"><ul class="lines notices">${list.map((n) => `<li class="${n.seen ? '' : 'new'}${n.remind ? ' tall' : ''}">
+        <span><strong>${safe(n.title)}</strong> ${safe(n.text)}<span class="soft">${n.seen ? '' : '<b>New</b>, '}${when(n.time)}</span></span><span class="row">${remindButton(n)}${n.league ? `<a class="button quiet small" href="#/league/${n.league}">Open</a>` : ''}</span></li>`).join('')}</ul></div>`
+      : '<div class="card empty"><h2>Nothing yet</h2><p>You’ll hear when a league locks before its first match, gets a new name or is deleted. If you made the league, you’ll also hear when someone joins, leaves or hasn’t finished predicting.</p></div>'}</div></div>`;
   };
 }
 
@@ -734,6 +738,9 @@ async function home() {
   const games = all.filter((g) => !g.over);
   return () => {
     const todo = games.reduce((n, g) => n + g.todo, 0);
+    // The card at the top already says what is left to predict, so that notice only shows under the bell.
+    const latest = news.filter((n) => n.type !== 'todo');
+    const unfinished = games.filter((g) => g.todo).sort((a, b) => a.time.next - b.time.next);
     const started = (g) => g.time.first <= Date.now();
     const row = (g) => `<li><a class="card game" href="#/league/${g.id}"><div class="row between">
         <span class="kind ${g.kind}">${isDuel(g) ? 'One-on-one' : g.public ? 'Public league' : 'League'}</span>${g.time.live ? '<span class="live">Live now</span>' : ''}${g.todo ? `<span class="todo">${g.todo} to predict</span>` : ''}</div>
@@ -746,7 +753,10 @@ async function home() {
     page.innerHTML = hero(`Hi, ${safe(me)}`, todo ? `You have ${plural(todo, 'match')} left to predict.` : all.length ? 'You’re all caught up.' : 'Start a league, or challenge your friend.',
         `<div class="row"><a class="button" href="#/new/league">Create a league</a><a class="button ghost" href="#/new/duel">Challenge your friend</a></div>`)
       + `<div class="wide"><div class="wrap blocks">
-        ${news.slice(0, 1).map((n) => `<section class="card row between"><p><strong>${safe(n.title)}</strong> ${safe(n.text)} ${news.length > 1 ? `<a href="#/notifications">See all ${news.length}</a>` : n.league ? `<a href="#/league/${n.league}">Open</a>` : ''}</p><button class="quiet" data-news="${n.id}">OK</button></section>`).join('')}
+        ${unfinished.length ? `<section class="card unfinished" role="status"><h2>You haven’t finished your predictions</h2><ul>${unfinished.slice(0, 3).map((g) => `<li><span><strong>${safe(g.name)}</strong>
+          <span>${plural(g.todo, 'match')} left${g.time.next ? `, next kick-off in ${until(g.time.next)}` : ''}</span></span><a class="button" href="#/league/${g.id}">Finish now</a></li>`).join('')}</ul>
+          ${unfinished.length > 3 ? `<p>And ${unfinished.length - 3} more below, marked in red.</p>` : ''}</section>` : ''}
+        ${latest.slice(0, 1).map((n) => `<section class="card row between"><p><strong>${safe(n.title)}</strong> ${safe(n.text)} ${latest.length > 1 ? `<a href="#/notifications">See all ${latest.length}</a>` : n.league ? `<a href="#/league/${n.league}">Open</a>` : ''}</p><span class="row">${remindButton(n)}<button class="quiet small" data-news="${n.id}">OK</button></span></section>`).join('')}
         <a class="card row between purse" href="#/wallet"><span class="with-face"><span class="coin">${icon('wallet')}</span><span>Your wallet<span class="soft">Play money</span></span></span><strong>${naira(wallet.balance)}</strong></a>
         <div class="stack" id="games"></div>
         <form id="join" class="card joinbar"><label>Got an invite code?<input class="code" name="code" maxlength="6" autocomplete="off" placeholder="ABC123" required></label><button>Join</button></form>
@@ -1088,7 +1098,9 @@ async function league(id) {
     const canPlay = data.owner && data.matches.some((m) => m.sample && m.status === 'TIMED');
     const canInvite = data.matches.every((m) => m.kickoff > Date.now()) && (duel || Date.now() < data.lockedFrom) && (!duel || data.table.length < 2);
     const started = data.matches.some((m) => m.kickoff <= Date.now());
-    const late = data.table.filter((p) => !p.you && p.missing);
+    const late = data.table.filter((p) => !p.you && p.missing), LATE_SHOWN = 5;
+    const lateRow = (p) => `<li><span class="with-face">${face(p.username)}<span>${safe(p.username)}<span class="soft">${p.predicted ? `${plural(p.missing, 'match')} left` : 'Nothing picked yet'}</span></span></span>
+      <a class="button quiet small" href="${remindLink(p.username, data.name, data.code, p.missing)}" target="_blank" rel="noopener" aria-label="Remind ${safe(p.username)} on WhatsApp">WhatsApp</a></li>`;
     const hasResults = data.table.length > 1 && data.matches.some((m) => m.status === 'FINISHED');
     const canRematch = data.over && (duel ? data.table.length > 1 : data.owner);
     const won = champion(data)?.you;
@@ -1115,8 +1127,9 @@ async function league(id) {
           ${canInvite ? `<section class="invite"><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2><output>${safe(data.code)}</output>
             <div class="row"><a class="button" href="https://wa.me/?text=${encodeURIComponent(message)}" target="_blank" rel="noopener">Share on WhatsApp</a>
             <button class="ghost" id="copy">Copy link</button></div></section>` : ''}
-          ${late.length ? `<section class="card stack"><h2>Still to predict</h2><p class="names">${late.map((p) => `<span class="with-face">${face(p.username)}${safe(p.username)}</span>`).join('')}</p>
-            <a class="button quiet" href="https://wa.me/?text=${encodeURIComponent(`${late.map((p) => p.username).join(', ')}: you still have matches to predict in "${data.name}". Lock in before kick-off! ${link}`)}" target="_blank" rel="noopener">Remind them on WhatsApp</a></section>` : ''}
+          ${late.length ? `<section class="card stack"><h2>Still to predict</h2><ul class="lines late">${late.slice(0, LATE_SHOWN).map(lateRow).join('')}</ul>
+            ${late.length > LATE_SHOWN ? `<details><summary>See ${late.length - LATE_SHOWN} more</summary><ul class="lines late">${late.slice(LATE_SHOWN).map(lateRow).join('')}</ul></details>` : ''}
+            ${late.length > 1 ? `<a class="button quiet" href="${remindLink(late.map((p) => p.username).join(', '), data.name, data.code)}" target="_blank" rel="noopener">Remind everyone on WhatsApp</a>` : ''}</section>` : ''}
           ${data.owner && !started && !((duel || data.amounts) && data.table.length > 1) ? `<button class="quiet" id="rules">Change the ${duel ? 'bet' : 'rules'}</button>` : ''}
           ${!duel && !data.over ? lockRule(data.lockedFrom, data.staked, data.table.length) : ''}
           <details class="card"><summary>How points work</summary>${points}</details>

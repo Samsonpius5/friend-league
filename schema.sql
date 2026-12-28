@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS members (
   PRIMARY KEY (league_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS members_user ON members(user_id);
+CREATE INDEX IF NOT EXISTS members_joined ON members(joined);
 
 -- The primary key allows one prediction per person per match in a league.
 CREATE TABLE IF NOT EXISTS predictions (
@@ -264,14 +265,14 @@ CREATE TABLE IF NOT EXISTS renames (
 );
 CREATE INDEX IF NOT EXISTS renames_league ON renames(league_id);
 
--- Notices for one player: 'left' (for the league's creator), 'renamed', 'deleted' and 'locked'. See src/news.js.
+-- Notices for one player: 'joined', 'left' and 'behind' (for the league's creator), 'todo', 'renamed', 'deleted' and 'locked'. See src/news.js.
 CREATE TABLE IF NOT EXISTS notices (
   id INTEGER PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id),
   league_id INTEGER NOT NULL REFERENCES leagues(id),
   type TEXT NOT NULL,
   who INTEGER REFERENCES users(id),  -- the player it is about
-  old TEXT,                          -- the old name
+  old TEXT,                          -- the old name, or for 'todo' and 'behind' the details of who still has to predict
   players INTEGER,                   -- how many are in the league
   time INTEGER NOT NULL,
   seen INTEGER NOT NULL DEFAULT 0,

@@ -10,7 +10,7 @@ self.addEventListener('push', (event) => event.waitUntil((async () => {
   } catch { /* offline: show the general words below */ }
   const todo = `You have ${left} ${left === 1 ? 'match' : 'matches'} left to predict`;
   const show = (title, body, tag) => self.registration.showNotification(title, { body, icon: '/icon-512.png', tag });
-  if (news.length) await Promise.all(news.slice(0, 3).map((n) => show(n.title, n.text + (left ? ` ${todo}.` : ''), 'news-' + n.id)));
+  if (news.length) await Promise.all(news.slice(0, 3).map((n) => show(n.title, n.text + (left && n.type !== 'todo' ? ` ${todo}.` : ''), 'news-' + n.id)));
   else await show(left ? todo : 'Comeboard', left ? 'Kick-off is close. Tap to add your scores.' : 'Reminders are on. We’ll tell you before kick-off.', 'reminder');
 })()));
 self.addEventListener('notificationclick', (event) => {

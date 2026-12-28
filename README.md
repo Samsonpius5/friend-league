@@ -104,6 +104,7 @@ Your own public leagues come first, marked "Yours". The rest are ordered by acti
 ## Reminders
 
 Players turn them on under **Account > Reminders**. They get a notification about an hour before a match they haven't predicted.
+If someone hasn't finished predicting, they and the person who made the league get a notice 30 minutes after they join, then 1 day, 3 hours and 1 hour before the league's first match. Change the times and words at the top of `src/news.js`.
 On iPhone the site must first be added to the Home Screen from Safari. Reminders are free and need the online site.
 
 ## Deal with reports
