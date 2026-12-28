@@ -1285,32 +1285,37 @@ test('a league can be deleted until 30 minutes before, then only by the site own
   assert.deepEqual(await money(), [11000, 9000], 'and is never paid twice');
 });
 
-test('a new name is told to every player, and only the creator can choose it', async () => {
+test('a league can change its name once, until 30 minutes before, and everyone is told', async () => {
   const { ada, tobi, id, code, matches, db, ...web } = await twoPlayers();
   await tobi('POST', '/join', { code });
-  const rename = async (who, name) => (await who('POST', `/leagues/${id}/rename`, { name })).status;
+  const rename = async (who, name, league = id) => (await who('POST', `/leagues/${league}/rename`, { name })).status;
   const news = async (who) => (await who('GET', '/news')).data.map((n) => [n.title, n.text]);
   assert.equal(await rename(tobi, 'Mine'), 403);
   assert.equal(await rename(ada, '  '), 400);
   assert.equal(await rename(ada, 'Lagos Boys'), 400, 'the same name is not a change');
   assert.deepEqual(await news(tobi), []);
   assert.equal(await rename(ada, 'Lagos Kings'), 200);
-  assert.deepEqual([await news(tobi), await news(ada)], [[['Ada changed a name.', '“Lagos Boys” is now “Lagos Kings”.']], []]);
+  const text = '“Lagos Boys” is now “Lagos Kings”.';
+  assert.deepEqual(await news(tobi), [['Ada changed a league’s name.', text]]);
+  assert.deepEqual(await news(ada), [['You changed a league’s name.', text]]);
   assert.deepEqual((await tobi('GET', '/leagues')).data.map((l) => [l.name, l.oldName]), [['Lagos Kings', 'Lagos Boys']]);
   assert.equal((await tobi('GET', '/leagues/' + id)).data.renamed.old, 'Lagos Boys');
+  assert.equal(await rename(ada, 'Again'), 400, 'only once');
+  assert.deepEqual([(await ada('GET', '/leagues/' + id)).data.name, (await news(tobi)).length], ['Lagos Kings', 1]);
+
   const kemi = web.player();
   await kemi('POST', '/signup', { username: 'Kemi', key: 'd'.repeat(64) });
   const n = (await tobi('GET', '/news')).data[0].id;
   await kemi('POST', '/news', { id: n });
   await tobi('POST', '/news', { id: n });
   assert.deepEqual(await news(tobi), [], 'gone after OK');
-  assert.equal((await db.get('SELECT COUNT(*) n FROM notices WHERE seen = 1')).n, 1);
-  assert.deepEqual([await rename(ada, 'B'), await rename(ada, 'C'), await rename(ada, 'D')], [200, 200, 400], 'three times at most');
-  assert.equal((await ada('GET', '/leagues/' + id)).data.name, 'C');
-  assert.deepEqual(await news(tobi), [['Ada changed a name.', '“Lagos Kings” is now “C”.']], 'one notice, from the name they last knew');
+  assert.equal((await db.get('SELECT COUNT(*) n FROM notices WHERE seen = 1')).n, 1, 'nobody can press OK for someone else');
+
+  const other = (await ada('POST', '/leagues', { name: 'Second', matches: matches.map((m) => m.id) })).data.id;
+  web.forward(Math.min(...matches.map((m) => m.kickoff)) - LOCK - Date.UTC(2027, 0, 1));
+  assert.equal(await rename(ada, 'Too late', other), 400, 'locked from exactly 30 minutes before');
   for (const m of matches) await db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0 WHERE id = ?", m.id);
-  assert.deepEqual((await tobi('GET', '/history')).data.map((l) => [l.name, l.oldName]), [['C', 'B']]);
-  assert.equal(await rename(ada, 'E'), 400);
+  assert.deepEqual((await tobi('GET', '/history')).data.map((l) => [l.name, l.oldName]), [['Lagos Kings', 'Lagos Boys']]);
 });
 
 test('the creator hears when someone leaves, and everyone hears when the league locks', async () => {

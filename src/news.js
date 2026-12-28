@@ -10,7 +10,7 @@ const count = (n) => `${n} ${n === 1 ? 'player' : 'players'}`;
 // The words. Change them here. n: name = the league, who = the player it is about, players = how many are in it.
 const WORDS = {
   left: (n) => [`${n.who} left “${n.name}”.`, n.players === 1 ? 'You’re the only one in it now.' : `${count(n.players)} are still in.`],
-  renamed: (n) => [`${n.who} changed a name.`, `“${n.old}” is now “${n.name}”.`],
+  renamed: (n) => [`${n.mine ? 'You' : n.who} changed a league’s name.`, `“${n.old}” is now “${n.name}”.`],
   deleted: (n) => [`“${n.name}” was deleted.`, 'If your stake was still in it, it went back to your wallet.'],
   locked: (n) => (n.kind === 'duel' ? ['It’s on! You’re both locked in.', `“${n.name}” is official. May the better predictions win.`]
     : ['Everyone is locked in. Game on!', `${count(n.players)} are officially in “${n.name}”. May the best predictions win.`]),
@@ -26,10 +26,10 @@ export const someoneLeft = (league, user, now) => [
     AND id < (SELECT MAX(id) FROM notices WHERE league_id = ? AND type = 'left' AND who = ?)`, league, user, league, user],
 ];
 
-// Tells everyone else. Someone who hasn't seen the last change yet keeps that notice, so it still says the name they know.
-export const newName = (league, user, old, now) => [`INSERT INTO notices (user_id, league_id, type, who, old, time)
-  SELECT user_id, league_id, 'renamed', ?, ?, ? FROM members x WHERE league_id = ? AND user_id != ?
-    AND NOT EXISTS (SELECT 1 FROM notices WHERE user_id = x.user_id AND league_id = x.league_id AND type = 'renamed' AND seen = 0)`, user, old, now, league, user];
+// Tells everyone in it. The person who changed it finds it under the bell too, but their phone doesn't buzz. Someone who hasn't seen the last change yet keeps that notice, so it still says the name they know.
+export const newName = (league, user, old, now) => [`INSERT INTO notices (user_id, league_id, type, who, old, time, pushed)
+  SELECT user_id, league_id, 'renamed', ?, ?, ?, user_id = ? FROM members x WHERE league_id = ?
+    AND NOT EXISTS (SELECT 1 FROM notices WHERE user_id = x.user_id AND league_id = x.league_id AND type = 'renamed' AND seen = 0)`, user, old, now, user, league];
 
 // Tells everyone else in it. Goes in before the players are taken out.
 export const wasDeleted = (league, user, now) => [`INSERT INTO notices (user_id, league_id, type, time)
@@ -37,7 +37,7 @@ export const wasDeleted = (league, user, now) => [`INSERT INTO notices (user_id,
 
 // What a player hasn't seen yet, or with all: everything from the last 60 days. fresh: it was sent to their phone a moment ago.
 export async function newsFor(db, user, now, all = false) {
-  const list = await db.all(`SELECT n.id, n.league_id league, n.type, n.old, n.players, n.pushed, n.time, n.seen, me.user_id inside, l.name, COALESCE(i.kind, 'league') kind, u.username who
+  const list = await db.all(`SELECT n.id, n.league_id league, n.type, n.old, n.players, n.pushed, n.time, n.seen, me.user_id inside, l.name, COALESCE(i.kind, 'league') kind, u.username who, n.who = n.user_id mine
     FROM notices n LEFT JOIN members me ON me.league_id = n.league_id AND me.user_id = n.user_id JOIN leagues l ON l.id = n.league_id
       LEFT JOIN league_info i ON i.league_id = l.id LEFT JOIN users u ON u.id = n.who
     WHERE n.user_id = ? AND (me.user_id IS NOT NULL OR n.type = 'deleted') AND (? OR n.seen = 0) AND n.time > ?

@@ -1096,7 +1096,7 @@ async function league(id) {
             ${data.removed.map((n) => `<li><span class="soft">${safe(n)} (removed)</span><button class="quiet small" data-allow="${safe(n)}">Let back in</button></li>`).join('')}</ul>
             ${data.owner ? '' : `<div class="row"><button class="quiet small" id="report">Report this ${duel ? 'challenge' : 'league'}</button>
               ${bet || locked ? '' : `<button class="quiet small" id="leave">Leave</button>`}</div>`}
-            ${data.owner && !data.over && (data.renamed?.times ?? 0) < 3 ? `<div class="row"><button class="quiet small" id="rename">Change the name</button></div>` : ''}
+            ${data.owner && !locked && !data.renamed ? `<div class="row"><button class="quiet small" id="rename">Change the name</button></div><p class="soft">You can do this once, until ${when(data.lockedFrom)}.</p>` : ''}
             ${canDelete ? `<div class="row"><button class="quiet small" id="delete">Delete this ${duel ? 'challenge' : 'league'}</button></div><p class="soft">You can delete it until ${when(data.lockedFrom)}, 30 minutes before the first match.</p>`
               : data.owner && !bet && !data.over ? '<p class="soft">It can’t be deleted any more, because it’s less than 30 minutes to the first match or it has started.</p>' : ''}</details></aside>
         <section class="stack"><h2>Matches</h2>
@@ -1144,11 +1144,11 @@ async function league(id) {
       notice(`${mine} is back in your wallet.`);
     });
     click('#rename', async () => {
-      const times = 3 - (data.renamed?.times ?? 0);
-      if (!await ask('Change the name?', `Every player will be told that you changed “${data.name}”, and will see both names. You can do this ${times === 1 ? 'only once more' : `${times} more times`}.`, 'Change it',
+      if (!await ask('Change the name?', `Every player will be told that you changed “${data.name}”, and will see both names. You can only change it once, so check the spelling.`, 'Change it',
         `<label>New name<input id="new-name" maxlength="40" autocomplete="off" value="${safe(data.name)}"></label>`)) return;
       const { name } = await api(`/leagues/${data.id}/rename`, { name: $('#new-name').value });
       await show();
+      checkBell();
       notice(`It’s now called ${name}.`);
     });
     click('#delete', async () => {

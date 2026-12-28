@@ -30,7 +30,7 @@ const ABOUT_LENGTH = 300;
 const MAX_AMOUNT = 1_000_000;
 const DISCOVER_PAGE = 12; // leagues loaded each time someone scrolls down; public/app.js uses the same number
 const HISTORY_PAGE = 20; // ended leagues loaded at a time; public/app.js uses the same number
-const MAX_RENAMES = 3; // how many times one league can change its name
+const MAX_RENAMES = 1; // how many times one league can change its name
 const OLD_NAME = '(SELECT old FROM renames WHERE league_id = l.id ORDER BY id DESC LIMIT 1) oldName';
 const DAY = 86_400_000;
 const REPORTS_TO_HIDE = 3; // this many people reporting a league takes it off Discover until the site owner looks
@@ -828,17 +828,19 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       return { data: {} };
     },
 
-    // The person who made it can change its name until it ends. Every other player is told on their Home page.
+    // The person who made it can change its name once, until 30 minutes before the first match. Every player is told.
     'POST /api/leagues/:id/rename': async ({ user, id, body }) => {
       needs(user);
       const league = await findLeague(id, user), name = String(body.name ?? '').trim().slice(0, 40);
       if (league.owner_id !== user.id) throw new Problem('Only the person who made this can change its name.', 403);
       if (!name) throw new Problem('Write the new name first.');
       if (name === league.name) throw new Problem('That is already its name.');
-      if (isOver(await matchesOf(league.id))) throw new Problem('This one has ended, so its name stays as it is.');
+      if (clock() >= (await matchesOf(league.id))[0].kickoff - LOCK) {
+        throw new Problem('It\u2019s less than 30 minutes to the first match, or it has started, so the name can\u2019t change now.');
+      }
       const { changes } = await db.run(`INSERT INTO renames (league_id, user_id, old, new, time) SELECT id, ?, name, ?, ? FROM leagues
         WHERE id = ? AND (SELECT COUNT(*) FROM renames WHERE league_id = ?) < ?`, user.id, name, clock(), league.id, league.id, MAX_RENAMES);
-      if (!changes) throw new Problem(`The name was already changed ${MAX_RENAMES} times, so it stays as it is now.`);
+      if (!changes) throw new Problem('The name was already changed once, so it stays as it is now.');
       await db.batch([['UPDATE leagues SET name = ? WHERE id = ?', name, league.id], newName(league.id, user.id, league.name, clock())]);
       return { data: { name } };
     },
