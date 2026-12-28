@@ -999,11 +999,11 @@ function matchPicker(box, matches, picked, changed) {
 }
 
 // old: the ID of a finished league, when this is a rematch.
-// Private or public: what each one does, and why someone would choose it.
+// Private or public: what each one does, and why someone would choose it. With null, neither is chosen yet.
 const whoCanJoin = (isPublic) => [
   ['private', 'lock', 'Private', 'Only people you send the link or code to can join.', 'Best for playing with just your friends.'],
   ['public', 'world', 'Public', 'It’s listed on Discover, where anyone can find it and join.', 'Best for getting more players without inviting everyone yourself.'],
-].map(([value, picture, name, what, why]) => `<label class="pick who"><input type="radio" name="who" value="${value}"${(value === 'public') === !!isPublic ? ' checked' : ''}>
+].map(([value, picture, name, what, why]) => `<label class="pick who"><input type="radio" name="who" value="${value}"${isPublic !== null && (value === 'public') === !!isPublic ? ' checked' : ''}>
   <span><b>${icon(picture)}${name}</b><span class="soft">${what}</span><span class="why">${why}</span></span></label>`).join('');
 
 async function create(kind, old) {
@@ -1019,14 +1019,29 @@ async function create(kind, old) {
         <h2>${duel ? 'Your bet' : 'What are the rules?'}</h2><p class="soft">${duel ? 'Only people you give the link or code to can see it. The first one to say yes is in.' : 'People see this before they join.'}</p>${ruleChoices(kind, last?.about, last?.format, last?.amounts)}</section>
       ${again.length ? `<section class="card stack"><h2>Playing again</h2><p class="names">${again.map((n) => `<span class="with-face">${face(n)}${safe(n)}</span>`).join('')}</p>
         <p class="soft">${duel ? 'Send them the link once it’s made, so they can accept the new bet.' : 'They’re added for you, and will see it on their home page. If you set an amount, send them the link instead, so everyone agrees first.'}</p></section>` : ''}
-      ${duel ? '' : `<fieldset class="card stack"><legend><h2>Who can join?</h2></legend>
-        <p class="soft">You can change this later, until 30 minutes before the first match.</p>${whoCanJoin(false)}${limitBox(last?.most)}</fieldset>`}</div>
+      ${duel ? '' : `<fieldset class="card stack" id="choose" aria-describedby="choose-error"><legend><h2>Private or public?</h2></legend>
+        <p class="must" id="choose-error" role="alert" hidden></p>
+        <p class="soft">Choose one. You can change it later, until 30 minutes before the first match.</p>${whoCanJoin(null)}${limitBox(last?.most)}</fieldset>`}</div>
       <div class="row between"><h2>Pick the matches</h2>${samples ? '<span class="soft">Made-up sample matches</span>' : ''}</div>
       ${matches.length ? '<div id="picker" class="stack"></div>' : '<p class="card empty">No matches to pick yet. Check back soon.</p>'}
       <div class="bar row between"><strong id="count">0 matches picked</strong><button>${last ? 'Start next round' : duel ? 'Create challenge' : 'Create league'}</button></div>
     </form></div>`;
     const picked = new Set();
-    if (!duel) watchLimit();
+    if (!duel) {
+      watchLimit();
+      const box = $('#choose'), error = $('#choose-error');
+      box.addEventListener('change', (e) => { if (e.target.name === 'who') { box.classList.remove('missing'); error.hidden = true; } });
+      // Nobody makes a league without deciding who can see it. The browser asks for a missing name first, because that comes before it.
+      $('#new .bar button').addEventListener('click', (e) => {
+        if (box.querySelector('[name=who]:checked') || !$('#new [name=name]').checkValidity()) return;
+        e.preventDefault();
+        box.classList.add('missing');
+        error.hidden = false;
+        error.textContent = 'Please choose first. Do you want everyone to find this league on Discover, or only people you invite?';
+        box.querySelector('[name=who]').focus({ preventScroll: true });
+        box.scrollIntoView();
+      });
+    }
     if (matches.length) matchPicker($('#picker'), matches, picked, () => { $('#count').textContent = plural(picked.size, 'match') + ' picked'; });
     onSubmit('#new', async (form) => {
       const rule = readRule(kind);
