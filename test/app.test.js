@@ -1187,6 +1187,19 @@ test('a blank or older answer never wipes a score', async () => {
   assert.equal(await at('FINISHED', 2, 1), 'FINISHED 2-1', 'a corrected score is still accepted');
 });
 
+test('the league you entered last comes first, however old it is', async () => {
+  const { ada, tobi, matches, code, forward } = await twoPlayers();
+  forward(60_000);
+  const made = await ada('POST', '/leagues', { name: 'Newer', matches: [matches[0].id] });
+  assert.equal(made.status, 200, made.data.error);
+  const { id } = made.data;
+  const newer = (await ada('GET', `/leagues/${id}`)).data.code;
+  const names = async (who) => (await who('GET', '/leagues')).data.map((l) => l.name);
+  assert.deepEqual(await names(ada), ['Newer', 'Lagos Boys']);
+  for (const c of [newer, code]) { forward(60_000); assert.equal((await tobi('POST', '/join', { code: c })).status, 200); }
+  assert.deepEqual(await names(tobi), ['Lagos Boys', 'Newer'], 'by when Tobi joined, not when it was made');
+});
+
 test('ended leagues stay in the history with their result', async () => {
   const { ada, tobi, matches, id, code, db, ...web } = await twoPlayers();
   await tobi('POST', '/join', { code });

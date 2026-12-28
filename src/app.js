@@ -499,6 +499,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       return { data: list.map((m) => ({ ...m, ...placeOf(m.competition) })) };
     },
 
+    // The one you entered last comes first.
     'GET /api/leagues': async ({ user }) => {
       needs(user);
       const list = await db.all(`SELECT l.id, l.name, COALESCE(i.about, '') about, ${AMOUNTS}, COALESCE(i.kind, 'league') kind, COALESCE(i.public, 0) public,
@@ -517,7 +518,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
             'done', SUM(m.status IN ('FINISHED','CANCELLED','AWARDED')))
           FROM league_matches x JOIN matches m ON m.id = x.match_id WHERE x.league_id = l.id) time
         FROM leagues l JOIN members me ON me.league_id = l.id AND me.user_id = ?
-        LEFT JOIN league_info i ON i.league_id = l.id ORDER BY l.created DESC, l.id DESC`, clock(), user.id, clock(), user.id);
+        LEFT JOIN league_info i ON i.league_id = l.id ORDER BY me.joined DESC, l.created DESC, l.id DESC`, clock(), user.id, clock(), user.id);
       return { data: list.map((l) => ({ ...l, over: !!l.over, time: JSON.parse(l.time), amounts: JSON.parse(l.amounts) })) };
     },
 

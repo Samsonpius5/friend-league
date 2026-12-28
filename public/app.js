@@ -739,10 +739,9 @@ async function home() {
       <h3>${safe(g.name)}</h3>${oldName(g)}${started(g) ? '' : timing(g.time)}
       ${started(g) ? `<p class="ending">${g.time.done} of ${plural(g.matches, 'match')} finished</p>${g.time.live ? '' : `<p class="soft">${g.time.next ? `Next match in ${until(g.time.next)}` : 'Waiting for the final score'}</p>`}` : ''}
       ${isDuel(g) ? `<p class="soft">${g.opponent ? `You v ${safe(g.opponent)}` : started(g) ? 'Nobody accepted in time' : 'Waiting for someone to accept'}</p>` : g.about ? `<p>${safe(g.about)}</p>` : ''}${facts(g)}</a></li>`;
-    const playing = games.filter(started).sort((a, b) => !!b.time.live - !!a.time.live || (a.time.next ?? Infinity) - (b.time.next ?? Infinity) || 0);
-    const coming = games.filter((g) => !started(g)).sort((a, b) => a.time.first - b.time.first);
-    const list = (title, some, empty) => (some.length || empty ? `<section class="block">${title ? `<h3 class="stage-name">${title}</h3>` : ''}
-        ${some.length ? `<ul class="cards">${some.map(row).join('')}</ul>` : `<div class="card empty"><p>${empty}</p><a class="button quiet" href="#/explore">Find a league</a></div>`}</section>` : '');
+    // Every list keeps the order they arrive in: the one you entered last comes first.
+    const playing = games.filter(started), coming = games.filter((g) => !started(g));
+    const list = (some, empty) => `<section class="block">${some.length ? `<ul class="cards">${some.map(row).join('')}</ul>` : `<div class="card empty"><p>${empty}</p><a class="button quiet" href="#/explore">Find a league</a></div>`}</section>`;
     page.innerHTML = hero(`Hi, ${safe(me)}`, todo ? `You have ${plural(todo, 'match')} left to predict.` : all.length ? 'You’re all caught up.' : 'Start a league, or challenge your friend.',
         `<div class="row"><a class="button" href="#/new/league">Create a league</a><a class="button ghost" href="#/new/duel">Challenge your friend</a></div>`)
       + `<div class="wide"><div class="wrap blocks">
@@ -760,10 +759,9 @@ async function home() {
       const pill = (id, text, n) => `<button class="pill" data-show="${id}" aria-pressed="${showing === id}">${text} <span class="count">${n}</span></button>`;
       $('#games').innerHTML = `<h2>Your games</h2>${all.length ? `<div class="row stages" role="group" aria-label="Choose which games to see">${pill('all', 'All', games.length)}${pill('playing', 'Playing now', playing.length)}${pill('coming', 'Not started', coming.length)}
           <a class="button pill" href="#/history">Ended <span class="count">${over}</span></a></div>` : ''}
-        <div class="blocks">${showing === 'playing' ? list('', playing, 'Nothing is being played right now.')
-          : showing === 'coming' ? list('', coming, 'Nothing is waiting to start.')
-            : games.length ? list('Playing now', playing) + list('Not started', coming)
-              : list('', [], all.length ? 'Nothing is running right now. Create something new, or look on Discover.' : 'Nothing yet. Create a league, challenge your friend, or find a public league.')}</div>`;
+        <div class="blocks">${showing === 'playing' ? list(playing, 'Nothing is being played right now.')
+          : showing === 'coming' ? list(coming, 'Nothing is waiting to start.')
+            : list(games, all.length ? 'Nothing is running right now. Create something new, or look on Discover.' : 'Nothing yet. Create a league, challenge your friend, or find a public league.')}</div>`;
       document.querySelectorAll('[data-show]').forEach((b) => { b.onclick = () => { showing = b.dataset.show; drawGames(); $(`[data-show=${showing}]`).focus(); }; });
     };
     drawGames();
