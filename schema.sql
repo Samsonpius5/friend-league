@@ -275,7 +275,7 @@ CREATE TABLE IF NOT EXISTS notices (
   old TEXT,                          -- the old name, or for 'todo' and 'behind' the details of who still has to predict
   players INTEGER,                   -- how many are in the league
   time INTEGER NOT NULL,
-  seen INTEGER NOT NULL DEFAULT 0,
+  seen INTEGER NOT NULL DEFAULT 0,   -- 1 = seen, 2 = the player cleared it. Kept, so the same notice isn't sent again
   pushed INTEGER NOT NULL DEFAULT 0  -- when it was sent to their phone
 );
 CREATE INDEX IF NOT EXISTS notices_user ON notices(user_id, seen);

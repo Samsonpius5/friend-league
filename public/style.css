@@ -192,7 +192,9 @@ a.game:hover { transform: translateY(-3px); }
 #nav .bell { position: relative; }
 #nav .bell b { position: absolute; top: 3px; left: 24px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 99px; background: var(--red); color: var(--night); font-size: 12px; line-height: 19px; text-align: center; }
 .notices { gap: 0; } .notices li { align-items: center; padding: 16px 0; border-top: 1px solid var(--line); font-weight: 400; } .notices li:first-child { border-top: 0; padding-top: 0; } .notices li:last-child { padding-bottom: 0; }
-.notices .soft { display: block; } .notices .button { flex: none; } .notices li > .row { flex: none; } .notices .tall { flex-direction: column; align-items: flex-start; } .notices .new .soft b { color: var(--link); }
+.notices .soft { display: block; } .notices .button { flex: none; } .notices li > .row { flex: none; } .notices li { position: relative; padding-right: 44px; } .notices .clear { position: absolute; top: 6px; right: -12px; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; color: var(--soft); } .notices .clear .icon { width: 18px; height: 18px; }
+.clear-all { margin-bottom: 14px; } .clear-all h2 { margin: 0; } .clear-all .plain { margin-right: -10px; }
+.notices li:first-child .clear { top: -10px; } .notices .tall { flex-direction: column; align-items: flex-start; } .notices .tall > .row { margin-right: -44px; } .notices .new .soft b { color: var(--link); }
 .stages { flex-wrap: wrap; gap: 8px; }
 #games:first-child { padding-top: 64px; }
 #games .blocks { gap: 28px; }

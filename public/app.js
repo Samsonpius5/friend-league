@@ -77,6 +77,7 @@ const ICONS = {
   wallet: '<path d="M18 8V5.500A1.500 1.500 0 0 0 16.500 4H6a2.500 2.500 0 0 0 0 5h13a1.500 1.500 0 0 1 1.500 1.500v8A1.500 1.500 0 0 1 19 20H6a2.500 2.500 0 0 1-2.500-2.500v-11M20.500 12.500H17a2 2 0 0 0 0 4h3.500"/>',
   bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500a2.200 2.200 0 0 0 4 0"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.500 2"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
   down: '<path d="M6 9.500l6 6 6-6"/>',
   lock: '<rect x="5" y="10.500" width="14" height="9.500" rx="2.500"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/>',
   world: '<circle cx="12" cy="12" r="8.5"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17"/>',
@@ -315,9 +316,15 @@ async function notifications() {
   const list = await api('/news?all=1');
   if (list.some((n) => !n.seen)) api('/news', { upTo: list[0].id }).then(() => checkBell(), () => {});
   return () => {
-    page.innerHTML = hero('Notifications', 'What’s been happening in your leagues.') + `<div class="wide"><div class="wrap">${list.length ? `<div class="card"><ul class="lines notices">${list.map((n) => `<li class="${n.seen ? '' : 'new'}${n.remind ? ' tall' : ''}">
-        <span><strong>${safe(n.title)}</strong> ${safe(n.text)}<span class="soft">${n.seen ? '' : '<b>New</b>, '}${when(n.time)}</span></span><span class="row">${remindButton(n)}${n.league ? `<a class="button quiet small" href="#/league/${n.league}">Open</a>` : ''}</span></li>`).join('')}</ul></div>`
-      : '<div class="card empty"><h2>Nothing yet</h2><p>You’ll hear when a league locks before its first match, gets a new name or is deleted. If you made the league, you’ll also hear when someone joins, leaves or hasn’t finished predicting.</p></div>'}</div></div>`;
+    page.innerHTML = hero('Notifications', 'What’s been happening in your leagues.') + `<div class="wide"><div class="wrap">${list.length ? `<div class="card"><div class="row between clear-all"><h2>Latest</h2><button class="plain" id="clear-all">Clear all</button></div><ul class="lines notices">${list.map((n) => `<li class="${n.seen ? '' : 'new'}${n.remind ? ' tall' : ''}">
+        <span><strong>${safe(n.title)}</strong> ${safe(n.text)}<span class="soft">${n.seen ? '' : '<b>New</b>, '}${when(n.time)}</span></span><span class="row">${remindButton(n)}${n.league ? `<a class="button quiet small" href="#/league/${n.league}">Open</a>` : ''}</span><button class="plain clear" data-clear="${n.id}" aria-label="Clear this notification">${icon('close')}</button></li>`).join('')}</ul></div>`
+      : '<div class="card empty"><h2>No notifications</h2><p>You’ll hear when a league locks before its first match, gets a new name or is deleted. If you made the league, you’ll also hear when someone joins, leaves or hasn’t finished predicting.</p></div>'}</div></div>`;
+    // Clearing only tidies this list. Matches left to predict still show on Home.
+    const clear = async (what) => { await api('/news', { clear: true, ...what }); await show(); checkBell(); };
+    document.querySelectorAll('[data-clear]').forEach((b) => { b.onclick = () => attempt(b, () => clear({ id: Number(b.dataset.clear) })); });
+    if ($('#clear-all')) $('#clear-all').onclick = (e) => attempt(e.target, async () => {
+      if (await ask('Clear all notifications?', 'They’ll be gone from this list for good. Your leagues and predictions stay as they are.', 'Clear all')) await clear({ upTo: list[0].id });
+    });
   };
 }
 

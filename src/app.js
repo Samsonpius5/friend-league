@@ -859,6 +859,11 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     },
     'POST /api/news': async ({ user, body }) => {
       needs(user);
+      // Clearing takes notices out of the list: one, or everything up to the newest one shown.
+      if (body.clear) {
+        await db.run('UPDATE notices SET seen = 2 WHERE user_id = ? AND (id = ? OR id <= ?)', user.id, Number(body.id) || 0, Number(body.upTo) || 0);
+        return { data: {} };
+      }
       // upTo: opening the list marks everything up to its newest one, so a notice that arrives meanwhile stays new.
       await db.run('UPDATE notices SET seen = 1 WHERE user_id = ? AND seen = 0 AND (id = ? OR id <= ?)', user.id, Number(body.id) || 0, Number(body.upTo) || 0);
       return { data: {} };

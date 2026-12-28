@@ -1391,6 +1391,16 @@ test('the creator hears when someone leaves, and everyone hears when the league 
   assert.deepEqual(list.map((n) => n.seen), [false, false], 'the bell lists everything');
   await ada('POST', '/news', { upTo: list[1].id });
   assert.deepEqual([(await news(ada)).length, (await ada('GET', '/news?all=1')).data.filter((n) => n.type !== 'joined').map((n) => n.seen)], [1, [false, true]], 'opening it marks them, and they stay in the list');
+  // Clearing takes them out of the list, only for the person who did it, and they don't come back.
+  const all = async (who) => (await who('GET', '/news?all=1')).data;
+  const [top, ...rest] = await all(ada);
+  await tobi('POST', '/news', { clear: true, id: top.id });
+  assert.equal((await all(ada)).length, rest.length + 1, 'nobody can clear someone else’s');
+  await ada('POST', '/news', { clear: true, id: top.id });
+  assert.deepEqual((await all(ada)).map((n) => n.id), rest.map((n) => n.id));
+  await ada('POST', '/news', { clear: true, upTo: rest[0].id });
+  await sendNews(db, first - LOCK + 2 * 60_000, get);
+  assert.deepEqual([await all(ada), await news(ada), (await all(kemi)).length], [[], [], 1]);
   assert.equal((await late('POST', '/join', { code })).status, 400, 'so nobody can join after the count');
   assert.equal((await leave(tobi, 'Tobi')).status, 400, 'or leave');
 });

@@ -66,7 +66,7 @@ export const someoneLeft = (league, user, now) => [
 ];
 
 // Someone who is out of a league, also when the creator removed them: what was said about them no longer counts.
-export const isGone = (league, user) => ["UPDATE notices SET seen = 1 WHERE league_id = ? AND who = ? AND type IN ('joined', 'behind')", league, user];
+export const isGone = (league, user) => ["UPDATE notices SET seen = 1 WHERE league_id = ? AND who = ? AND type IN ('joined', 'behind') AND seen = 0", league, user];
 
 // Tells everyone in it. The person who changed it finds it under the bell too, but their phone doesn't buzz. Someone who hasn't seen the last change yet keeps that notice, so it still says the name they know.
 export const newName = (league, user, old, now) => [`INSERT INTO notices (user_id, league_id, type, who, old, time, pushed)
@@ -83,7 +83,7 @@ export async function newsFor(db, user, now, all = false) {
   const list = await db.all(`SELECT l.code, n.id, n.league_id league, n.type, n.old, n.players, n.pushed, n.time, n.seen, me.user_id inside, l.name, COALESCE(i.kind, 'league') kind, u.username who, n.who = n.user_id mine
     FROM notices n LEFT JOIN members me ON me.league_id = n.league_id AND me.user_id = n.user_id JOIN leagues l ON l.id = n.league_id
       LEFT JOIN league_info i ON i.league_id = l.id LEFT JOIN users u ON u.id = n.who
-    WHERE n.user_id = ? AND (me.user_id IS NOT NULL OR n.type = 'deleted') AND (? OR (n.seen = 0 AND CASE WHEN n.type IN ('todo', 'behind') THEN n.old->>'first' > ? ELSE 1 END)) AND n.time > ?
+    WHERE n.user_id = ? AND n.seen < 2 AND (me.user_id IS NOT NULL OR n.type = 'deleted') AND (? OR (n.seen = 0 AND CASE WHEN n.type IN ('todo', 'behind') THEN n.old->>'first' > ? ELSE 1 END)) AND n.time > ?
     ORDER BY n.id DESC LIMIT ?`, user, all ? 1 : 0, now, now - 60 * DAY, all ? 50 : 10);
   return list.map((n) => {
     if (n.type === 'todo' || n.type === 'behind') n.about = JSON.parse(n.old);
