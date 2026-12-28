@@ -85,7 +85,7 @@ Your own public leagues come first, marked "Yours". The rest are ordered by acti
 - The page shows the total and who gets what. Change the rules and percentages in `public/words.js`. Where places are shared out, players who tie split them equally.
 - In "Last pays first" and "Bottom two pay the top two", everyone else gets their money back. People who tie on everything split what their places pay or receive: two people tied for last pay half each, three pay a third each. If everyone ties, nobody pays.
 - Every rule except "Just for fun" needs an amount, in public and private leagues. Leagues made before this rule existed can still have none, and show "Free".
-- People see the amount and must agree before they join. It can't change once a second person is in, and nobody can join, leave or be removed after the first match starts.
+- People see the amount and must agree before they join. It can't change once a second person is in, and nobody can join, leave or be removed from 30 minutes before the first match (`LOCK` in `src/news.js`).
 - The highest amount allowed is `MAX_AMOUNT` in `src/app.js`.
 
 ## One-on-one
@@ -95,7 +95,7 @@ Your own public leagues come first, marked "Yours". The rest are ordered by acti
 ## The play-money wallet
 
 - Everyone starts with ₦10,000 of play money and can add more for free. Nothing is real, and no bank details are asked for.
-- Creating or joining a league with an amount takes the stake from the wallet. Leaving before the first match gives it back.
+- Creating or joining a league with an amount takes the stake from the wallet. Leaving until 30 minutes before the first match gives it back.
 - When every match is over, the winners are paid within a minute or so, once per league. With "Write my own" rules the site can't tell who won, so everyone gets their stake back.
 - Leagues made before the wallet existed don't use it.
 - Every movement is a line in the `wallet` table, and lines are never edited. The code is in `src/wallet.js`.

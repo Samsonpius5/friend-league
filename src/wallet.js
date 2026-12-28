@@ -2,6 +2,7 @@
 // Every movement is a new line in the wallet table, and lines are never changed or deleted.
 // A player's balance is START plus all their lines.
 import { COUNTS_SQL, rank, SCORE_SQL } from './scoring.js';
+import { wasDeleted } from './news.js';
 import { payouts, sharesOf } from '../public/words.js';
 
 export const START = 10_000;           // what everyone begins with
@@ -53,6 +54,7 @@ export const deleteLeague = (league, by, paid, now) => {
         (SELECT json_group_array(json_array(user_id, joined)) FROM members WHERE league_id = l.id),
         (SELECT json_group_array(json_array(user_id, match_id, home, away, created)) FROM predictions WHERE league_id = l.id)
       FROM leagues l WHERE l.id = ?`, now, by, paid ? 1 : 0, paid ? 1 : 0, league],
+    wasDeleted(league, by, now),
     ...(paid ? [] : [['INSERT INTO paid_leagues VALUES (?)', league], refund]),
     ...clear,
     ['UPDATE league_info SET public = 0 WHERE league_id = ?', league],
@@ -72,6 +74,7 @@ export const restoreLeague = (d, now) => [
   ['UPDATE league_info SET public = ? WHERE league_id = ?', d.public, d.league_id],
   ...(d.paid ? [] : [['DELETE FROM paid_leagues WHERE league_id = ?', d.league_id]]),
   ...(d.settled ? [] : [['DELETE FROM settled_leagues WHERE league_id = ?', d.league_id]]),
+  ["DELETE FROM notices WHERE league_id = ? AND type = 'deleted'", d.league_id],
   ['DELETE FROM deleted_leagues WHERE league_id = ?', d.league_id],
 ];
 

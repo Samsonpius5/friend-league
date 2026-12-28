@@ -264,7 +264,7 @@ CREATE TABLE IF NOT EXISTS renames (
 );
 CREATE INDEX IF NOT EXISTS renames_league ON renames(league_id);
 
--- Notices for one player: 'left' (for the league's creator), 'renamed' and 'locked'. See src/news.js.
+-- Notices for one player: 'left' (for the league's creator), 'renamed', 'deleted' and 'locked'. See src/news.js.
 CREATE TABLE IF NOT EXISTS notices (
   id INTEGER PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id),

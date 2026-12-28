@@ -1246,6 +1246,7 @@ test('a league can be deleted until 30 minutes before, then only by the site own
   assert.equal(await del('Ada', early.id), 200);
   assert.deepEqual([await money(), await count()], [[9000, 9000], 1], 'everyone gets their stake back');
   assert.equal(await del('Ada', early.id), 404, 'only once');
+  assert.deepEqual((await p.Tobi('GET', '/news')).data.map((n) => [n.title, n.league]), [['“Early” was deleted.', null]], 'its players are told');
   assert.match((await p.Tobi('GET', '/leagues/' + early.id)).data.error ?? (await p.Tobi('GET', '/leagues/' + early.id)).error, /was deleted/);
   assert.equal((await p.Helper('POST', '/join', { code: early.code, amount: 1000 })).status, 400);
   assert.deepEqual((await p.Helper('GET', '/invite/' + early.code)).data.fixtures, []);
@@ -1338,6 +1339,10 @@ test('the creator hears when someone leaves, and everyone hears when the league 
   const words = 'Everyone is locked in. Game on! 3 players are officially in “Lagos Boys”. May the best predictions win.';
   assert.deepEqual([(await news(ada))[0], await news(tobi), await news(kemi)], [words, [words], [words]]);
   assert.equal((await tobi('GET', '/news')).data[0].fresh, true);
+  const list = (await ada('GET', '/news?all=1')).data;
+  assert.deepEqual(list.map((n) => n.seen), [false, false], 'the bell lists everything');
+  await ada('POST', '/news', { upTo: list[1].id });
+  assert.deepEqual([(await news(ada)).length, (await ada('GET', '/news?all=1')).data.map((n) => n.seen)], [1, [false, true]], 'opening it marks them, and they stay in the list');
   assert.equal((await late('POST', '/join', { code })).status, 400, 'so nobody can join after the count');
   assert.equal((await leave(tobi, 'Tobi')).status, 400, 'or leave');
 });

@@ -186,6 +186,10 @@ a.game:hover { transform: translateY(-3px); }
 .facts .credit, .facts .debit { font-size: inherit; }
 .hero .ended { color: var(--yellow); }
 .light-link { color: #fff; }
+#nav .bell { position: relative; }
+#nav .bell b { position: absolute; top: 3px; left: 24px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 99px; background: var(--red); color: var(--night); font-size: 12px; line-height: 19px; text-align: center; }
+.notices { gap: 0; } .notices li { align-items: center; padding: 16px 0; border-top: 1px solid var(--line); font-weight: 400; } .notices li:first-child { border-top: 0; padding-top: 0; } .notices li:last-child { padding-bottom: 0; }
+.notices .soft { display: block; } .notices .button { flex: none; } .notices .new .soft b { color: var(--link); }
 .stage-name { font-size: 18px; color: var(--soft); }
 .stages { flex-wrap: wrap; gap: 8px; }
 #games:first-child { padding-top: 64px; }

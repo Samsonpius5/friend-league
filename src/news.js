@@ -1,5 +1,5 @@
-// Short notices for players: someone left, a league has a new name, or everyone is locked in.
-// They show on the Home page until the player presses OK, and on phones that turned reminders on.
+// Short notices for players: someone left, a league has a new name, was deleted, or everyone is locked in.
+// They show under the bell at the top, the newest one also on Home until it is seen, and on phones that turned reminders on.
 import { sendPush } from './push.js';
 
 export const LOCK = 30 * 60_000; // from this long before the first kick-off, nobody can join, leave or delete a league
@@ -11,6 +11,7 @@ const count = (n) => `${n} ${n === 1 ? 'player' : 'players'}`;
 const WORDS = {
   left: (n) => [`${n.who} left “${n.name}”.`, n.players === 1 ? 'You’re the only one in it now.' : `${count(n.players)} are still in.`],
   renamed: (n) => [`${n.who} changed a name.`, `“${n.old}” is now “${n.name}”.`],
+  deleted: (n) => [`“${n.name}” was deleted.`, 'If your stake was still in it, it went back to your wallet.'],
   locked: (n) => (n.kind === 'duel' ? ['It’s on! You’re both locked in.', `“${n.name}” is official. May the better predictions win.`]
     : ['Everyone is locked in. Game on!', `${count(n.players)} are officially in “${n.name}”. May the best predictions win.`]),
 };
@@ -30,16 +31,20 @@ export const newName = (league, user, old, now) => [`INSERT INTO notices (user_i
   SELECT user_id, league_id, 'renamed', ?, ?, ? FROM members x WHERE league_id = ? AND user_id != ?
     AND NOT EXISTS (SELECT 1 FROM notices WHERE user_id = x.user_id AND league_id = x.league_id AND type = 'renamed' AND seen = 0)`, user, old, now, league, user];
 
-// What a player hasn't pressed OK on yet. fresh: it was sent to their phone a moment ago.
-export async function newsFor(db, user, now) {
-  const list = await db.all(`SELECT n.id, n.league_id league, n.type, n.old, n.players, n.pushed, l.name, COALESCE(i.kind, 'league') kind, u.username who
-    FROM notices n JOIN members me ON me.league_id = n.league_id AND me.user_id = n.user_id JOIN leagues l ON l.id = n.league_id
+// Tells everyone else in it. Goes in before the players are taken out.
+export const wasDeleted = (league, user, now) => [`INSERT INTO notices (user_id, league_id, type, time)
+  SELECT user_id, league_id, 'deleted', ? FROM members WHERE league_id = ? AND user_id != ?`, now, league, user];
+
+// What a player hasn't seen yet, or with all: everything from the last 60 days. fresh: it was sent to their phone a moment ago.
+export async function newsFor(db, user, now, all = false) {
+  const list = await db.all(`SELECT n.id, n.league_id league, n.type, n.old, n.players, n.pushed, n.time, n.seen, me.user_id inside, l.name, COALESCE(i.kind, 'league') kind, u.username who
+    FROM notices n LEFT JOIN members me ON me.league_id = n.league_id AND me.user_id = n.user_id JOIN leagues l ON l.id = n.league_id
       LEFT JOIN league_info i ON i.league_id = l.id LEFT JOIN users u ON u.id = n.who
-    WHERE n.user_id = ? AND n.seen = 0 AND n.time > CASE WHEN n.type = 'locked' THEN ? ELSE ? END
-    ORDER BY n.id DESC LIMIT 10`, user, now - DAY, now - 14 * DAY);
+    WHERE n.user_id = ? AND (me.user_id IS NOT NULL OR n.type = 'deleted') AND (? OR n.seen = 0) AND n.time > ?
+    ORDER BY n.id DESC LIMIT ?`, user, all ? 1 : 0, now - 60 * DAY, all ? 50 : 10);
   return list.map((n) => {
     const [title, text] = WORDS[n.type](n);
-    return { id: n.id, league: n.league, title, text, fresh: n.pushed > now - 5 * 60_000 };
+    return { id: n.id, league: n.inside ? n.league : null, time: n.time, seen: !!n.seen, title, text, fresh: n.pushed > now - 5 * 60_000 };
   });
 }
 

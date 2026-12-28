@@ -843,14 +843,15 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       return { data: { name } };
     },
 
-    // Notices this player hasn't pressed OK on yet. See src/news.js.
-    'GET /api/news': async ({ user }) => {
+    // Notices this player hasn't seen yet, or every recent one with ?all=1. See src/news.js.
+    'GET /api/news': async ({ user, request }) => {
       needs(user);
-      return { data: await newsFor(db, user.id, clock()) };
+      return { data: await newsFor(db, user.id, clock(), new URL(request.url).searchParams.has('all')) };
     },
     'POST /api/news': async ({ user, body }) => {
       needs(user);
-      await db.run('UPDATE notices SET seen = 1 WHERE id = ? AND user_id = ?', Number(body.id) || 0, user.id);
+      // upTo: opening the list marks everything up to its newest one, so a notice that arrives meanwhile stays new.
+      await db.run('UPDATE notices SET seen = 1 WHERE user_id = ? AND seen = 0 AND (id = ? OR id <= ?)', user.id, Number(body.id) || 0, Number(body.upTo) || 0);
       return { data: {} };
     },
 

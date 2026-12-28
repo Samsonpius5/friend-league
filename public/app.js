@@ -75,6 +75,7 @@ const ICONS = {
   add: '<path d="M12 5v14M5 12h14"/>',
   cup: '<path d="M7 4h10v6a5 5 0 0 1-10 0zM7 6H4c0 3 1 5 3.500 5M17 6h3c0 3-1 5-3.500 5M12 15v5M8 20h8"/>',
   wallet: '<path d="M18 8V5.500A1.500 1.500 0 0 0 16.500 4H6a2.500 2.500 0 0 0 0 5h13a1.500 1.500 0 0 1 1.500 1.500v8A1.500 1.500 0 0 1 19 20H6a2.500 2.500 0 0 1-2.500-2.500v-11M20.500 12.500H17a2 2 0 0 0 0 4h3.500"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500a2.200 2.200 0 0 0 4 0"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.500 2"/>',
   person: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1-4 4-6 7.5-6s6.500 2 7.500 6"/>',
 };
@@ -279,10 +280,35 @@ function drawNav() {
   const here = location.hash.split('/')[1] ?? '';
   const link = (path, name, text) => `<a href="#/${path}"${here === path ? ' aria-current="page"' : ''}>${icon(name)}<span>${text}</span></a>`;
   $('#nav').innerHTML = me
-    ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}${link('top', 'cup', 'Top players')}<a class="to-wallet" href="#/wallet" aria-label="Your wallet"${here === 'wallet' ? ' aria-current="page"' : ''}>${icon('wallet')}<span>Wallet</span></a><a class="me" href="#/account">${face(me)}<span>${safe(me)}</span></a>`
+    ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}${link('top', 'cup', 'Top players')}<a class="to-wallet bell" href="#/notifications"${here === 'notifications' ? ' aria-current="page"' : ''}></a><a class="to-wallet" href="#/wallet" aria-label="Your wallet"${here === 'wallet' ? ' aria-current="page"' : ''}>${icon('wallet')}<span>Wallet</span></a><a class="me" href="#/account">${face(me)}<span>${safe(me)}</span></a>`
     : `<a class="extra" href="#/explore">Discover</a><a class="extra" href="#/top">Top players</a><a href="#/login">Log in</a><a class="button small" href="#/signup">Sign up</a>`;
   $('#tabs').innerHTML = me ? link('', 'home', 'Home') + link('explore', 'find', 'Discover') + link('new', 'add', 'Create') + link('top', 'cup', 'Top') + link('account', 'person', 'Account') : '';
   document.body.classList.toggle('tabbed', !!me);
+  drawBell();
+}
+
+// The bell at the top, with how many notices are new. It looks again on every page and every two minutes while the site is open.
+let unseen = 0;
+function drawBell() {
+  const bell = $('.bell');
+  if (!bell) return;
+  bell.setAttribute('aria-label', unseen ? `Notifications, ${unseen} new` : 'Notifications');
+  bell.innerHTML = `${icon('bell')}${unseen ? `<b>${unseen > 9 ? '9+' : unseen}</b>` : ''}`;
+}
+async function checkBell(list) {
+  if (!me) return;
+  try { unseen = (list ?? await api('/news')).length; drawBell(); } catch { /* the next look will do */ }
+}
+setInterval(() => { if (!document.hidden) checkBell(); }, 120_000);
+
+async function notifications() {
+  const list = await api('/news?all=1');
+  if (list.some((n) => !n.seen)) api('/news', { upTo: list[0].id }).then(() => checkBell(), () => {});
+  return () => {
+    page.innerHTML = hero('Notifications', 'What’s been happening in your leagues.') + `<div class="wide"><div class="wrap">${list.length ? `<div class="card"><ul class="lines notices">${list.map((n) => `<li${n.seen ? '' : ' class="new"'}>
+        <span><strong>${safe(n.title)}</strong> ${safe(n.text)}<span class="soft">${n.seen ? '' : '<b>New</b>, '}${when(n.time)}</span></span>${n.league ? `<a class="button quiet small" href="#/league/${n.league}">Open</a>` : ''}</li>`).join('')}</ul></div>`
+      : '<div class="card empty"><h2>Nothing yet</h2><p>You’ll hear when a league locks before its first match, gets a new name or is deleted. If you made the league, you’ll also hear when someone leaves.</p></div>'}</div></div>`;
+  };
 }
 
 const hero = (title, text, extra = '', side = '') => `<section class="hero${side ? ' tall' : ''}"><div class="wrap"><div>
@@ -715,7 +741,7 @@ async function home() {
     page.innerHTML = hero(`Hi, ${safe(me)}`, todo ? `You have ${plural(todo, 'match')} left to predict.` : all.length ? 'You’re all caught up.' : 'Start a league, or challenge your friend.',
         `<div class="row"><a class="button" href="#/new/league">Create a league</a><a class="button ghost" href="#/new/duel">Challenge your friend</a></div>`)
       + `<div class="wide"><div class="wrap blocks">
-        ${news.map((n) => `<section class="card row between"><p><strong>${safe(n.title)}</strong> ${safe(n.text)} <a href="#/league/${n.league}">Open</a></p><button class="quiet" data-news="${n.id}">OK</button></section>`).join('')}
+        ${news.slice(0, 1).map((n) => `<section class="card row between"><p><strong>${safe(n.title)}</strong> ${safe(n.text)} ${news.length > 1 ? `<a href="#/notifications">See all ${news.length}</a>` : n.league ? `<a href="#/league/${n.league}">Open</a>` : ''}</p><button class="quiet" data-news="${n.id}">OK</button></section>`).join('')}
         <div class="stack" id="games"></div>
         <form id="join" class="card joinbar"><label>Got an invite code?<input class="code" name="code" maxlength="6" autocomplete="off" placeholder="ABC123" required></label><button>Join</button></form>
         ${admin ? `<a class="card row between purse" href="#/admin"><span>${ROLES[admin.role]}<span class="soft">Look after the site</span></span><strong>${admin.reports.length ? plural(admin.reports.length, 'report') : 'No reports'}</strong></a>` : ''}
@@ -736,7 +762,7 @@ async function home() {
       document.querySelectorAll('[data-show]').forEach((b) => { b.onclick = () => { showing = b.dataset.show; drawGames(); $(`[data-show=${showing}]`).focus(); }; });
     };
     drawGames();
-    document.querySelectorAll('[data-news]').forEach((b) => { b.onclick = () => attempt(b, async () => { await api('/news', { id: Number(b.dataset.news) }); b.closest('section').remove(); }); });
+    document.querySelectorAll('[data-news]').forEach((b) => { b.onclick = () => attempt(b, async () => { await api('/news', { id: Number(b.dataset.news) }); await show(); }); });
     if ($('#remind-on')) $('#remind-on').onclick = (e) => attempt(e.target, async () => { await remindersOn(); $('#remind-card').remove(); });
     onSubmit('#join', async (form) => {
       const code = form.code.trim();
@@ -1190,6 +1216,7 @@ function keepFresh(data) {
 let visit = 0;
 async function show() {
   const mine = ++visit;
+  checkBell();
   const [, name = '', id, extra] = location.hash.split('/');
   drawNav();
   try {
@@ -1205,11 +1232,11 @@ async function show() {
     else if (name === 'signin-used') throw new Error('That account is already connected to another player.');
     else if (me) {
       if (savedInvite()) return await enter();
-      draw = await (name === 'league' ? league(id) : name === 'account' ? myAccount() : name === 'wallet' ? myWallet() : name === 'history' ? history() : name === 'admin' || name === 'reports' ? adminPage() : name === 'player' && id ? player(id)
+      draw = await (name === 'league' ? league(id) : name === 'account' ? myAccount() : name === 'wallet' ? myWallet() : name === 'history' ? history() : name === 'notifications' ? notifications() : name === 'admin' || name === 'reports' ? adminPage() : name === 'player' && id ? player(id)
         : name === 'new' ? (id ? create(id, extra) : choose) : home());
     } else if (name === 'username') draw = pickUsername;
     else if (name === 'email') draw = newcomerEmail;
-    else if (name === 'login' || name === 'signup' || ['new', 'league', 'account', 'wallet', 'history', 'admin', 'reports', 'player'].includes(name)) {
+    else if (name === 'login' || name === 'signup' || ['new', 'league', 'account', 'wallet', 'history', 'notifications', 'admin', 'reports', 'player'].includes(name)) {
       const invite = savedInvite();
       const details = invite && await api('/invite/' + encodeURIComponent(invite)).catch(() => null);
       draw = () => account(name === 'signup' || name === 'new', details);
