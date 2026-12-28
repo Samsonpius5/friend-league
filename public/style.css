@@ -65,8 +65,8 @@ header { background: var(--night); color: #fff; display: flex; justify-content: 
 .wide { padding: 0 max(16px, 4vw) 64px; margin-top: -36px; position: relative; }
 .wide > .wrap > h2:first-child { padding-top: 60px; }
 .blocks { display: grid; gap: 56px; }
-.blocks > .block:first-child, .matches-first:not(:has(.join-rule)) > .stack > h2:first-child { padding-top: 64px; }
-@media (min-width: 1000px) { .league > .stack > h2:first-child { padding-top: 64px; } }
+.blocks > .block:first-child, .matches-first:not(:has(.join-rule, .my-place)) > .stack > h2:first-child { padding-top: 64px; }
+@media (min-width: 1000px) { .league:not(:has(.my-place)) > .stack > h2:first-child { padding-top: 64px; } }
 .block { display: grid; gap: 20px; }
 .split { display: grid; gap: 20px; }
 @media (min-width: 820px) { .split { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -259,7 +259,41 @@ a.game:hover { transform: translateY(-3px); }
 .ranks li > :nth-child(2) { flex: 1; overflow-wrap: anywhere; }
 .ranks b { font-size: 22px; font-weight: 800; }
 .ranks .you { background: var(--tint); border-radius: 12px; font-weight: 700; }
-.yours { padding: 16px 10px 0; font-weight: 600; }
+.ranks > li { position: relative; }
+/* The leader's row, on every table */
+.ranks .lead { background: var(--yellow); color: var(--night); border-radius: 12px; border-bottom-color: transparent; font-weight: 700; } .ranks .lead .soft { color: #0a1433c0; } .lead .m1 { background: var(--night); color: var(--yellow); }
+.grid:not(.big) .crown { display: none; }
+.grid .lead td { background: var(--yellow); color: var(--night); border-color: #0a143326; } .grid .lead .player, .grid .lead td:nth-child(3) { font-weight: 800; }
+.name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; } .crown { display: inline-flex; } .crown .icon { width: 20px; height: 20px; fill: currentColor; }
+.move { font-size: 13px; font-weight: 750; white-space: nowrap; } .up { color: var(--credit); } .down { color: var(--debit); } .lead .up { color: #075c2a; }
+/* My Position: across the whole page, above the matches and the table */
+.my-place { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 16px; } .league > :is(.my-place, #my-place) { grid-column: 1 / -1; order: -1; } #my-place:empty { display: none; }
+.my-place > .chase, .my-place > .row { grid-column: 1 / -1; } .my-place > .row .button, .my-place > .row button { flex: 1; }
+.spot { display: grid; place-items: center; min-width: 92px; height: 92px; padding: 0 12px; border-radius: 22px; background: var(--blue); color: #fff; font-size: 38px; font-weight: 850; letter-spacing: -.03em; } .first .spot { background: var(--yellow); color: var(--night); }
+.chase { display: grid; gap: 8px; } .chase > p:first-child { font-size: 18px; } .chase > p:first-child b { font-weight: 800; } .chase progress { width: 100%; height: 10px; appearance: none; border: 0; border-radius: 5px; overflow: hidden; background: var(--tint); }
+.chase progress::-webkit-progress-bar { background: var(--tint); } .chase progress::-webkit-progress-value { background: var(--blue); border-radius: 5px; } .chase progress::-moz-progress-bar { background: var(--blue); }
+.first .chase progress::-webkit-progress-value { background: var(--yellow); } .first .chase progress::-moz-progress-bar { background: var(--yellow); }
+.my-place .live { margin-left: 6px; } .button .icon { width: 20px; height: 20px; }
+@media (min-width: 820px) { .my-place { grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 24px; } .my-place > .chase, .my-place > .row { grid-column: auto; } }
+/* One line under a match: saved and still open, or locked */
+.state { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; font-size: 15px; line-height: 1.35; } .state .icon { width: 20px; height: 20px; }
+.saved { background: light-dark(#e2f5e9, #12382a); color: light-dark(#075c2a, #8be8b0); } .locked { background: var(--tint); color: var(--ink); }
+
+/* THE FULL SCREEN: the table and the celebration. The menu is put away. */
+.bare > :is(header, footer, #tabs) { display: none; } body.bare { display: flex; padding: 0; } .bare main { width: 100%; }
+.board { min-height: 100vh; min-height: 100dvh; padding-top: 20px; color: #fff; } .board > .wrap { max-width: 960px; gap: 20px; } .board .card { color: var(--ink); }
+.board-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 14px; } .board h1 { font-size: clamp(34px, 7vw, 56px); font-weight: 850; } .board-top p { font-size: 18px; color: #dfe7ff; margin-top: 6px; }
+.podium { list-style: none; margin: 0; padding: 30px 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: end; text-align: center; }
+.podium li { position: relative; display: grid; justify-items: center; gap: 4px; padding: 18px 8px 0; border-radius: 18px 18px 0 0; background: #cbd5e8; color: var(--night); overflow-wrap: anywhere; } .podium .p1 { background: var(--yellow); } .podium .p3 { background: #e9a06b; }
+.podium .face { width: 54px; height: 54px; font-size: 24px; } .podium b { font-size: 28px; font-weight: 850; } .podium .p1 b { padding-bottom: 54px; } .podium .p2 b { padding-bottom: 26px; } .podium .p3 b { padding-bottom: 6px; }
+.podium .crown { position: absolute; top: -32px; color: var(--yellow); } .podium .crown .icon { width: 34px; height: 34px; }
+@media (max-width: 599px) { .grid.big :is(.cups, .crown) { display: none; } }
+@media (min-width: 600px) { .grid.big .face { display: grid; } .grid.big .player { flex-wrap: nowrap; } .grid.big th { width: 74px; font-size: 14px; } .grid.big th:nth-child(2) { width: auto; } .grid.big td { padding-block: 13px; font-size: 18px; } .grid.big td:nth-child(3) { font-size: 24px; } }
+.champion { text-align: center; } .champion > .wrap { justify-items: center; max-width: 640px; } .champion > .wrap > .between { justify-self: stretch; } .champion .title { font-size: 21px; font-weight: 700; color: var(--yellow); }
+.champion h1 { font-size: clamp(46px, 12vw, 76px); line-height: .95; } .champion .shout { font-size: 26px; font-weight: 800; } .champion .row:not(.between) { justify-content: center; } .champion > .stack { gap: 12px; }
+.crowned { width: min(100%, 380px); margin: 16px 0; padding: 20px 22px; display: grid; justify-items: center; gap: 8px; border-radius: 30px; background: var(--yellow); color: var(--night); transform: rotate(-3deg); box-shadow: 0 0 0 0 #fff, 26px 18px 0 -6px #fff, 0 40px 80px -20px #050a1f; }
+.crowned > .icon { width: 46px; height: 46px; fill: currentColor; } .crowned .face { width: 80px; height: 80px; font-size: 36px; border: 6px solid #fff; } .faces { display: flex; gap: 6px; } .crowned h2 { font-size: 34px; font-weight: 850; }
+.total { display: grid; font-weight: 650; } .total b { font-size: 68px; font-weight: 900; line-height: 1; } .crowned ul { list-style: none; width: 100%; margin: 6px 0 0; padding: 14px 0 0; border-top: 2px solid #0a143326; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-size: 13px; font-weight: 600; } .crowned li b { display: block; font-size: 25px; font-weight: 850; }
 .cabinet { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; text-align: center; font-size: 14px; font-weight: 600; }
 .cabinet li { display: grid; justify-items: center; gap: 8px; }
 .cabinet .place { width: 56px; height: 70px; border-radius: 13px; font-size: 28px; }
@@ -485,7 +519,7 @@ header { view-transition-name: top; } #tabs { view-transition-name: menu; } .ope
   #home > .block { grid-column: 1 / -1; }
 
   /* A league: matches in pairs, with the table beside them. */
-  .tabbed .league { grid-template-columns: minmax(0, 1fr) 380px; }
+  .tabbed .league { grid-template-columns: minmax(0, 1fr) 400px; }
   .tabbed .join-rule { grid-column: auto; }
 
   /* Creating a league: who can join stays in view while you choose the rules and matches. */

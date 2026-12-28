@@ -82,6 +82,9 @@ const ICONS = {
   bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500a2.200 2.200 0 0 0 4 0"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.500 2"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  crown: '<path d="M4 8l4 4 4-7 4 7 4-4-2 11H6z"/>',
+  grow: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>',
+  check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>',
   down: '<path d="M6 9.500l6 6 6-6"/>',
   lock: '<rect x="5" y="10.500" width="14" height="9.500" rx="2.500"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/>',
   world: '<circle cx="12" cy="12" r="8.5"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17"/>',
@@ -127,15 +130,15 @@ async function shareCard(data) {
   logo.src = '/logo.svg';
   await logo.decode().catch(() => {}); // without it, the card is drawn with the name in letters
   const canvas = drawCard(data, location.host, logo), winner = champion(data);
-  const proof = data.over ? await resultLink(data) : '';
-  const words = winner?.you ? `I won “${data.name}” on Comeboard. See the proof, then come and beat me: ${proof}`
+  const proof = data.over && data.id ? await resultLink(data) : '';
+  const words = winner?.you ? `I won “${data.name}” on Comeboard. ${proof ? `See the proof, then come and beat me: ${proof}` : `Come and beat me: ${location.origin}`}`
     : `${winner ? `${winner.username} won “${data.name}”` : data.name} on Comeboard. ${proof ? `See how it ended: ${proof}` : `Think you know ball? ${location.origin}`}`;
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', `Result card for ${data.name}`);
   const blob = await new Promise((done) => canvas.toBlob(done, 'image/png'));
   const file = new File([blob], 'comeboard.png', { type: 'image/png' });
   const canShare = !!navigator.canShare?.({ files: [file] });
-  if (!await ask(winner?.you ? 'You won. Show them.' : 'Share the result', canShare ? `Send it to WhatsApp or anywhere else.${proof ? ' It goes with a link that shows the final table and the winner’s predictions, so friends can see it’s real. It never shows money.' : ''}` : 'Save the picture, then add it to your WhatsApp chat or status.',
+  if (!await ask(winner?.you ? 'You won. Show them.' : data.over ? 'Share the result' : 'Share the table', canShare ? `Send it to WhatsApp or anywhere else.${proof ? ' It goes with a link that shows the final table and the winner’s predictions, so friends can see it’s real. It never shows money.' : ''}` : 'Save the picture, then add it to your WhatsApp chat or status.',
     canShare ? 'Share' : 'Save picture', canvas)) return;
   if (canShare) {
     try { await navigator.share({ files: [file], text: words }); return; }
@@ -278,6 +281,75 @@ async function remindersOff() {
 // A small gold tag with how many trophies someone won in the last 30 days.
 const cups = (n) => (n ? `<span class="cups" title="Trophies in the last 30 days">${icon('cup')}<span>${n}</span></span>` : '');
 const playerLink = (p) => `<a class="with-face player" href="#/player/${safe(p.username)}">${face(p.username)}<span>${safe(p.username)}${p.you ? ' (you)' : ''}</span>${cups(p.trophies)}</a>`;
+
+// THE TABLES. Every table uses these: who leads, who moved, and where you are.
+const th = (n) => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th');
+const moveTag = (n) => (n ? `<span class="move ${n > 0 ? 'up' : 'down'}" role="img" aria-label="${n > 0 ? 'Up' : 'Down'} ${plural(Math.abs(n), 'place')}">${n > 0 ? '▲' : '▼'} ${Math.abs(n)}</span>` : '');
+const leads = (p) => p.position === 1 && p.points > 0;
+const rowClass = (p) => [p.you && 'you', leads(p) && 'lead'].filter(Boolean).join(' ');
+const crown = (p) => (leads(p) ? `<span class="crown" title="First place">${icon('crown')}</span>` : '');
+const medalsIn = (format) => ({ top3: 3, pairs: 2, split2: 2, split3: 3 }[format] ?? 1);
+const who = (p) => (me ? playerLink(p) : `<span class="with-face">${face(p.username)}<span>${safe(p.username)}</span></span>`);
+const grid = (table, medals, big = false) => {
+  const wrong = table.some((p) => p.wrong !== undefined);
+  return `<div class="grid${big ? ' big' : ''}"><table><thead><tr><th>#</th><th>Player</th><th>PTS</th><th>EXT</th><th>DIF</th><th>WIN</th>${wrong ? '<th>WRG</th>' : ''}</tr></thead><tbody>
+    ${table.map((p) => `<tr class="${rowClass(p)}" data-row="${safe(p.username)}"><td><span class="place${p.points && p.position <= medals ? ` m${p.position}` : ''}">${p.position}</span></td><td><span class="name">${who(p)}${crown(p)}${moveTag(p.moved)}</span></td><td>${p.points}</td><td>${p.exact}</td><td>${p.difference}</td><td>${p.winner}</td>${wrong ? `<td>${p.wrong}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
+};
+
+// How far you are from first place, in words. list starts with the leader.
+function gap(list, you, over) {
+  const top = list[0], level = list.filter((p) => p.position === 1).length;
+  if (!top.points) return 'Nobody has a point yet.';
+  if (you.position > 1) { const n = top.points - you.points; return `${n ? `<b>${plural(n, 'point')}</b> behind` : 'Level on points with'} ${safe(top.username)}`; }
+  if (level > 1) return `<b>Level at the top</b> with ${plural(level - 1, 'other player')}`;
+  const next = list.find((p) => p.position > 1), n = next ? top.points - next.points : 0;
+  return `<b>${over ? 'You won!' : 'You dey lead!'}</b> ${!next ? '' : n ? `${plural(n, 'point')} ahead of ${safe(next.username)}` : `Level on points with ${safe(next.username)}, but ahead on the tie rule`}`;
+}
+// The strip above every table. buttons: what stands on its right.
+function myPlace({ list, you, players, live, over, buttons = '' }) {
+  if (!you || !list.length) return '';
+  const top = list[0].points;
+  return `<section class="card my-place${leads(you) ? ' first' : ''}"><span class="spot">${th(you.position)}</span>
+    <div><h2>My Position</h2><p class="soft">of ${plural(players, 'player')}${live ? ' <span class="live">Live</span>' : ''}</p>${you.moved ? `<p class="soft">${moveTag(you.moved)} since the last match day</p>` : ''}</div>
+    <div class="chase"><p>${gap(list, you, over)}</p><progress max="${Math.max(top, 1)}" value="${you.points}" aria-label="Your points beside the leader’s"></progress>
+      <p class="soft row between"><span>You: <b>${you.points}</b></span><span>First place: <b>${top}</b></span></p></div>${buttons ? `<div class="row">${buttons}</div>` : ''}</section>`;
+}
+
+// When a page refreshes itself and someone went past someone, their rows slide to the new places.
+const lastSeen = new Map();
+function slideRows(key, list) {
+  const old = lastSeen.get(key), mine = list.find((p) => p.you);
+  lastSeen.set(key, new Map(list.map((p, i) => [p.username, { i, position: p.position }])));
+  if (!old) return;
+  const was = mine && old.get(mine.username);
+  if (was && was.position !== mine.position) notice(mine.position < was.position ? `You moved up to ${th(mine.position)}!` : `You dropped to ${th(mine.position)}.`);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  page.querySelectorAll('[data-row]').forEach((row, i) => {
+    const from = old.get(row.dataset.row)?.i ?? i;
+    if (from !== i) row.animate([{ transform: `translateY(${(from - i) * row.offsetHeight}px)` }, { transform: 'none' }], { duration: 800, easing: 'cubic-bezier(.2, .8, .3, 1)' });
+  });
+}
+
+// The table on the whole screen, without the menu.
+function fullTable({ title, note, back, list, you, players, live, over, medals, pills = '', empty }) {
+  const podium = list.length > 2 && list[2].points ? `<ol class="podium">${[list[1], list[0], list[2]].map((p) => `<li class="p${p.position}">${crown(p)}${face(p.username)}<strong>${safe(p.username)}</strong><span>${plural(p.points, 'point')}</span><b>${th(p.position)}</b></li>`).join('')}</ol>` : '';
+  page.innerHTML = `<div class="stage board"><div class="wrap stack"><div class="row between"><a class="button ghost" href="${back}">${icon('close')} Close</a>${list.length ? '<button id="share-table">Share the table</button>' : ''}</div>
+    <div class="board-top"><div><h1>${title}</h1><p>${note}</p></div>${pills}</div>${podium}
+    ${myPlace({ list, you, players, live, over })}<section class="card">${list.length ? grid(list, medals, true) + key : `<p>${empty}</p>`}</section></div></div>`;
+}
+
+// The celebration. people: whoever came first.
+function celebration({ title, people, players, duel, back, table }) {
+  const you = people.some((p) => p.you), [p] = people, names = people.map((x) => safe(x.username)).join(' and ');
+  page.innerHTML = `<div class="stage board champion"><div class="wrap stack"><div class="row between"><a class="button ghost" href="${back}">${icon('close')} Close</a></div>
+    <p class="title">${title}</p><h1>${duel ? 'Winner' : people.length > 1 ? 'Joint champions' : 'Champion'}</h1>
+    <article class="crowned">${icon('crown')}<span class="faces">${people.map((x) => face(x.username)).join('')}</span><h2>${names}</h2><p class="total"><b>${p.points}</b>${p.points === 1 ? 'point' : 'points'}</p>
+      <ul><li><b>${p.exact}</b>Exact scores</li><li><b>${p.difference}</b>Goal difference</li><li><b>${p.winner}</b>Right winner</li></ul></article>
+    <p class="shout">${you ? 'Na you sabi ball pass!' : `${names} sabi ball pass!`}</p><p>${duel ? 'One-on-one' : `First of ${plural(players, 'player')}`}</p>
+    <div class="row"><button id="share-win">${you ? 'Share my win' : 'Share the result'}</button><a class="button ghost" href="${table}">See the final table</a></div></div></div>`;
+  if (you) setTimeout(() => cheer('win'), 400);
+}
+
 const monthName = (month) => new Date(month + '-15').toLocaleString('en-GB', { month: 'long', year: 'numeric' });
 const PLACES = { 1: 'First', 2: 'Second', 3: 'Third' };
 
@@ -939,7 +1011,6 @@ async function myWallet() {
   };
 }
 
-const th = (n) => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th');
 const toPredict = (data) => data.matches.filter((m) => m.open && !m.mine);
 
 // The way in from Home. It says what is left to do, or how you are doing.
@@ -952,8 +1023,10 @@ function nationalCard(data) {
 
 // The Comeboard National League: the same matches for everyone, every weekend.
 let nationalView = 'weekend'; // which table is showing: weekend or season
-async function national() {
-  const data = await api('/national');
+async function national(view) {
+  const data = await api('/national' + (view === 'table' ? '?full=1' : ''));
+  if (view === 'champion') return () => nationalChampion(data);
+  if (view === 'table') return () => nationalTable(data);
   for (const m of data.matches) if (m.mine) m.mine.username = me;
   const { matches } = data, over = matches.every((m) => !m.open && !['IN_PLAY', 'PAUSED', 'TIMED', 'SCHEDULED'].includes(m.status));
   return () => {
@@ -962,8 +1035,9 @@ async function national() {
       : waiting ? `New matches arrive on Tuesday.` : 'All your scores are in. Good luck!';
     page.innerHTML = hero('National League', `${matches.length ? `<strong class="ended">Season ${data.season}, weekend ${data.week} of 4</strong><br>` : ''}${line}`,
         me ? '' : '<div class="row"><a class="button" href="#/signup">Join for free</a></div>')
-      + `<div class="wide"><div class="wrap split league matches-first">
+      + `<div class="wide"><div class="wrap split league${open || !matches.length ? ' matches-first' : ''}"><div id="my-place"></div>
         <aside class="stack"><section class="card stack" id="table"></section>
+          ${data.last ? `<a class="card row between purse" href="#/top/champion"><span class="with-face"><span class="coin">${icon('crown')}</span><span>${safe(data.last.table[0].username)}<span class="soft">Season ${data.last.season} champion</span></span></span><strong>${plural(data.last.table[0].points, 'point')}</strong></a>` : ''}
           <section class="card stack"><h2>How it works</h2><ul class="how">
             <li><b>Same matches</b><span>Everyone predicts the same games, Friday to Sunday.</span></li>
             <li><b>Best 3 of 4</b><span>A season is 4 weekends. Your best 3 count, so you can miss one.</span></li>
@@ -972,18 +1046,21 @@ async function national() {
           <details class="card"><summary>How points work</summary>${points}<p class="soft">Same points? More exact scores wins, then more right goal differences, then more right winners.</p></details></aside>
         <section class="stack"><h2>${data.ready || !matches.length ? 'This weekend' : 'Last weekend'}</h2>
           ${matches.length ? `<form id="predict"><div class="stack">${matches.map((m) => drawMatch(me ? m : { ...m, open: false }, [], m.id, !me)).join('')}</div>
-            ${me && (open || matches.some(canEdit)) ? `<div class="bar row between"><span class="soft">Only you can see your scores</span><button>${open ? 'Save scores' : 'Save changes'}</button></div>` : ''}</form>`
+            ${me && (open || matches.some(canEdit)) ? `<div class="bar row between"><span class="soft">Only you can see these scores</span><button>${open ? 'Save scores' : 'Save changes'}</button></div>` : ''}</form>`
             : '<div class="card empty"><h2>The matches are on their way</h2><p>Every Tuesday, 10 of the weekend’s biggest games appear here.</p></div>'}</section></div></div>`;
     const drawTable = () => {
-      const { list = [], you: mine } = data[nationalView === 'weekend' ? 'weekend' : 'all'] ?? {};
-      const pill = (id, text) => `<button class="pill" data-table="${id}" aria-pressed="${nationalView === id}">${text}</button>`;
-      $('#table').innerHTML = `<h2>Who Sabi Ball Pass?</h2><div class="row stages" role="group" aria-label="Choose a table">${pill('weekend', 'This weekend')}${pill('season', 'Season')}</div>
-        ${list.length ? `<ol class="ranks">${list.map((p) => `<li${p.you ? ' class="you"' : ''}><span class="place${p.points && p.position < 4 ? ` m${p.position}` : ''}">${p.position}</span>
-            ${me ? playerLink(p) : `<span class="with-face">${face(p.username)}<span>${safe(p.username)}</span></span>`}${p.exact ? `<span class="soft">${p.exact} exact</span>` : ''}<b>${p.points}</b></li>`).join('')}</ol>`
+      const { list, you: mine, players } = nationalList(data);
+      $('#my-place').innerHTML = myPlace({ list, you: mine, players, live: data.live, buttons: '<button id="share-table">Share</button>' });
+      if ($('#share-table')) $('#share-table').onclick = (e) => attempt(e.target, () => shareNational(data));
+      $('#table').innerHTML = `<h2>Who Sabi Ball Pass?</h2>${nationalPills()}
+        ${list.length ? `<ol class="ranks">${list.map((p) => `<li class="${rowClass(p)}" data-row="${safe(p.username)}"><span class="place${p.points && p.position < 4 ? ` m${p.position}` : ''}">${p.position}</span>
+            <span class="name">${who(p)}${crown(p)}${moveTag(p.moved)}</span>${p.exact ? `<span class="soft">${p.exact} exact</span>` : ''}<b>${p.points}</b></li>`).join('')}</ol><a class="button" href="#/top/table">${icon('grow')} See the full table</a>`
           : `<p>${data.players ? `<strong>${plural(data.players, 'player')} in.</strong> ` : ''}The table starts when the first match ends.</p>`}
-        ${mine && !list.some((p) => p.you) ? `<p class="yours">You’re ${th(mine.position)} of ${mine.players}, with ${plural(mine.points, 'point')}.</p>` : ''}`;
-      document.querySelectorAll('[data-table]').forEach((b) => { b.onclick = () => { nationalView = b.dataset.table; drawTable(); $(`[data-table=${nationalView}]`).focus(); }; });
+        ${data.live && list.length ? LIVE_NOTE : ''}`;
+      slideRows('national/' + nationalView, list);
+      onPills(drawTable);
     };
+    if (data.last && data.last.table.some((p) => p.you && p.position === 1) && firstTime('national/' + data.last.season)) return location.replace('#/top/champion');
     drawTable();
     if (!matches.length) return; // before the very first weekend
     keepFresh(data, national);
@@ -996,6 +1073,34 @@ async function national() {
       notice(`${plural(saved, 'score')} saved.` + (refused ? ` ${refused} not saved: it’s too close to kick-off.` : ''));
     });
   };
+}
+
+const LIVE_NOTE = '<p class="soft"><strong>A match is being played.</strong> The table moves with every goal, and can still change until full time.</p>';
+// The table someone chose, with their own row even when they are further down.
+function nationalList(data) {
+  const { list = [], you } = data[nationalView === 'weekend' ? 'weekend' : 'all'] ?? {};
+  return { list, you: you && { ...you, username: me, you: true }, players: you?.players ?? list.length };
+}
+const nationalPills = () => `<div class="row stages" role="group" aria-label="Choose a table">${[['weekend', 'This weekend'], ['season', 'Season']].map(([id, text]) => `<button class="pill" data-table="${id}" aria-pressed="${nationalView === id}">${text}</button>`).join('')}</div>`;
+const onPills = (draw) => document.querySelectorAll('[data-table]').forEach((b) => { b.onclick = () => { nationalView = b.dataset.table; draw(); $(`[data-table=${nationalView}]`).focus(); }; });
+const nationalNote = (data) => (nationalView === 'weekend' ? `Season ${data.season}, weekend ${data.week} of 4` : `Season ${data.season} so far, best 3 weekends`);
+const shareNational = (data) => {
+  const { list, you, players } = nationalList(data);
+  return shareCard({ name: 'National League', kind: 'league', format: 'top3', over: false, note: nationalNote(data), players, matches: [], table: you && !list.some((p) => p.you) ? [...list, you] : list });
+};
+function nationalTable(data) {
+  const { list, you, players } = nationalList(data);
+  fullTable({ title: 'National League', note: nationalNote(data), back: '#/top', list, you, players, live: data.live, medals: 3, pills: nationalPills(), empty: 'The table starts with the first goal of the weekend.' });
+  slideRows('national/' + nationalView, list);
+  onPills(() => nationalTable(data));
+  if ($('#share-table')) $('#share-table').onclick = (e) => attempt(e.target, () => shareNational(data));
+  if (data.matches.length) keepFresh(data, () => national('table'));
+}
+function nationalChampion({ last }) {
+  if (!last) throw new Error('There’s no National League champion yet. The first season is still going.');
+  const people = last.table.filter((p) => p.position === 1), name = `National League, Season ${last.season}`;
+  celebration({ title: name, people, players: last.players, back: '#/top', table: '#/top/table' });
+  $('#share-win').onclick = (e) => attempt(e.target, () => shareCard({ name, kind: 'league', over: true, format: 'top3', players: last.players, matches: [], table: last.table }));
 }
 
 async function player(name) {
@@ -1244,16 +1349,19 @@ function drawMatch(m, table, key, watching = false) {
   const middle = enter ? `<div>${box('home', m.home)}${box('away', m.away)}</div>`
     : hasScore ? `<span class="final">${m.homeScore}-${m.awayScore}</span>` : '<span class="soft">v</span>';
   const live = ['IN_PLAY', 'PAUSED'].includes(m.status);
-  const pick = (p, i) => `<li class="said"${i >= PICKS_SHOWN && !opened.has(key) ? ' hidden' : ''}><span>${face(p.username)}<span>${p === m.mine ? 'You' : safe(p.username)} ${m.open ? 'locked in' : 'said'} ${p.home}-${p.away}</span></span>${p.points === null ? '' : `<b class="chip p${p.points}">${p.points ? '+' : ''}${p.points}</b>`}</li>`;
+  const pick = (p, i) => `<li class="said"${i >= PICKS_SHOWN && !opened.has(key) ? ' hidden' : ''}><span>${face(p.username)}<span>${p === m.mine ? 'You' : safe(p.username)} said ${p.home}-${p.away}</span></span>${p.points === null ? '' : `<b class="chip p${p.points}">${p.points ? '+' : ''}${p.points}</b>`}</li>`;
   // You first, then whoever got the most points on this match. Before there are points, whoever is higher in the table.
   const place = new Map(table.map((p, i) => [p.username, i]));
   const others = [...m.others].sort((a, b) => (b.points ?? 0) - (a.points ?? 0) || place.get(a.username) - place.get(b.username));
-  const picks = [m.mine, ...others].filter(Boolean), rest = picks.length - PICKS_SHOWN;
+  // Before kick-off your own score has one line of its own: saved and open, or locked.
+  const picks = m.open ? [] : [m.mine, ...others].filter(Boolean), rest = picks.length - PICKS_SHOWN;
   return `<article class="card match" ${enter ? `data-match="${safe(m.id)}"` : ''}>
     <p class="soft row between"><span>${safe(m.competition)}</span><span${live ? ' class="live"' : ''}>${LABELS[m.status] ?? starts(m)}</span></p>
     <div class="sides"><span>${badge(m.home)}${safe(m.home)}</span>${middle}<span>${badge(m.away)}${safe(m.away)}</span></div>
     ${!m.open && !m.mine && !watching ? '<p class="soft">You didn’t predict this one.</p>' : ''}
-    ${edit ? `<p class="soft">Saved. You can change it until ${when(m.editUntil)}.</p>` : ''}
+    ${edit ? `<p class="state saved">${icon('check')}<span><b>Saved.</b> You can still change it until ${when(m.editUntil)}.</span></p>`
+      : m.open && m.mine ? `<p class="state locked">${icon('lock')}<span><b>Locked.</b> You said ${m.mine.home}-${m.mine.away}, and it can’t change now.</span></p>` : ''}
+    ${m.waiting ? `<p class="soft">${plural(m.waiting, 'other player')} predicted this. Scores stay secret until kick-off.</p>` : ''}
     ${m.crowd ? crowdBar(m) : ''}
     ${picks.length ? `<div class="said-by"><ul class="picks">${picks.map(pick).join('')}</ul>
       ${rest > 0 ? `<button type="button" class="plain see-more" data-more-picks="${safe(key)}" aria-expanded="${opened.has(key)}">${moreText(key, rest)}</button>` : ''}</div>` : ''}</article>`;
@@ -1295,19 +1403,33 @@ async function result(code) {
   };
 }
 
-// The first time a winner opens a finished league, it celebrates.
-function celebrateOnce(id) {
+// True only once on this device, so a win is celebrated by itself one time. The celebration can always be opened again.
+function firstTime(id) {
   try {
     const seen = JSON.parse(localStorage.getItem('won') ?? '[]');
-    if (seen.includes(id)) return;
+    if (seen.includes(id)) return false;
     localStorage.setItem('won', JSON.stringify([...seen, id].slice(-50)));
-  } catch { return; }
-  setTimeout(() => cheer('win'), 400);
+    return true;
+  } catch { return false; }
 }
 
-async function league(id) {
-  const data = await api('/leagues/' + encodeURIComponent(id));
+async function league(id, view) {
+  const data = await api('/leagues/' + encodeURIComponent(id)), here = `#/league/${data.id}`;
+  if (view === 'table') return () => {
+    const you = data.table.find((p) => p.you);
+    fullTable({ title: safe(data.name), note: data.over ? 'Final table' : `${data.matches.filter((m) => m.status === 'FINISHED').length} of ${plural(data.matches.length, 'match')} finished`, back: here, list: data.table, you, players: data.table.length, live: data.live, over: data.over, medals: medalsIn(data.format) });
+    slideRows(here, data.table);
+    $('#share-table').onclick = (e) => attempt(e.target, () => shareCard(data));
+    keepFresh(data, () => league(id, 'table'));
+  };
+  if (view === 'champion') return () => {
+    if (!champion(data)) throw new Error(data.over ? 'Nobody came out on top in this one.' : 'This one isn’t over yet.');
+    celebration({ title: safe(data.name), people: data.table.filter((p) => p.position === 1), players: data.table.length, duel: isDuel(data), back: here, table: `${here}/table` });
+    $('#share-win').onclick = (e) => attempt(e.target, () => shareCard(data));
+  };
   return () => {
+    // The first time a winner opens a finished league, it celebrates.
+    if (champion(data)?.you && firstTime(data.id)) return location.replace(`${here}/champion`);
     const duel = isDuel(data);
     const link = `${location.origin}/#/join/${data.code}`;
     const message = duel ? `I’m challenging you on Comeboard: "${data.name}".${data.about ? ` ${data.about}.` : ''}${data.amounts ? ` ${price(data)}` : ''} Think you know ball? ${link}`
@@ -1320,7 +1442,7 @@ async function league(id) {
     const late = data.table.filter((p) => !p.you && p.missing), LATE_SHOWN = 5;
     const lateRow = (p) => `<li><span class="with-face">${face(p.username)}<span>${safe(p.username)}<span class="soft">${p.predicted ? `${plural(p.missing, 'match')} left` : 'Nothing picked yet'}</span></span></span>
       <a class="button quiet small" href="${remindLink(p.username, data.name, data.code, p.missing)}" target="_blank" rel="noopener" aria-label="Remind ${safe(p.username)} on WhatsApp">WhatsApp</a></li>`;
-    const hasResults = data.table.length > 1 && data.matches.some((m) => m.status === 'FINISHED');
+    const hasResults = data.table.length > 1 && data.matches.some((m) => ['FINISHED', 'IN_PLAY', 'PAUSED'].includes(m.status) && m.homeScore !== null);
     const canRematch = data.over && (duel ? data.table.length > 1 : data.owner);
     const won = champion(data)?.you;
     const bet = duel && data.staked; // a bet is called off for both, so nobody leaves or is removed
@@ -1334,15 +1456,16 @@ async function league(id) {
     const buttons = both.length ? `<div class="row">${(won ? both.reverse() : both).join('')}${proof}</div>` : '';
     page.innerHTML = hero(safe(data.name), [data.over && !duel && `<strong class="ended">Ended. ${finalLine(data)}</strong>`, data.about && safe(data.about), price(data), data.renamed && `New name. It was “${safe(data.renamed.old)}” until ${safe(data.renamed.username)} changed it on ${when(data.renamed.time)}.`, open ? `You have ${plural(open, 'match')} left to predict.` : ''].filter(Boolean).join('<br>'), (duel ? versus(data) : '') + buttons)
       + `<div class="wide"><div class="wrap split league${open || duel ? ' matches-first' : ''}">
+        ${hasResults && !duel ? myPlace({ list: data.table, you: data.table.find((p) => p.you), players: data.table.length, live: data.live, over: data.over,
+          buttons: `<a class="button" href="${here}/table">${icon('grow')} Full table</a>${champion(data) ? `<a class="button quiet" href="${here}/champion">Champion</a>` : ''}` }) : ''}
         ${data.owner && canInvite && !duel ? `<fieldset class="card stack join-rule" id="who"><legend><h2>${openTo(data.public)}</h2></legend>
           <div class="choices">${whoCanJoin(data.public)}</div>
           <p class="soft">You can switch until ${when(data.lockedFrom)}. Anyone already in stays in.</p></fieldset>
           <form class="card stack join-rule" id="limit"><h2>${full ? 'Your league is full' : `${data.table.length} of ${data.most} players are in`}</h2>${limitBox(data.most)}<div><button class="quiet">Save the number</button></div></form>` : ''}
         <aside class="stack">${treats(data)}${money(data)}${duel && !hasResults ? '' : `<section class="card"><h2>${data.over ? 'Final table' : 'Table'}</h2>
-          <div class="grid"><table><thead><tr><th>#</th><th>Player</th><th>PTS</th><th>EXT</th><th>DIF</th><th>WIN</th><th>WRG</th></tr></thead><tbody>
-          ${data.table.map((p) => `<tr${p.you ? ' class="you"' : ''}><td><span class="place${p.points && p.position <= ({ top3: 3, pairs: 2, split2: 2, split3: 3 }[data.format] ?? 1) ? ` m${p.position}` : ''}">${p.position}</span></td><td>${playerLink(p)}</td><td>${p.points}</td><td>${p.exact}</td><td>${p.difference}</td><td>${p.winner}</td><td>${p.wrong}</td></tr>`).join('')}</tbody></table></div>
+          ${grid(data.table, medalsIn(data.format))}
           ${key}
-          ${data.matches.some((m) => ['IN_PLAY', 'PAUSED'].includes(m.status)) ? '<p class="soft"><strong>A match is being played.</strong> Its points are added at full time.</p>' : ''}
+          ${data.live ? LIVE_NOTE : ''}
           <p class="soft">${ties(duel ? 'duel' : data.amounts ? data.format : '')}</p></section>`}
           ${canInvite && full ? `<section class="card"><h2>This league is full</h2><p>All ${data.most} places are taken, so nobody else can join.${data.owner ? ' To invite more people, choose a higher number of players.' : ''}</p></section>` : ''}
           ${canInvite && !full ? `<section class="invite"><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2><output>${safe(data.code)}</output>
@@ -1366,7 +1489,7 @@ async function league(id) {
               : data.owner && !bet && !data.over ? '<p class="soft">It can’t be deleted any more, because it’s less than 30 minutes to the first match or it has started.</p>' : ''}</details></aside>
         <section class="stack"><h2>Matches</h2>
           <form id="predict"><div class="stack">${data.matches.map((m) => drawMatch(m, data.table, `${data.id}/${m.id}`)).join('')}</div>
-          ${open || data.matches.some(canEdit) ? `<div class="bar row between"><span class="soft">${duel ? 'Your friend' : 'Everyone here'} can see your scores</span><button>${open ? 'Save scores' : 'Save changes'}</button></div>` : ''}</form>
+          ${open || data.matches.some(canEdit) ? `<div class="bar row between"><span class="soft">Secret until kick-off</span><button>${open ? 'Save scores' : 'Save changes'}</button></div>` : ''}</form>
           ${canPlay ? '<div class="card stack"><p class="soft">These are made-up matches. When everyone has predicted, give them random results to see the points.</p><button class="quiet" id="play">Play sample matches</button></div>' : ''}
         </section></div></div>`;
 
@@ -1379,8 +1502,8 @@ async function league(id) {
       await show();
       notice(duel ? 'Bet saved.' : 'Rules saved.');
     });
+    if (hasResults) slideRows(here, data.table);
     keepFresh(data);
-    if (data.over && won) celebrateOnce(data.id);
     click('#share', () => shareCard(data));
     click('#proof', async () => {
       const link = await resultLink(data);
@@ -1570,7 +1693,7 @@ async function show(moved = false) {
       draw = await look(decodeURIComponent(id));
     } else if (name === 'result' && id) draw = await result(decodeURIComponent(id));
     else if (name === 'explore') draw = await explore();
-    else if (name === 'top') draw = await national();
+    else if (name === 'top') draw = await national(id);
     else if (name === 'play') draw = gamePage;
     else if (name === 'signin-failed') throw new Error(`Signing in didn’t finish. Try again, or use your ${mail ? 'email' : 'username'} and password.`);
     else if (name === 'signin-exists') throw new Error('You already have an account with that email. Log in to it first, then connect this one on your Account page.');
@@ -1578,7 +1701,7 @@ async function show(moved = false) {
     else if (name === 'signin-used') throw new Error('That account is already connected to another player.');
     else if (me) {
       if (savedInvite()) return await enter();
-      draw = await (name === 'league' ? league(id) : name === 'account' ? myAccount() : name === 'wallet' ? myWallet() : name === 'history' ? history() : name === 'notifications' ? notifications() : name === 'admin' || name === 'reports' ? adminPage() : name === 'player' && id ? player(id)
+      draw = await (name === 'league' ? league(id, extra) : name === 'account' ? myAccount() : name === 'wallet' ? myWallet() : name === 'history' ? history() : name === 'notifications' ? notifications() : name === 'admin' || name === 'reports' ? adminPage() : name === 'player' && id ? player(id)
         : name === 'new' ? (id ? create(id, extra) : choose) : home());
     } else if (name === 'username') draw = pickUsername;
     else if (name === 'email') draw = newcomerEmail;
@@ -1591,6 +1714,7 @@ async function show(moved = false) {
     if (mine !== visit) return;
     await change(() => {
       if (mine !== visit) return;
+      document.body.classList.toggle('bare', ['table', 'champion'].includes(name === 'league' ? extra : name === 'top' ? id : ''));
       draw();
       if (moved) window.scrollTo(0, 0);
       dress(page, !!how);
@@ -1599,6 +1723,7 @@ async function show(moved = false) {
     clearTimeout(slow);
     if (mine !== visit) return;
     if (error.offline) return how || $('#retry') ? offlinePage() : notice(error.message); // keep a page someone is already reading
+    document.body.classList.remove('bare');
     page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>That didn’t work</h1><p>${safe(error.message)}</p>
       <a class="button" href="#/">Go to the home page</a></section></div>`;
     saveInvite('');

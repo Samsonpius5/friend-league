@@ -66,19 +66,29 @@ export function drawCard(data, site, logo) {
     const top = data.table.slice(0, 5);
     const you = data.table.find((p) => p.you);
     if (you && !top.includes(you)) top[4] = you;
-    write(data.over ? 'Final table' : 'Table so far', 80, 300, { size: 46, weight: 600 });
+    write(data.note ?? (data.over ? 'Final table' : 'Table so far'), 80, 300, { size: 46, weight: 600 });
     top.forEach((p, i) => {
       const y = 370 + i * 158, first = p.position <= ({ top3: 3, pairs: 2, split2: 2, split3: 3 }[data.format] ?? 1) && p.points > 0;
-      box(80, y, W - 160, 138, 34, first ? '#ffcf33' : '#ffffff');
+      box(80, y, W - 160, 138, 34, first && p.position === 1 ? '#ffcf33' : p.you ? '#cfdcff' : '#ffffff');
       write(String(p.position), 140, y + 88, { size: 54, weight: 800, align: 'center', width: 70, colour: '#0a1433' });
       face(p.username, 240, y + 69, 42);
-      write(p.username, 310, y + 86, { size: 48, width: 480, colour: '#0a1433' });
+      write(p.username, 310, y + 86, { size: 48, width: 400, colour: '#0a1433' });
+      const wide = c.measureText(p.username).width; // still in the size the name was written in
+      if (first && p.position === 1) crown(310 + Math.min(wide, 400) + 44, y + 88, 0.55);
+      else if (p.moved) write(`${p.moved > 0 ? '▲' : '▼'} ${Math.abs(p.moved)}`, 310 + Math.min(wide, 400) + 24, y + 84, { size: 34, width: 90, colour: p.moved > 0 ? '#0a7a38' : '#c4271a' });
       write(`${p.points} pts`, W - 120, y + 88, { size: 54, weight: 800, align: 'right', width: 220, colour: '#0a1433' });
     });
   }
-  write('Think you know ball?', 80, 1235, { size: 46 });
+  const mine = data.kind !== 'duel' && data.table.find((p) => p.you);
+  write(mine ? `I’m ${mine.position}${{ 1: 'st', 2: 'nd', 3: 'rd' }[mine.position % 100 > 10 && mine.position % 100 < 14 ? 0 : mine.position % 10] ?? 'th'} of ${data.players ?? data.table.length}. Think you know ball?` : 'Think you know ball?', 80, 1235, { size: 46 });
   write(site, 80, 1290, { size: 34, weight: 500, colour: '#dfe7ff' });
   return canvas;
+
+  // x is the middle and y the bottom.
+  function crown(x, y, size) {
+    c.save(); c.translate(x, y); c.scale(size, size); c.fillStyle = '#0a1433'; c.strokeStyle = '#0a1433'; c.lineWidth = 9; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(-46, 0); c.lineTo(-55, -42); c.lineTo(-26, -24); c.lineTo(0, -54); c.lineTo(26, -24); c.lineTo(55, -42); c.lineTo(46, 0); c.closePath(); c.fill(); c.stroke(); c.restore();
+  }
 
   // The winner's card: two tilted cards in the logo's colours, with the champion on the front one.
   function drawChampion() {
@@ -92,7 +102,7 @@ export function drawCard(data, site, logo) {
       [940, 545, 40, 0], [1030, 690, 10, 1], [962, 880, -50, 3], [1022, 1010, 25, 0], [905, 1085, 70, 1], [872, 420, 15, 3]]
       .forEach(([x, y, turn, n]) => tilt(x, y, turn, () => box(-13, -19, 26, 38, 7, ['#ffcf33', '#ffffff', '#ff5340', '#7de0c3'][n])));
 
-    write(duel ? 'One-on-one' : `${data.table.length} players`, W - 80, 115, { size: 36, weight: 600, align: 'right', width: 300, colour: '#dfe7ff' });
+    write(duel ? 'One-on-one' : `${data.players ?? data.table.length} players`, W - 80, 115, { size: 36, weight: 600, align: 'right', width: 300, colour: '#dfe7ff' });
 
     write(duel ? 'Winner' : joint ? 'Joint champion' : 'Champion', W / 2, 268, { size: 150, weight: 900, align: 'center' });
     write(data.name, W / 2, 366, { size: 52, align: 'center', colour: '#ffcf33' });
@@ -108,8 +118,7 @@ export function drawCard(data, site, logo) {
       c.beginPath(); c.arc(0, -335, 330, 0, 7); c.stroke();
       c.restore();
       // Crown
-      c.fillStyle = NIGHT; c.strokeStyle = NIGHT; c.lineWidth = 9; c.lineJoin = 'round';
-      c.beginPath(); c.moveTo(-46, -266); c.lineTo(-55, -308); c.lineTo(-26, -290); c.lineTo(0, -320); c.lineTo(26, -290); c.lineTo(55, -308); c.lineTo(46, -266); c.closePath(); c.fill(); c.stroke();
+      crown(0, -266, 1);
       c.beginPath(); c.arc(0, -165, 92, 0, 7); c.fillStyle = '#ffffff'; c.fill();
       face(hero.username, 0, -165, 81);
       write(hero.username, 0, -6, { size: 74, weight: 900, align: 'center', width: 490, colour: NIGHT });
@@ -125,7 +134,7 @@ export function drawCard(data, site, logo) {
 
     // Their best call, or who they beat
     const call = bestCall(data, hero.username);
-    const beaten = data.table.filter((p) => p.position > 1).length, why = duel && edge(hero, loser);
+    const beaten = data.players ? data.players - 1 : data.table.filter((p) => p.position > 1).length, why = duel && edge(hero, loser);
     const line = why ? `Level on points, won with ${why}` : call ? `Called it: ${call.home} ${call.homeScore}-${call.awayScore} ${call.away}`
       : duel ? '' : `Finished ahead of ${beaten > 1 ? `${beaten} others` : loser.username}`;
     if (line) {

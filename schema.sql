@@ -235,6 +235,13 @@ CREATE TABLE IF NOT EXISTS national_points (
   PRIMARY KEY (period, user_id)
 );
 CREATE INDEX IF NOT EXISTS national_points_best ON national_points(period, points DESC, exact DESC, difference DESC, winner DESC);
+-- Everyone's place before the newest day of matches, to show who moved up or down.
+CREATE TABLE IF NOT EXISTS national_before (
+  period TEXT NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  position INTEGER NOT NULL,
+  PRIMARY KEY (period, user_id)
+);
 -- Everyone's place at the end of each season, kept for good.
 CREATE TABLE IF NOT EXISTS national_finishes (
   season INTEGER NOT NULL,

@@ -67,6 +67,10 @@ To download a backup of the online players and leagues, double-click `back-up.ba
 
 ## Trophies, levels and the National League
 
+- Other players' predictions stay secret until kick-off, in every league (`isSecret` in `src/app.js`).
+- Tables move live with every goal. The arrows compare with the places before the newest day of matches.
+- `#/league/ID/table` and `#/top/table` are the full-screen tables, and `/champion` in the same places is the celebration.
+
 - Trophies stay on a player's profile for good, with their story: how many players it was won against, and with how many points. The small gold tag beside a name counts the last 30 days only.
 - A league needs 3 people predicting for a winner's trophy, and 5 for second and third.
 - **Levels** show experience only. What earns a level is at the top of `src/levels.js`. A match counts once however many leagues it is in, and playing alone earns nothing.

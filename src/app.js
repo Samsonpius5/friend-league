@@ -3,7 +3,7 @@ import { checkKey, hashKey, hashToken, newCode, newToken } from './auth.js';
 import { addSamples, allBadges, COMPETITIONS, placeOf, randomGoals } from './matches.js';
 import { isPushAddress, pushKey, sendPush } from './push.js';
 import { LOCK, isGone, newName, newsFor, someoneJoined, someoneLeft, someonePredicted } from './news.js';
-import { COUNTS_SQL, POINTS, rank, score, SCORE_SQL } from './scoring.js';
+import { COUNTS_SQL, POINTS, rank, score, SCORE_SQL, counts, dayOf, LIVE } from './scoring.js';
 import { careerOf } from './levels.js';
 import { savePicks, showNational, standing } from './national.js';
 import { createSignIn } from './signin.js';
@@ -17,6 +17,8 @@ const SIGN_IN_TIME = 15 * 60_000; // to finish signing in with Google or Faceboo
 class Problem extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
 }
+// A match that was put off can still open again, so its scores stay secret too.
+const isSecret = (m, now) => m.status === 'POSTPONED' || (['TIMED', 'SCHEDULED'].includes(m.status) && now < m.kickoff);
 const isOpen = (m, now) => now < m.kickoff && ['TIMED', 'SCHEDULED'].includes(m.status);
 const isKey = (key) => /^[a-f0-9]{64}$/.test(key); // made by public/password.js
 const isGoals = (n) => Number.isInteger(n) && n >= 0 && n <= 20;
@@ -228,7 +230,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const email = await emailOf(user.id);
       await db.batch([
         ...['sessions', 'identities', 'emails', 'recovery', 'devices', 'reminded', 'admins'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]),
-        ...['national_points', 'national_picks', 'national_finishes'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]), // a public list, so they leave it
+        ...['national_points', 'national_picks', 'national_finishes', 'national_before'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]), // a public list, so they leave it
         ['DELETE FROM email_codes WHERE email = ?', email],
         ['DELETE FROM email_sends WHERE email = ?', email],
         ['DELETE FROM failures WHERE username IN (?, ?)', email, user.username.toLowerCase()],
@@ -444,7 +446,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     },
 
     // The National League: this weekend's matches, your scores and both tables. Anyone can look. Nobody gets anyone else's scores.
-    'GET /api/national': async ({ user }) => ({ data: await showNational(db, user?.id, clock(), EDIT_STOP) }),
+    // ?full=1 lists 100 players instead of 10, for the full-screen table.
+    'GET /api/national': async ({ user, request }) => ({ data: await showNational(db, user?.id, clock(), EDIT_STOP, new URL(request.url).searchParams.has('full')) }),
 
     'POST /api/national': async ({ user, body }) => {
       needs(user);
@@ -1063,13 +1066,12 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     const players = new Map(members.map((m) => [m.id,
       { username: m.username, trophies: m.trophies, you: m.id === user.id, points: 0, exact: 0, difference: 0, winner: 0, wrong: 0, predicted: 0,
         missing: matches.filter((x) => isOpen(x, now)).length }]));
-    const isDone = (m) => m.status === 'FINISHED' && m.home_score !== null && m.away_score !== null;
     const byMatch = new Map(matches.map((m) => [m.id, { ...m, picks: [] }]));
     for (const p of predictions) {
       const match = byMatch.get(p.match_id);
       const player = players.get(p.user_id);
       if (!player) continue; // left or was removed
-      const points = isDone(match) ? score(p, { home: match.home_score, away: match.away_score }) : null;
+      const points = counts(match) ? score(p, { home: match.home_score, away: match.away_score }) : null;
       player.predicted++;
       if (isOpen(match, now)) player.missing--;
       player.points += points ?? 0;
@@ -1077,8 +1079,20 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       match.picks.push({ username: player.username, you: player.you, home: p.home, away: p.away, points });
     }
     // A missed match counts as wrong, so skipping one never looks better than trying.
-    const finished = matches.filter(isDone).length;
-    for (const p of players.values()) p.wrong = finished - p.exact - p.difference - p.winner;
+    const counted = matches.filter(counts);
+    for (const p of players.values()) p.wrong = counted.length - p.exact - p.difference - p.winner;
+    const table = rank([...players.values()]);
+    // Who moved up or down since the newest day of matches began. Nothing to compare with on the first day.
+    const today = dayOf(Math.max(...counted.map((m) => m.kickoff))), earlier = counted.filter((m) => dayOf(m.kickoff) < today);
+    const old = new Map(!earlier.length ? [] : rank(table.map(({ username }) => {
+      const p = { username, points: 0, exact: 0, difference: 0, winner: 0 };
+      for (const m of earlier) {
+        const points = byMatch.get(m.id).picks.find((x) => x.username === username)?.points;
+        if (points) { p.points += points; p[Object.keys(POINTS).find((kind) => POINTS[kind] === points)]++; }
+      }
+      return p;
+    })).map((p) => [p.username, p.position]));
+    for (const p of table) p.moved = old.has(p.username) ? old.get(p.username) - p.position : null;
     return {
       id: league.id, name: league.name, code: league.code, owner: league.owner_id === user.id,
       kind: league.kind, public: !!league.public, about: league.about, most: league.most, format: league.format, amounts: JSON.parse(league.amounts),
@@ -1089,7 +1103,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       over: isOver(matches), ...await stateOf(db, league.id),
       removed: league.owner_id !== user.id ? [] : (await db.all(`SELECT u.username FROM banned b
         JOIN users u ON u.id = b.user_id WHERE b.league_id = ?`, league.id)).map((r) => r.username),
-      table: rank([...players.values()]),
+      live: matches.some((m) => LIVE.includes(m.status)),
+      table,
       matches: matches.map((m) => {
         const open = isOpen(m, now);
         const { picks } = byMatch.get(m.id);
@@ -1097,8 +1112,9 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
           id: m.id, competition: m.competition, home: m.home, away: m.away, kickoff: m.kickoff,
           status: m.status, homeScore: m.home_score, awayScore: m.away_score, sample: !!m.sample, open, editUntil: m.kickoff - EDIT_STOP,
           mine: picks.find((p) => p.you) ?? null,
-          // Everyone in the league sees these as soon as they are saved, also before kick-off.
-          others: picks.filter((p) => !p.you),
+          // Other people's scores stay secret until kick-off, so nobody can copy. Before that, only how many are in.
+          others: isSecret(m, now) ? [] : picks.filter((p) => !p.you),
+          ...(isSecret(m, now) ? { waiting: picks.filter((p) => !p.you).length } : {}),
         };
       }),
     };

@@ -1,6 +1,6 @@
 // The job that runs every minute: fetch scores, send reminders, pay winners in play money, give out trophies and run the National League.
 import { matchesOn, syncLater, syncMatches, syncOpenScores, syncRound } from './matches.js';
-import { runNational } from './national.js';
+import { countPoints, runNational } from './national.js';
 import { sendNews } from './news.js';
 import { sendReminders } from './push.js';
 import { giveTrophies } from './trophies.js';
@@ -24,6 +24,9 @@ export async function tick(db, key, minute, now = Date.now(), get = fetch) {
   if (minute % 5 === 0) {
     await giveTrophies(db, now);
     try { await runNational(db, now); } catch (error) { console.error('Could not update the National League:', error.message); }
+  } else {
+    // In between, its table still follows every goal.
+    try { await countPoints(db, now); } catch (error) { console.error('Could not count the National League:', error.message); }
   }
   return updated;
 }

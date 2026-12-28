@@ -17,6 +17,12 @@ export const SCORE_SQL = `(CASE WHEN p.home = m.home_score AND p.away = m.away_s
   WHEN (p.home > p.away) = (m.home_score > m.away_score) AND (p.home < p.away) = (m.home_score < m.away_score) THEN ${POINTS.winner}
   ELSE ${POINTS.wrong} END)`;
 
+// A match counts in the tables as soon as it has a score, so they move live. m is the match.
+export const LIVE = ['IN_PLAY', 'PAUSED'];
+export const counts = (m) => ['FINISHED', ...LIVE].includes(m.status) && m.home_score !== null && m.away_score !== null;
+export const COUNTS_NOW = "m.status IN ('FINISHED','IN_PLAY','PAUSED') AND m.home_score IS NOT NULL AND m.away_score IS NOT NULL";
+export const dayOf = (time) => Math.floor(time / 86_400_000);
+
 // How many of each kind a player got. The four numbers in POINTS must stay different from each other.
 export const COUNTS_SQL = ['exact', 'difference', 'winner'].map((kind) => `COALESCE(SUM(${SCORE_SQL} = ${POINTS[kind]}), 0) ${kind}`).join(', ');
 

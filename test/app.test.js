@@ -115,8 +115,8 @@ test('a full league from invite to final table', async () => {
 
   let seen = (await tobi('GET', '/leagues/' + id)).data;
   assert.equal(seen.table.length, 2, 'joining twice adds one player');
-  assert.equal(seen.matches[0].others[0].username, 'Ada', 'everyone in the league sees them before kick-off');
-  assert.equal(seen.matches[0].others[0].points, null);
+  assert.deepEqual([seen.matches[0].others, seen.matches[0].waiting], [[], 1], 'before kick-off only how many are in');
+  assert.ok(!JSON.stringify(seen.matches).includes('Ada'), 'nothing to find in the page either');
 
   for (const [i, h, a] of [[0, 2, 0], [1, 2, 2], [2, 3, 0]]) {
     await db.run("UPDATE matches SET status = 'FINISHED', home_score = ?, away_score = ? WHERE id = ?", h, a, matches[i].id);
@@ -136,7 +136,6 @@ test('scores can change until 30 minutes before kick-off, and new ones close at 
   assert.equal(await mine(), 4);
   assert.equal((await send(ada, -1)).status, 400);
   assert.equal((await ada('GET', '/leagues/' + id)).data.matches[0].editUntil, matches[0].kickoff - 30 * 60_000);
-  assert.deepEqual((await tobi('GET', '/leagues/' + id)).data.matches[0].others[0].home, 4, 'the others see the change');
   forward(matches[0].kickoff - Date.UTC(2027, 0, 1) - 30 * 60_000 - 1000);
   assert.deepEqual((await send(ada, 3)).data, { saved: 1, refused: 0 }, 'just before the 30 minutes');
   forward(1000);
@@ -144,8 +143,31 @@ test('scores can change until 30 minutes before kick-off, and new ones close at 
   assert.equal(await mine(), 3);
   assert.deepEqual((await send(tobi, 1)).data, { saved: 1, refused: 0 }, 'a first score is still fine');
   assert.deepEqual((await send(tobi, 2)).data, { saved: 0, refused: 1 });
+  const seen = async () => (await tobi('GET', '/leagues/' + id)).data.matches[0].others.map((p) => p.home);
+  assert.deepEqual(await seen(), [], 'still secret while someone can add a score');
   forward(30 * 60_000);
   assert.deepEqual((await send(tobi, 1)).data, { saved: 0, refused: 1 });
+  assert.deepEqual(await seen(), [3], 'everyone sees them from kick-off');
+});
+
+test('the league table moves live, and shows who moved since the day before', async () => {
+  const { db, ada, tobi, matches, id, code } = await twoPlayers();
+  await tobi('POST', '/join', { code });
+  const pick = (who, scores) => who('POST', `/leagues/${id}/predictions`, { predictions: scores.map(([home, away], i) => ({ match: matches[i].id, home, away })) });
+  await pick(ada, [[1, 0], [0, 0]]); await pick(tobi, [[0, 2], [2, 1]]);
+  const D = 86_400_000, day = Math.floor(matches[0].kickoff / D) * D + 12 * 3_600_000;
+  const play = (i, status, home, away, when) => db.run('UPDATE matches SET status = ?, home_score = ?, away_score = ?, kickoff = ? WHERE id = ?', status, home, away, when, matches[i].id);
+  const see = async () => { const l = (await ada('GET', '/leagues/' + id)).data; return [l.live, l.table.map((p) => [p.position, p.username, p.points, p.moved])]; };
+  await play(0, 'FINISHED', 1, 0, day);
+  assert.deepEqual(await see(), [false, [[1, 'Ada', 5, null], [2, 'Tobi', 0, null]]], 'nothing to compare with on the first day');
+  await play(1, 'IN_PLAY', null, null, day + D);
+  assert.equal((await see())[1][0][2], 5, 'no score yet');
+  await play(1, 'IN_PLAY', 1, 0, day + D);
+  assert.deepEqual(await see(), [true, [[1, 'Ada', 5, 0], [2, 'Tobi', 3, 0]]]);
+  await play(0, 'FINISHED', 3, 0, day);
+  await play(1, 'IN_PLAY', 2, 1, day + D);
+  assert.deepEqual(await see(), [true, [[1, 'Tobi', 5, 1], [2, 'Ada', 1, -1]]], 'Tobi went past Ada while it is being played');
+  assert.equal((await ada('GET', '/leagues/' + id)).data.over, false);
 });
 
 test('accounts', async () => {
@@ -1668,14 +1690,18 @@ test('the National League: secret scores, best 3 of 4 weekends, and trophies at 
   const finish = (w, home, away) => web.db.run(`UPDATE matches SET status = 'FINISHED', home_score = ?, away_score = ? WHERE id LIKE ?`, home, away, `w${w}-%`);
   await web.db.run(`UPDATE matches SET status = 'IN_PLAY', home_score = 2, away_score = 0 WHERE id = 'w0-0'`);
   await runNational(web.db, now);
-  assert.deepEqual((await see()).weekend.list, [], 'nothing counts before full time');
+  let live = await see();
+  assert.deepEqual([live.live, live.weekend.list.map((p) => [p.username, p.points, p.moved])[0]], [true, ['Player0', 5, null]], 'the table moves live');
+  await web.db.run(`UPDATE matches SET status = 'SUSPENDED' WHERE id = 'w0-0'`);
+  await runNational(web.db, now);
+  assert.equal((await see()).weekend.list.reduce((n, p) => n + p.points, 0), 0, 'a match that is stopped gives its points back');
   await finish(0, 1, 0);
   await runNational(web.db, now);
   await finish(0, 2, 0); // the result is corrected
   await runNational(web.db, now);
   page = await see();
   assert.deepEqual(page.weekend.list.map((p) => [p.position, p.username, p.points]), [[1, 'Player0', 30], [2, 'Player1', 18], [3, 'Player3', 1], [4, 'Player2', 0]]);
-  assert.deepEqual([page.weekend.you, page.matches[0].mine.points], [{ position: 1, players: 4, points: 30, exact: 6, played: 1 }, 5]);
+  assert.deepEqual([page.weekend.you, page.matches[0].mine.points], [{ position: 1, players: 4, points: 30, exact: 6, difference: 0, winner: 0, played: 1, moved: null }, 5]);
   assert.deepEqual((await see(kemi)).weekend.you.position, 4);
 
   // Three more weekends. Player1 misses none, and their worst one is left out. A match moved to another week doesn't count.
@@ -1693,6 +1719,7 @@ test('the National League: secret scores, best 3 of 4 weekends, and trophies at 
     at(kick(w, 2) + 2 * H);
     await finish(w, 2, 0);
     await runNational(web.db, now);
+    if (w === 1) assert.deepEqual((await see()).all.list.slice(0, 2).map((p) => [p.username, p.points, p.moved]), [['Player1', 48, 1], ['Player0', 30, -1]], 'the arrows compare with the last weekend');
   }
   page = await see(tobi);
   assert.deepEqual(page.all.list.slice(0, 2).map((p) => [p.username, p.points]), [['Player0', 85], ['Player1', 78]], '30+30+25, and 30+30+18 with the 0 left out');
@@ -1709,6 +1736,8 @@ test('the National League: secret scores, best 3 of 4 weekends, and trophies at 
   at(first + 4 * 7 * D - D);
   await runNational(web.db, now);
   assert.equal((await see()).season, 2, 'the next season has begun');
+  const { last } = await see();
+  assert.deepEqual([last.season, last.players, last.table[0].username, last.table[0].points, last.table[0].you], [1, 11, 'Player0', 85, true], 'the champion to celebrate');
   assert.deepEqual((await see()).all.list, []);
 
   // Someone who deletes their account leaves the public list.
