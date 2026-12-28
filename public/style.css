@@ -65,7 +65,7 @@ header { background: var(--night); color: #fff; display: flex; justify-content: 
 .wide { padding: 0 max(16px, 4vw) 64px; margin-top: -36px; position: relative; }
 .wide > .wrap > h2:first-child { padding-top: 60px; }
 .blocks { display: grid; gap: 56px; }
-.blocks > .block:first-child, .matches-first > .stack > h2:first-child { padding-top: 64px; }
+.blocks > .block:first-child, .matches-first:not(:has(.join-rule)) > .stack > h2:first-child { padding-top: 64px; }
 @media (min-width: 820px) { .league > .stack > h2:first-child { padding-top: 64px; } }
 .block { display: grid; gap: 20px; }
 .split { display: grid; gap: 20px; }
@@ -95,7 +95,7 @@ input::placeholder { color: var(--soft); opacity: .8; }
 input[type=checkbox], input[type=radio] { width: 24px; min-height: 24px; height: 24px; accent-color: var(--blue); flex: none; margin: 0; padding: 0; }
 .code { text-transform: uppercase; }
 .pick { display: flex; align-items: center; gap: 14px; cursor: pointer; }
-.pick .soft, .switch .soft { display: block; }
+.pick .soft { display: block; }
 fieldset { border: 0; }
 legend { float: left; font-weight: 600; padding: 0; }
 fieldset .pick, .rules .pick { padding: 12px 14px; border-radius: 15px; border: 1.500px solid var(--line); }
@@ -109,9 +109,12 @@ textarea { resize: vertical; }
 .pick:has(:checked) + .amounts, .write:has(:checked) ~ .amounts { display: grid; }
 dialog .rules { max-height: 50vh; overflow-y: auto; padding: 2px; }
 .card.row p { flex: 1 1 240px; }
-.switch { display: flex; justify-content: space-between; align-items: center; gap: 16px; cursor: pointer; }
-.switch input { appearance: none; width: 54px; height: 32px; min-height: 32px; border-radius: 99px; border: 0; background: radial-gradient(circle at 16px 50%, #fff 11px, #0000 12px) var(--soft); cursor: pointer; }
-.switch input:checked { background: radial-gradient(circle at 38px 50%, #fff 11px, #0000 12px) var(--blue); }
+.pick.who { align-items: flex-start; }
+.who b { display: flex; align-items: center; gap: 8px; font-size: 18px; margin-bottom: 4px; }
+.who .soft { font-weight: 400; }
+.who .why { display: block; margin-top: 4px; font-size: 15px; }
+.choices { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
+.join-rule { grid-column: 1 / -1; order: -1; min-width: 0; }
 .pill { min-height: 44px; border-radius: 99px; background: var(--card); color: var(--ink); padding-inline: 18px; }
 .pill[aria-pressed=true] { background: var(--yellow); color: var(--night); }
 .purse { color: var(--ink); text-decoration: none; font-weight: 600; } .purse .soft { display: block; } .purse strong { font-size: 24px; }
