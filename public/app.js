@@ -938,7 +938,7 @@ async function home() {
     // Every list keeps the order they arrive in: the one you entered last comes first.
     const playing = games.filter(started), coming = games.filter((g) => !started(g));
     const list = (some, empty) => `<section class="block">${some.length ? `<ul class="cards">${some.map(row).join('')}</ul>` : `<div class="card empty"><p>${empty}</p><a class="button quiet" href="#/explore">Find a league</a></div>`}</section>`;
-    page.innerHTML = hero(`How far, ${safe(me[0].toUpperCase() + me.slice(1))}?`, todo ? `You have ${plural(todo, 'match')} left to predict.` : all.length ? 'All your scores are in. You don ready for show your self?' : 'Start a league, or challenge your friend.',
+    page.innerHTML = hero(`How far, ${safe(me[0].toUpperCase() + me.slice(1))}?`, todo ? `You have ${plural(todo, 'match')} left to predict.` : all.length ? 'All your scores are in. You don ready to show yourself?' : 'Start a league, or challenge your friend.',
         `<div class="row"><a class="button" href="#/new/league">Start a League</a><a class="button ghost" href="#/new/duel">Challenge your friend</a></div>`)
       + `<div class="wide"><div class="wrap blocks" id="home">
         ${unfinished.length ? `<section class="card unfinished" role="status"><h2>You haven’t finished your predictions</h2><ul>${unfinished.slice(0, 3).map((g) => `<li><span><strong>${safe(g.name)}</strong>
