@@ -402,8 +402,6 @@ header { view-transition-name: top; } #tabs { view-transition-name: menu; } .ope
 @keyframes enter { from { opacity: 0; transform: translateX(var(--from, 0)); } }
 #tabs a, button, .button, a.game { -webkit-tap-highlight-color: transparent; } a.game:active { transform: scale(.985); }
 
-.app-card { display: flex; gap: 14px; align-items: flex-start; position: relative; padding-right: 48px; }
-.app-card img { flex: none; } .app-card p { margin: 2px 0 12px; } .app-card .clear { position: absolute; top: 8px; right: 6px; width: 44px; height: 44px; padding: 0; color: var(--soft); } .app-card .clear .icon { width: 18px; height: 18px; }
 .taps { margin: 0 0 14px; padding-left: 22px; display: grid; gap: 10px; }
 
 /* INTERACTION. Works with public/play.js. Hover effects are only for a mouse, because phones have no hover. */

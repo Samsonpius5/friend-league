@@ -227,13 +227,11 @@ const APP_WORDS = matchMedia('(pointer: coarse)').matches ? 'Put Comeboard on yo
   : 'Add Comeboard to this computer. It opens in its own window, like any other app, and it’s free.';
 const isApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-let installer = null, appClosed = false;
-function showApp(closed = appClosed) {
-  appClosed = closed;
-  try { appClosed ||= !!localStorage.getItem('no-app'); } catch { /* storage is off */ }
+let installer = null;
+// The card is on Account only, and hides itself when the app is already there or can't be added.
+function showApp() {
   const can = !isApp() && !!(installer || isIPhone);
-  // The card on Home can be closed for good. Account always has it.
-  document.querySelectorAll('[data-app]').forEach((x) => { x.hidden = !can || (x.dataset.app === 'home' && appClosed); });
+  document.querySelectorAll('[data-app]').forEach((x) => { x.hidden = !can; });
 }
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; showApp(); });
 window.addEventListener('appinstalled', () => { installer = null; showApp(); notice('Done. Look for Comeboard with your other apps.'); });
@@ -949,8 +947,6 @@ async function home() {
         ${latest.slice(0, 1).map((n) => `<section class="card row between side"><p><strong>${safe(n.title)}</strong> ${safe(n.text)} ${latest.length > 1 ? `<a href="#/notifications">See all ${latest.length}</a>` : n.league ? `<a href="#/league/${n.league}">Open</a>` : ''}</p><span class="row">${remindButton(n)}<button class="quiet small" data-news="${n.id}">OK</button></span></section>`).join('')}
         <a class="card row between purse side" href="#/wallet"><span class="with-face"><span class="coin">${icon('wallet')}</span><span>Your wallet<span class="soft">Play money</span></span></span><strong data-count="${wallet.balance}">${naira(wallet.balance)}</strong></a>
         ${nation ? nationalCard(nation) : ''}
-        <section class="card side app-card" data-app="home" hidden><img src="/icon.svg" alt="" width="48" height="48"><div><strong>Get the app</strong><p>${APP_WORDS}</p><button class="small" data-get-app>Add it</button></div>
-          <button class="plain clear" id="no-app" aria-label="Close this card">${icon('close')}</button></section>
         <div class="stack" id="games"></div>
         <form id="join" class="card joinbar side"><label>Got an invite code?<input class="code" name="code" maxlength="6" autocomplete="off" placeholder="ABC123" required></label><button>Join</button></form>
         ${admin ? `<a class="card row between purse side" href="#/admin"><span>${ROLES[admin.role]}<span class="soft">Look after the site</span></span><strong>${admin.reports.length ? plural(admin.reports.length, 'report') : 'No reports'}</strong></a>` : ''}
@@ -959,8 +955,6 @@ async function home() {
         ${about}${scoring}</div></div>`;
     homeCards = [...$('#home').children];
     arrangeHome();
-    showApp();
-    $('#no-app').onclick = () => { try { localStorage.setItem('no-app', '1'); } catch { /* storage is off */ } showApp(true); };
     // One set of buttons for every stage. The first three change the list below, and Ended opens History.
     const over = all.length - games.length;
     const drawGames = () => {
@@ -1055,7 +1049,7 @@ async function national(view) {
       $('#table').innerHTML = `<h2>Who Sabi Ball Pass?</h2>${nationalPills()}
         ${list.length ? `<ol class="ranks">${list.map((p) => `<li class="${rowClass(p)}" data-row="${safe(p.username)}"><span class="place${p.points && p.position < 4 ? ` m${p.position}` : ''}">${p.position}</span>
             <span class="name">${who(p)}${crown(p)}${moveTag(p.moved)}</span>${p.exact ? `<span class="soft">${p.exact} exact</span>` : ''}<b>${p.points}</b></li>`).join('')}</ol><a class="button" href="#/top/table">${icon('grow')} See the full table</a>`
-          : `<p>${data.players ? `<strong>${plural(data.players, 'player')} in.</strong> ` : ''}The table starts when the first match ends.</p>`}
+          : `<p>${data.players ? `<strong>${plural(data.players, 'player')} in.</strong> ` : ''}The table starts with the first score of the weekend.</p>`}
         ${data.live && list.length ? LIVE_NOTE : ''}`;
       slideRows('national/' + nationalView, list);
       onPills(drawTable);
@@ -1090,7 +1084,7 @@ const shareNational = (data) => {
 };
 function nationalTable(data) {
   const { list, you, players } = nationalList(data);
-  fullTable({ title: 'National League', note: nationalNote(data), back: '#/top', list, you, players, live: data.live, medals: 3, pills: nationalPills(), empty: 'The table starts with the first goal of the weekend.' });
+  fullTable({ title: 'National League', note: nationalNote(data), back: '#/top', list, you, players, live: data.live, medals: 3, pills: nationalPills(), empty: 'The table starts with the first score of the weekend.' });
   slideRows('national/' + nationalView, list);
   onPills(() => nationalTable(data));
   if ($('#share-table')) $('#share-table').onclick = (e) => attempt(e.target, () => shareNational(data));
