@@ -91,6 +91,9 @@ const ICONS = {
   lock: '<rect x="5" y="10.500" width="14" height="9.500" rx="2.500"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/>',
   eye: '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/>',
   'eye-off': '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/>',
+  chart: '<path d="M5 20v-7M12 20V5M19 20v-10"/>',
+  people: '<circle cx="9" cy="9" r="3.500"/><path d="M3 19.500c0-3.500 2.700-5.500 6-5.500s6 2 6 5.500M15.500 5.800a3.500 3.500 0 0 1 0 6.400M17.500 14.500c2.200.7 3.500 2.500 3.500 5"/>',
+  flag: '<path d="M6 21V4M6 5h11l-2 4 2 4H6"/>',
   world: '<circle cx="12" cy="12" r="8.5"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17"/>',
   sound: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
   quiet: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/>',
@@ -511,6 +514,16 @@ function remembered() { try { return localStorage.getItem('me'); } catch { retur
 function drawNav() {
   if (ready) remember(me);
   const here = location.hash.split('/')[1] ?? '';
+  if (here === 'dashboard') {
+    const menu = deskMenu(), at = location.hash.split('/')[2] ?? '';
+    const item = ([path, name, text, , n], i) => `<a href="#/dashboard${path && '/' + path}"${path === at || (!i && !menu.some((x) => x[0] === at)) ? ' aria-current="page"' : ''}>${icon(name)}<span>${text}${n ? ` <b class="count">${n}</b>` : ''}</span></a>`;
+    $('#nav').innerHTML = menu.map(item).join('') + (menu.length ? `<a class="to-site" href="#/">${icon('home')}<span>Go to the site</span></a>` : '<a href="#/">Go to the site</a>');
+    $('#tabs').innerHTML = menu.map(item).join('');
+    document.body.classList.toggle('tabbed', !!menu.length);
+    document.body.classList.add('at-desk');
+    return;
+  }
+  document.body.classList.remove('at-desk');
   const link = (path, name, text) => `<a href="#/${path}"${here === path ? ' aria-current="page"' : ''}>${icon(name)}<span>${text}</span></a>`;
   $('#nav').innerHTML = me
     ? `${link('', 'home', 'Home')}${link('explore', 'find', 'Discover')}${link('new', 'add', 'Create')}${link('top', 'cup', 'National League')}<a class="to-wallet bell" href="#/notifications"${here === 'notifications' ? ' aria-current="page"' : ''}></a>${MONEY ? `<a class="to-wallet" href="#/wallet" aria-label="Your wallet"${here === 'wallet' ? ' aria-current="page"' : ''}>${icon('wallet')}<span>Wallet</span></a>` : ''}${link('history', 'clock', 'My Record')}${menuGoal()}<button class="sound" data-sound="menu"></button><a class="me" href="#/account"${here === 'account' ? ' aria-current="page"' : ''}>${face(me)}<span>${safe(me)}</span></a>`
@@ -520,6 +533,42 @@ function drawNav() {
   drawSound();
   drawBell();
 }
+
+// The dashboard for the people who run the site. Its file only loads when someone opens it.
+let deskMenu = () => [];
+async function dashboard(section) {
+  const file = await import('./owner.js');
+  const draw = await file.desk({ $, page, api, safe, icon, face, hero, secret, onSubmit, attempt, ask, notice, copy, show, when }, section);
+  deskMenu = file.deskMenu;
+  return () => { drawNav(); draw(); };
+}
+
+// Adds this visit to the day's totals: where it came from, phone or computer, and which pages were opened. It never says who.
+const VISIT_ENDS = 30 * 60_000;
+function countVisit(name, id, trouble) {
+  if (name === 'dashboard') return;
+  const pageName = !name ? (me ? 'home' : 'front') : name === 'join' && id ? 'invite' : name;
+  try {
+    const now = Date.now(), old = JSON.parse(sessionStorage.getItem('visit') ?? 'null'), fresh = !old || now - old.time > VISIT_ENDS;
+    const visit = { time: now, pages: fresh ? [] : old.pages }, mark = (trouble ? '!' : '') + pageName, body = { page: pageName }, tag = new URLSearchParams(location.search).get('from');
+    if (trouble) body.trouble = true;
+    if (fresh) {
+      const today = new Date(now + 3_600_000).toISOString().slice(0, 10), last = localStorage.getItem('last-visit');
+      const site = document.referrer && new URL(document.referrer).hostname;
+      const SITES = [['whatsapp', /whatsapp/], ['instagram', /instagram/], ['facebook', /facebook|fb\.|messenger/], ['tiktok', /tiktok/], ['x', /^t\.co$|twitter|(^|\.)x\.com$/], ['telegram', /telegram|^t\.me$/], ['youtube', /youtu/], ['search', /google|bing|yahoo|duckduckgo/]];
+      body.start = true;
+      body.from = tag ? tag : site && site !== location.hostname ? SITES.find(([, is]) => is.test(site))?.[0] ?? 'other'
+        : name === 'join' && id ? 'invite' : name === 'result' ? 'result' : matchMedia('(display-mode: standalone)').matches || navigator.standalone ? 'app' : 'direct';
+      body.device = matchMedia('(pointer: coarse)').matches ? Math.min(screen.width, screen.height) < 600 ? 'phone' : 'tablet' : 'computer';
+      if (last !== today) body.who = last ? 'back' : 'new';
+      localStorage.setItem('last-visit', today);
+    }
+    if (tag) window.history.replaceState(null, '', location.pathname + location.hash); // so a link copied from here doesn't carry it on
+    if (!visit.pages.includes(mark)) { visit.pages.push(mark); fetch('/api/visit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive: true }).catch(() => {}); }
+    sessionStorage.setItem('visit', JSON.stringify(visit));
+  } catch { /* storage is off, so this visit isn't counted */ }
+}
+for (const type of ['error', 'unhandledrejection']) window.addEventListener(type, () => { const [, name = '', id] = location.hash.split('/'); if (ready) countVisit(name, id, true); });
 
 // The sound switch: in the menu on a computer, and on the Account page everywhere.
 function drawSound() {
@@ -916,7 +965,7 @@ async function myAccount() {
   const [data, reminding] = await Promise.all([api('/account'), device().catch(() => null)]);
   return () => {
     page.innerHTML = hero(`<span class="with-face">${face(me)}${safe(me)}</span>`, '', role ? `<span class="kind duel">${ROLES[role]}</span>` : '') + `<div class="wide"><div class="wrap split">
-      ${role ? `<section class="card stack"><h2>${role === 'owner' ? 'You run this site' : 'You’re an admin'}</h2><p>${role === 'owner' ? 'Answer reports, lock players out and choose who helps you.' : 'Answer reports and lock players out.'} Nobody else sees this.</p><a class="button" href="#/admin">Open admin</a></section>` : ''}
+      ${role ? `<section class="card stack"><h2>${role === 'owner' ? 'You run this site' : 'You’re an admin'}</h2><p>${role === 'owner' ? 'Answer reports, lock players out and choose who helps you.' : 'Answer reports and lock players out.'} Nobody else sees this.</p><a class="button" href="#/dashboard">Open admin</a></section>` : ''}
       <section class="card stack" data-app hidden><h2>Get the app</h2><p>${APP_WORDS}</p><button data-get-app>Add it</button></section>
       <section class="card stack"><h2>Kick-about</h2><p>Beat the keeper as many times as you can in 60 seconds. It works without internet too.</p><a class="button" href="#/play">Play</a></section>
       <section class="card stack"><h2>Sound</h2><p>Soft sounds when you pick, save and win. On some phones it also vibrates.</p><button class="quiet" data-sound="account"></button></section>
@@ -1075,7 +1124,7 @@ const titlesCard = ({ titles, latest }) => `<a class="card row between purse sid
 
 let showing = 'all'; // which button is pressed on Home: all, playing or coming
 async function home() {
-  const [all, own, admin, news, nation] = await Promise.all([api('/leagues'), api(MONEY ? '/wallet' : '/titles'), role && api('/reports').catch(() => null), api('/news').catch(() => []), api('/national').catch(() => null)]);
+  const [all, own, news, nation] = await Promise.all([api('/leagues'), api(MONEY ? '/wallet' : '/titles'), api('/news').catch(() => []), api('/national').catch(() => null)]);
   const games = all.filter((g) => !g.over);
   return () => {
     const todo = games.reduce((n, g) => n + g.todo, 0);
@@ -1101,7 +1150,7 @@ async function home() {
         ${MONEY ? `<a class="card row between purse side" href="#/wallet"><span class="with-face"><span class="coin">${icon('wallet')}</span><span>Your wallet<span class="soft">Play money</span></span></span><strong data-count="${own.balance}">${naira(own.balance)}</strong></a>` : titlesCard(own)}
         ${nation ? nationalCard(nation) : ''}
         ${codeForm(' side')}
-        ${admin ? `<a class="card row between purse side" href="#/admin"><span>${ROLES[admin.role]}<span class="soft">Look after the site</span></span><strong>${admin.reports.length ? plural(admin.reports.length, 'report') : 'No reports'}</strong></a>` : ''}
+        ${role ? `<a class="card row between purse side" href="#/dashboard"><span class="with-face"><span class="coin">${icon('chart')}</span><span>Your dashboard<span class="soft">${role === 'owner' ? 'Visitors, players and what to improve' : 'Help run Comeboard'}</span></span></span></a>` : ''}
         ${mail && !hasEmail ? '<section class="card row between side"><p><strong>Add your email.</strong> You’ll log in with it, and it’s how you get back in if you forget your password.</p><a class="button" href="#/account">Add my email</a></section>' : ''}
         ${canRemind && Notification.permission === 'default' ? '<section class="card row between side" id="remind-card"><p><strong>Never miss a kick-off.</strong> Get a reminder before matches you haven’t predicted.</p><button id="remind-on">Turn on reminders</button></section>' : ''}
         ${about}${scoring}</div></div>`;
@@ -1275,79 +1324,6 @@ async function player(name) {
 }
 
 // Only opens for the person named as SITE_OWNER in .env.
-async function adminPage() {
-  const { role: mine, reports: list, locked, admins } = await api('/reports'), owner = mine === 'owner';
-  const found = owner ? await api('/all-leagues') : [];
-  return () => {
-    const names = (all, act, text) => `<ul class="staff">${all.map((n) => `<li class="row between"><span class="with-face">${face(n)}${safe(n)}</span><button class="quiet" data-${act}="${safe(n)}">${text}</button></li>`).join('')}</ul>`;
-    page.innerHTML = hero('Admin', mine === 'owner' ? 'You run this site.' : 'You help run this site.', `<span class="kind duel">${ROLES[mine]}</span>`) + `<div class="wide"><div class="wrap blocks">
-      <section class="block"><h2>Reports</h2>${list.length ? `<ul class="cards">${list.map((r, i) => `<li class="card game">
-        <div class="row between"><span class="kind">${r.player ? 'Player' : `League${DUELS ? ' or challenge' : ''}`}</span><span class="todo">${plural(r.people, 'report')}</span></div>
-        <h3>${safe(r.player ? r.username : r.name)}</h3>${r.about && !r.player ? `<p>${safe(r.about)}</p>` : ''}
-        <p class="soft">${safe(r.reasons.replaceAll(',', ', '))}</p><p class="soft">${r.player ? `In ${safe(r.name)}` : `Made by ${safe(r.owner)}`}</p>
-        <button data-act="${i}">${r.player ? 'Lock this account' : 'Keep off Discover'}</button><button class="quiet" data-ignore="${i}">Ignore</button>${owner && !r.player ? `<button class="plain" data-delete="${r.league}" data-name="${safe(r.name)}">Delete it</button>` : ''}</li>`).join('')}</ul>`
-      : '<p class="card empty">No reports. Anything players report will show up here.</p>'}</section>
-      ${owner ? `<section class="block"><h2>All leagues</h2><div class="card stack"><p>Only you can see this. If something is wrong, you can delete a league at any time, even after it starts. You can also bring a deleted one back.</p>
-        <form id="find" class="stack"><label>Name, invite code or creator<input name="q" autocomplete="off" autocapitalize="none" maxlength="60"></label><button class="quiet">Search</button></form>
-        <ul class="staff" id="found"></ul></div></section>` : ''}
-      <section class="block"><h2>Locked out</h2><div class="card">${locked.length ? names(locked, 'unlock', 'Unlock') : '<p>Nobody is locked out.</p>'}</div></section>
-      ${mine === 'owner' ? `<section class="block"><h2>Admins</h2><div class="card stack">
-        <p>Admins can answer reports and lock or unlock players. They can’t lock you, see emails or passwords, or add other admins.</p>
-        ${admins.length ? names(admins, 'remove', 'Remove') : ''}
-        <form id="add-admin" class="stack"><label>Their username<input name="username" autocomplete="off" autocapitalize="none" maxlength="20" required></label><button>Make admin</button></form></div></section>` : ''}</div></div>`;
-    if ($('#add-admin')) onSubmit('#add-admin', async ({ username }) => {
-      if (!await ask(`Make ${username.trim()} an admin?`, 'They can answer reports and lock players out of the site. Choose someone you trust. You can remove them any time.', 'Make admin')) return;
-      const added = await api('/admins', { username, on: true });
-      await show();
-      notice(`${added.username} is now an admin.`);
-    });
-    const drawFound = (all) => {
-      $('#found').innerHTML = all.map((l) => `<li class="row between"><span><strong>${safe(l.name)}</strong><span class="soft">${isDuel(l) ? 'One-on-one' : 'League'} by ${safe(l.owner)}, ${l.deleted ? `deleted by ${safe(l.deletedBy)} ${when(l.deleted)}`
-        : `${plural(l.members, 'player')}, ${l.amount ? naira(l.amount) + ' each' : 'free'}, ${l.over ? 'ended' : l.first <= Date.now() ? 'playing now' : 'starts ' + when(l.first)}`}</span></span>
-        ${l.deleted ? `<button class="quiet" data-restore="${l.id}" data-name="${safe(l.name)}">Bring back</button>` : `<button class="quiet" data-delete="${l.id}" data-name="${safe(l.name)}"${l.over ? ' data-over="1"' : ''}>Delete</button>`}</li>`).join('') || '<li class="soft">Nothing found.</li>';
-    };
-    if (owner) {
-      drawFound(found);
-      onSubmit('#find', async ({ q }) => drawFound(await api('/all-leagues?q=' + encodeURIComponent(q))));
-      page.onclick = (e) => {
-        const b = e.target.closest('[data-delete], [data-restore]');
-        if (!b) return;
-        attempt(b, async () => {
-          const back = !!b.dataset.restore, { name } = b.dataset;
-          if (!await ask(back ? `Bring back ${name}?` : `Delete ${name}?`, back ? 'Its players, predictions and table return.' + (MONEY ? ' Any stakes that were given back leave the players’ wallets again.' : '')
-            : `It disappears for everyone in it. ${!MONEY ? '' : b.dataset.over ? 'Winnings that were already paid stay where they are.' : 'Everyone gets their stake back.'} You can bring it back from here.`, back ? 'Bring it back' : 'Delete it')) return;
-          await api(`/leagues/${b.dataset.restore ?? b.dataset.delete}/${back ? 'restore' : 'delete'}`, {});
-          await show();
-          notice(back ? `${name} is back.` : `${name} was deleted.`);
-        });
-      };
-    }
-    const each = (name, action) => document.querySelectorAll(`[data-${name}]`).forEach((b) => { b.onclick = () => attempt(b, () => action(b.dataset[name])); });
-    each('remove', async (username) => {
-      if (!await ask(`Remove ${username} as an admin?`, 'They become an ordinary player again.', 'Remove')) return;
-      await api('/admins', { username, on: false });
-      await show();
-      notice('Done.');
-    });
-    each('unlock', async (username) => {
-      if (!await ask(`Unlock ${username}?`, 'They can log in again.', 'Unlock')) return;
-      await api('/unlock', { username });
-      await show();
-      notice('Done.');
-    });
-    const answer = (button, act) => attempt(button, async () => {
-      const r = list[act ? button.dataset.act : button.dataset.ignore];
-      if (act && !await ask(r.player ? `Lock ${r.username} out?` : `Keep ${r.name} off Discover?`,
-        r.player ? 'They will be logged out and can’t log in until an admin unlocks them.' : 'Its players can still use it, but strangers won’t find it.', r.player ? 'Lock account' : 'Keep it off')) return;
-      await api('/reports', { league: r.league, player: r.player, act });
-      await show();
-      notice('Done.');
-    });
-    document.querySelectorAll('[data-act]').forEach((b) => { b.onclick = () => answer(b, true); });
-    document.querySelectorAll('[data-ignore]').forEach((b) => { b.onclick = () => answer(b, false); });
-  };
-}
-
 function choose() {
   page.innerHTML = hero('What are you starting?', '') + `<div class="wide"><div class="wrap ways">
     <article class="way way-league"><h2>League</h2><p>For a group. Up to 100 players and one table.</p><a class="button light" href="#/new/league">Start a League</a></article>
@@ -1907,6 +1883,7 @@ async function show(moved = false) {
   }, opening ? 700 : 300);
   try {
     if (opening) { await begin(); drawNav(); }
+    countVisit(name, id);
     checkBell();
     let draw;
     if (name === 'join' && id) {
@@ -1916,18 +1893,21 @@ async function show(moved = false) {
     else if (name === 'result' && id) draw = await result(decodeURIComponent(id));
     else if (name === 'explore') { if (!me) saveNext(''); draw = await explore(); }
     else if (name === 'top') { if (!me) saveNext('/top'); draw = await national(id); }
-    else if (name === 'play') draw = gamePage;
+    else if (name === 'dashboard' || name === 'admin' || name === 'reports') {
+      if (name !== 'dashboard') return location.replace('#/dashboard/reports');
+      draw = await dashboard(id);
+    } else if (name === 'play') draw = gamePage;
     else if (name === 'signin-failed') throw new Error(`Signing in didn’t finish. Try again, or use your ${mail ? 'email' : 'username'} and password.`);
     else if (name === 'signin-exists') throw new Error('You already have an account with that email. Log in to it first, then connect this one on your Account page.');
     else if (name === 'forgot') draw = mail && id !== 'code' ? () => forgot() : useRecoveryCode;
     else if (name === 'signin-used') throw new Error('That account is already connected to another player.');
     else if (me) {
       if (savedInvite() || (!name && savedNext())) return await enter();
-      draw = await (name === 'league' ? league(id, extra) : name === 'account' ? myAccount() : name === 'wallet' && MONEY ? myWallet() : name === 'history' ? history() : name === 'notifications' ? notifications() : name === 'admin' || name === 'reports' ? adminPage() : name === 'player' && id ? player(id)
+      draw = await (name === 'league' ? league(id, extra) : name === 'account' ? myAccount() : name === 'wallet' && MONEY ? myWallet() : name === 'history' ? history() : name === 'notifications' ? notifications() : name === 'player' && id ? player(id)
         : name === 'new' ? (id || !DUELS ? create(id, extra) : choose) : home());
     } else if (name === 'username') draw = pickUsername;
     else if (name === 'email') draw = newcomerEmail;
-    else if (name === 'login' || name === 'signup' || ['new', 'league', 'account', 'wallet', 'history', 'notifications', 'admin', 'reports', 'player'].includes(name)) {
+    else if (name === 'login' || name === 'signup' || ['new', 'league', 'account', 'wallet', 'history', 'notifications', 'player'].includes(name)) {
       if (!['login', 'signup'].includes(name)) saveNext(location.hash.slice(1));
       const invite = savedInvite();
       const details = invite && await api('/invite/' + encodeURIComponent(invite)).catch(() => null);

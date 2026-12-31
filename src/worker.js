@@ -23,7 +23,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/') {
       return env.ADDRESS && url.origin !== env.ADDRESS
-        ? new Response(null, { status: 302, headers: { location: env.ADDRESS + '/', 'cache-control': 'no-store' } }) : env.ASSETS.fetch(request);
+        ? new Response(null, { status: 302, headers: { location: env.ADDRESS + '/' + (/^\?from=[a-z]{1,20}$/.exec(url.search)?.[0] ?? ''), 'cache-control': 'no-store' } }) : env.ASSETS.fetch(request);
     }
     return createApp({ db: openD1(env.DB), useSamples: !env.FOOTBALL_DATA_KEY, signIn: createSignIn(env), siteOwner: env.SITE_OWNER,
       mail: createMail(env), background: (work) => context.waitUntil(work) })(request);

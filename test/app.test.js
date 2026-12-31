@@ -84,7 +84,7 @@ test('same points: the page, the wallet and the trophies all follow exact scores
 function site(options = {}) {
   const db = openDatabase(':memory:');
   let now = Date.UTC(2027, 0, 1);
-  const app = createApp({ db, clock: () => now, fewest: 1, money: true, duels: true, ...options }); // most tests need only a match or two, and many check the play money and one-on-ones that are hidden now
+  const app = createApp({ db, clock: () => now, fewest: 1, money: true, duels: true, deskLogin: false, ...options }); // most tests need only a match or two, and many check the play money and one-on-ones that are hidden now
   const player = () => {
     const jar = {};
     return async (method, path, body, type = 'application/json') => {
@@ -1885,8 +1885,9 @@ test('phones keep every file the site needs, each with its newest fingerprint', 
   const read = (name) => readFile(new URL('../public/' + name, import.meta.url), 'utf8');
   const kept = Object.fromEntries([...(await read('sw.js')).matchAll(/'(\/[^']*)': '([0-9a-f]*)'/g)].map((m) => [m[1], m[2]]));
   for (const [path, print] of Object.entries(kept)) assert.equal(print, fingerprint(path === '/' ? 'index.html' : path.slice(1)), `${path} changed: run npm test again`);
+  // The dashboard (owner.js) needs the internet anyway, so players never download it.
   // Forgetting a file here would leave the site half-open without internet.
-  const needed = (await readdir(new URL('../public/', import.meta.url))).filter((f) => /\.(js|css|svg)$/.test(f) && f !== 'sw.js').map((f) => '/' + f);
+  const needed = (await readdir(new URL('../public/', import.meta.url))).filter((f) => /\.(js|css|svg)$/.test(f) && f !== 'sw.js' && f !== 'owner.js').map((f) => '/' + f);
   assert.deepEqual(needed.filter((f) => !kept[f]), []);
   assert.match(await read('app.js'), /navigator\.serviceWorker\.register\('\/sw\.js'\)/);
 });
@@ -2027,4 +2028,81 @@ test('levels grow with experience, and playing alone earns nothing', async () =>
   await tobi('POST', '/join', { code });
   await db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0 WHERE id = ?", matches[0].id);
   assert.equal(await level(), 2);
+});
+
+test('the dashboard has its own login, and the owner makes logins for admins', async () => {
+  const web = site({ siteOwner: 'boss', deskLogin: true }), key = 'a'.repeat(64), given = 'b'.repeat(64), own = 'c'.repeat(64);
+  const boss = web.player(), rude = web.player(), help = web.player();
+  await boss('POST', '/signup', { username: 'Boss', key });
+  await rude('POST', '/signup', { username: 'Rude', key });
+  const closed = ['/insights', '/reports', '/admins', '/all-leagues'];
+  for (const path of closed) assert.equal((await boss('GET', path)).status, 401, `${path} needs the dashboard login, even for the owner`);
+  assert.equal((await rude('POST', '/desk', { username: 'Rude', key })).status, 403, 'a player cannot open it');
+  assert.equal((await rude('POST', '/desk', { username: 'Boss', key: own })).status, 401, 'nor with a wrong password');
+  assert.equal((await boss('POST', '/desk', { username: 'Boss', key })).status, 200);
+  for (const path of closed) assert.equal((await boss('GET', path)).status, 200, path);
+
+  const make = { make: true, username: 'Helper', key: given, numbers: false };
+  assert.equal((await rude('POST', '/admins', make)).status, 401);
+  assert.equal((await boss('POST', '/admins', make)).status, 200);
+  assert.equal((await boss('POST', '/admins', make)).status, 400, 'the name is taken');
+  await help('POST', '/desk', { username: 'Helper', key: given });
+  assert.deepEqual((await help('GET', '/desk')).data, { username: 'Helper', role: 'admin', fresh: true, numbers: false, reports: 0 });
+  assert.equal((await help('GET', '/reports')).status, 403, 'they choose their own password first');
+  assert.equal((await help('POST', '/desk', { choose: true, key: given })).status, 400, 'a different one');
+  assert.equal((await help('POST', '/desk', { choose: true, key: own })).status, 200);
+  assert.equal((await help('GET', '/reports')).status, 200);
+  assert.equal((await web.player()('POST', '/desk', { username: 'Helper', key: given })).status, 401, 'the one they were given is gone');
+  assert.equal((await help('GET', '/insights')).status, 404, 'no numbers unless the owner says so');
+  for (const [method, path, body] of [['GET', '/admins'], ['GET', '/all-leagues'], ['POST', '/admins', { ...make, username: 'Friend' }], ['POST', '/admins', { username: 'Helper', on: true, numbers: true }]]) {
+    assert.equal((await help(method, path, body)).status, 404, `an admin cannot ${method} ${path}`);
+  }
+  await boss('POST', '/admins', { username: 'Helper', on: true, numbers: true });
+  const seen = (await help('GET', '/insights')).data;
+  assert.equal(seen.funnel.accounts, 2, 'a login made for helping is not a player');
+  assert.ok(!JSON.stringify(seen).includes('@') && !/password/.test(Object.keys(seen.people[0]).join()));
+
+  await boss('POST', '/admins', { reset: true, username: 'Helper', key: given });
+  assert.equal((await help('GET', '/reports')).status, 401, 'a new password logs them out');
+  await help('POST', '/desk', { username: 'Helper', key: given });
+  assert.equal((await help('GET', '/desk')).data.fresh, true);
+  await boss('POST', '/admins', { username: 'Helper', on: false });
+  assert.equal((await help('GET', '/desk')).data.role, null, 'removed at once');
+  assert.equal((await help('POST', '/desk', { username: 'Helper', key: given })).status, 401);
+  assert.equal((await help('POST', '/login', { username: 'Helper', key: given })).status, 401);
+
+  await boss('POST', '/admins', { username: 'Rude', on: true });
+  assert.equal((await boss('POST', '/admins', { reset: true, username: 'Rude', key: given })).status, 400, 'a player keeps their own password');
+  await rude('POST', '/desk', { username: 'Rude', key });
+  await boss('POST', '/admins', { username: 'Rude', on: false });
+  assert.equal((await rude('GET', '/reports')).status, 401);
+  assert.equal((await rude('GET', '/me')).data.username, 'Rude', 'still a player');
+  web.forward(13 * 3_600_000);
+  assert.equal((await boss('GET', '/insights')).status, 401, 'it asks for the password again after 12 hours');
+  await boss('POST', '/desk', { username: 'Boss', key });
+  await boss('POST', '/desk', { leave: true });
+  assert.equal((await boss('GET', '/insights')).status, 401);
+});
+
+test('visits are counted as totals only, and the advice comes from the numbers', async () => {
+  const web = site({ siteOwner: 'boss' }), key = 'a'.repeat(64), boss = web.player(), guest = web.player();
+  await boss('POST', '/signup', { username: 'Boss', key });
+  const start = { start: true, who: 'new', from: 'whatsapp', device: 'phone', page: 'front' };
+  await guest('POST', '/visit', start);
+  await guest('POST', '/visit', { page: 'explore' });
+  await guest('POST', '/visit', { ...start, who: undefined, from: '<script>', device: 'x', page: 'Ada was here' });
+  await boss('POST', '/visit', start); // people who run the site don't count
+  const rows = await web.db.all('SELECT kind, name, count FROM traffic ORDER BY kind, name');
+  assert.deepEqual(rows.map((r) => `${r.kind}:${r.name}=${r.count}`), ['device:computer=1', 'device:phone=1', 'from:other=1', 'from:whatsapp=1', 'hour:1=2', 'page:explore=1', 'page:front=1', 'people:new=1', 'visits:all=2']);
+  assert.deepEqual((await web.db.all('PRAGMA table_info(traffic)')).map((c) => c.name), ['day', 'kind', 'name', 'count'], 'nothing about who');
+  for (let i = 0; i < 40; i++) await guest('POST', '/visit', { page: 'play' });
+  assert.ok((await web.db.get("SELECT count FROM traffic WHERE name = 'play'")).count < 30, 'nobody can pump the numbers up quickly');
+
+  const { data } = await boss('GET', '/insights?days=7');
+  assert.equal(data.daily.length, 7);
+  assert.deepEqual([data.totals.visitors, data.totals.accounts], [[1, null], [1, 0]]);
+  assert.equal(data.daily.at(-1).visitors, 1);
+  assert.ok(data.advice.some((a) => a.title === 'Visitor numbers are still new'));
+  assert.equal((await boss('GET', '/insights?days=9999')).data.days, 28);
+  assert.equal((await guest('GET', '/insights')).status, 404);
 });

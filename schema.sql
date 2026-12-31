@@ -366,3 +366,23 @@ CREATE INDEX IF NOT EXISTS notices_league ON notices(league_id, type);
 
 -- Where to find each team's badge. See src/teams.js for the ones that don't arrive with the matches.
 CREATE TABLE IF NOT EXISTS badges (team TEXT PRIMARY KEY, url TEXT NOT NULL);
+
+-- How many visits each day (days since 1970, in Nigeria). Only totals, such as 'from' + 'whatsapp' = 12. Nothing here is about one person.
+CREATE TABLE IF NOT EXISTS traffic (
+  day INTEGER NOT NULL,
+  kind TEXT NOT NULL,                -- 'visits', 'people', 'from', 'device', 'country', 'hour', 'page' or 'trouble'
+  name TEXT NOT NULL,
+  count INTEGER NOT NULL,
+  PRIMARY KEY (day, kind, name)
+);
+
+-- Who is logged in to the dashboard. It is separate from being logged in as a player, and ends sooner.
+CREATE TABLE IF NOT EXISTS desks (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
+-- More about each admin. An admin from before this table existed has no row: they can't see the numbers.
+CREATE TABLE IF NOT EXISTS staff (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  made INTEGER NOT NULL,             -- 1 = the owner made this login for them, 0 = they are a player who was made an admin
+  fresh INTEGER NOT NULL,            -- 1 = they still have to choose their own password
+  numbers INTEGER NOT NULL,          -- 1 = they can see visitors and players
+  last INTEGER                       -- when they last logged in to the dashboard
+);
