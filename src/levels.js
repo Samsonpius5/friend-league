@@ -27,7 +27,7 @@ export async function careerOf(db, user) {
       WHERE x.user_id = ? AND COALESCE(i.kind, 'league') = 'league' AND (SELECT COUNT(*) FROM members WHERE league_id = x.league_id) >= 3
         AND EXISTS (SELECT 1 FROM predictions p WHERE p.league_id = x.league_id AND p.user_id = x.user_id)`, user),
     // Weekends of the National League with every match predicted.
-    db.get(`SELECT COUNT(*) n FROM national_rounds r JOIN national_points p ON p.period = 'week:' || r.friday AND p.user_id = ? WHERE p.played = 1`, user),
+    db.get(`SELECT COUNT(*) n FROM national_rounds r JOIN national_scores p ON p.period = 'week:' || r.friday AND p.user_id = ? WHERE p.played = 1`, user),
   ]);
   return { ...picks, leagues: leagues.n, won: leagues.won, weekends: weekends.n,
     ...levelOf(picks.matches * EARN.match + leagues.n * EARN.league + weekends.n * EARN.weekend) };

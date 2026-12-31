@@ -236,6 +236,7 @@ CREATE TABLE IF NOT EXISTS national_picks (
   PRIMARY KEY (user_id, match_id)
 );
 CREATE INDEX IF NOT EXISTS national_picks_match ON national_picks(match_id);
+-- Not used any more: it has no goals off. national_scores took its place before the first season's first match.
 CREATE TABLE IF NOT EXISTS national_points (
   period TEXT NOT NULL,              -- 'week:' and its Friday, or 'season:' and its number
   user_id INTEGER NOT NULL REFERENCES users(id),
@@ -247,6 +248,25 @@ CREATE TABLE IF NOT EXISTS national_points (
   PRIMARY KEY (period, user_id)
 );
 CREATE INDEX IF NOT EXISTS national_points_best ON national_points(period, points DESC, exact DESC, difference DESC, winner DESC);
+CREATE TABLE IF NOT EXISTS national_scores (
+  period TEXT NOT NULL,              -- 'week:' and its Friday, or 'season:' and its number
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  points INTEGER NOT NULL,
+  exact INTEGER NOT NULL,
+  difference INTEGER NOT NULL,
+  winner INTEGER NOT NULL,
+  off INTEGER NOT NULL,              -- goals off in all. Only used when everything above is equal, and fewer is better
+  played INTEGER NOT NULL,           -- a weekend: 1 if they predicted every match. A season: how many weekends they played
+  PRIMARY KEY (period, user_id)
+);
+CREATE INDEX IF NOT EXISTS national_scores_best ON national_scores(period, points DESC, exact DESC, difference DESC, winner DESC, off);
+-- Champions who said yes to having their name on the front page. No row means no.
+CREATE TABLE IF NOT EXISTS front_names (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  source TEXT NOT NULL,              -- the same as in trophies
+  time INTEGER NOT NULL,
+  PRIMARY KEY (user_id, source)
+);
 -- Everyone's place before the newest day of matches, to show who moved up or down.
 CREATE TABLE IF NOT EXISTS national_before (
   period TEXT NOT NULL,

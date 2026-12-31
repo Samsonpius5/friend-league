@@ -42,7 +42,7 @@ export function startGame(box) {
   // The keeper, then one more defender for every three goals, up to three.
   function players() {
     const pace = 1 + Math.min(goals, 14) * 0.09, swing = (speed, wide, start = 0) => W / 2 + Math.sin(clock * speed * pace + start) * wide;
-    return [{ x: swing(0.03, mouth() / 2 - 20), y: LINE + 24, r: 21, colour: '#ffcf33', keeper: true },
+    return [{ x: swing(0.03, mouth() / 2 - 20), y: LINE + 24, r: 21, colour: '#ffdc05', keeper: true },
       ...[[0.021, 0.36, 1, 0.46], [0.026, 0.3, 3, 0.62], [0.017, 0.4, 5, 0.36]].slice(0, Math.floor(goals / 3))
         .map(([speed, wide, start, down]) => ({ x: swing(speed, W * wide, start), y: H * down, r: 18, colour: '#ff5340' }))];
   }
@@ -158,7 +158,7 @@ export function startGame(box) {
   function draw() {
     const circle = (x, y, r) => { ink.beginPath(); ink.arc(x, y, r, 0, 7); };
     const light = ink.createRadialGradient(W * 0.75, 0, 0, W * 0.75, 0, H * 1.5), half = mouth() / 2, left = W / 2 - half;
-    light.addColorStop(0, '#1d4dff'); light.addColorStop(0.5, '#1233b8'); light.addColorStop(1, '#0a1433');
+    light.addColorStop(0, '#0037f5'); light.addColorStop(0.5, '#0012b5'); light.addColorStop(1, '#00056f');
     ink.fillStyle = light;
     ink.fillRect(0, 0, W, H);
     ink.strokeStyle = '#ffffff2b';
@@ -169,7 +169,7 @@ export function startGame(box) {
     ink.stroke();
     circle(W / 2, H + 10, 100); ink.stroke();
     // Net and posts
-    ink.fillStyle = flash > 0 ? '#ffcf3355' : '#ffffff14';
+    ink.fillStyle = flash > 0 ? '#ffdc0555' : '#ffffff14';
     ink.fillRect(left, 14, half * 2, LINE - 14);
     ink.strokeStyle = '#ffffff4d';
     ink.lineWidth = 1;
@@ -186,7 +186,7 @@ export function startGame(box) {
       if (p.keeper) for (const side of [-1, 1]) { circle(p.x + side * (p.r + 3), p.y + 3, 7); ink.fill(); }
       ink.fillStyle = p.colour;
       circle(p.x, p.y, p.r); ink.fill();
-      ink.fillStyle = ink.strokeStyle = '#0a1433';
+      ink.fillStyle = ink.strokeStyle = '#00056f';
       ink.lineWidth = 2.5;
       const look = Math.max(-3, Math.min(3, (ball.x - p.x) / 30)); // they watch the ball
       for (const side of [-6, 6]) { circle(p.x + side + look, p.y - 2, 2.6); ink.fill(); }
@@ -197,21 +197,21 @@ export function startGame(box) {
     // Ball
     ink.save();
     ink.translate(ball.x, ball.y);
-    ink.fillStyle = '#050a1f66';
+    ink.fillStyle = '#00033866';
     ink.beginPath(); ink.ellipse(3, 7, R, R * 0.92, 0, 0, 7); ink.fill();
     ink.fillStyle = '#fff';
     circle(0, 0, R); ink.fill(); ink.clip();
     ink.rotate(ball.turn);
     ink.scale(R / 47, R / 47);
     ink.translate(-50, -50);
-    ink.fillStyle = ink.strokeStyle = '#0a1433';
+    ink.fillStyle = ink.strokeStyle = '#00056f';
     ink.lineWidth = 3;
     ink.fill(shapes[0]); ink.stroke(shapes[1]); ink.fill(shapes[2]);
     ink.restore();
     if (flash > 0) {
-      ink.fillStyle = '#ffcf33';
+      ink.fillStyle = '#ffdc05';
       ink.textAlign = 'center';
-      ink.font = `900 ${Math.min(76, W / 5)}px "Segoe UI Variable Display", system-ui, "Segoe UI", Roboto, sans-serif`;
+      ink.font = `italic 700 ${Math.min(88, W / 4.4)}px "Barlow Condensed", Impact, sans-serif`;
       ink.fillText('GOAL!', W / 2, H * 0.55);
     }
   }

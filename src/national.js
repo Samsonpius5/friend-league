@@ -1,7 +1,8 @@
 // The Comeboard National League: every weekend, everyone predicts the same matches.
-// A season is 4 weekends, and a player's best 3 count. Nothing here is linked to friends' leagues or to money.
+// A season is 4 weekends, and a player's best 3 count. Whatever happened in the one left out, goals off too, doesn't count.
+// Nothing here is linked to friends' leagues or to money.
 import { COMPETITIONS } from './matches.js';
-import { COUNTS_NOW, COUNTS_SQL, dayOf, LIVE, rank, SCORE_SQL } from './scoring.js';
+import { COUNTS_NOW, COUNTS_SQL, dayOf, LIVE, MOST_OFF, rank, SCORE_SQL } from './scoring.js';
 
 const HOUR = 3_600_000, DAY = 24 * HOUR, WEEK = 7 * DAY;
 const START = Date.UTC(2027, 0, 1); // the Friday of season 1, weekend 1
@@ -53,7 +54,10 @@ async function makeRound(db, now) {
 // Every score counts, also while the match is being played, unless the match was moved to another week.
 const DONE = `${COUNTS_NOW} AND m.kickoff < n.friday + 4 * 86400000`;
 const RESULT = `CASE WHEN ${DONE} THEN m.home_score || '-' || m.away_score END`;
-const BETTER = 'points DESC, exact DESC, difference DESC, winner DESC';
+const BETTER = 'points DESC, exact DESC, difference DESC, winner DESC, off ASC';
+// The most goals off a weekend can give so far, which is what someone who predicted nothing gets. friday is where the weekend is.
+const ALL_MISSED = (friday) => `(SELECT COUNT(*) * ${MOST_OFF} FROM national_matches n JOIN matches m ON m.id = n.match_id WHERE n.friday = ${friday} AND ${DONE})`;
+const OFF_SAVED = `COALESCE(SUM(${MOST_OFF} - MIN(${MOST_OFF}, ABS(p.home - m.home_score) + ABS(p.away - m.away_score))), 0)`;
 const PLAYING = 'NOT EXISTS (SELECT 1 FROM suspended WHERE user_id = u.id)';
 
 export async function countPoints(db, now = Date.now()) {
@@ -66,21 +70,28 @@ export async function countPoints(db, now = Date.now()) {
 
   // A weekend is added up again whenever one of its scores is new, changed or taken back.
   const round = await db.get(`SELECT r.friday, r.season FROM national_matches n JOIN national_rounds r ON r.friday = n.friday JOIN matches m ON m.id = n.match_id
-    WHERE n.friday >= ? AND n.counted IS NOT ${RESULT} LIMIT 1`, now - 14 * DAY);
+    WHERE (n.friday >= ? AND n.counted IS NOT ${RESULT}) OR (n.friday >= ? AND n.counted IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM national_scores WHERE period = 'week:' || n.friday)
+      AND EXISTS (SELECT 1 FROM national_matches x JOIN national_picks p ON p.match_id = x.match_id WHERE x.friday = n.friday AND p.user_id NOT IN (SELECT user_id FROM suspended)))
+    ORDER BY n.friday LIMIT 1`, now - 14 * DAY, now - 40 * DAY); // the second part is for a weekend that was counted before goals off were
   if (!round) return;
   const add = (period, from, ...values) => [
-    ['DELETE FROM national_points WHERE period = ?', period],
-    [`INSERT INTO national_points (period, user_id, points, exact, difference, winner, played) ${from}`, period, ...values],
+    ['DELETE FROM national_scores WHERE period = ?', period],
+    [`INSERT INTO national_scores (period, user_id, points, exact, difference, winner, off, played) ${from}`, period, ...values],
   ];
   await db.batch([
-    ...add(`week:${round.friday}`, `SELECT ?, p.user_id, SUM(${SCORE_SQL}), ${COUNTS_SQL}, COUNT(*) >= (SELECT COUNT(*) FROM national_matches WHERE friday = ?)
+    ...add(`week:${round.friday}`, `SELECT ?, p.user_id, SUM(${SCORE_SQL}), ${COUNTS_SQL}, ${ALL_MISSED('?')} - ${OFF_SAVED}, COUNT(*) >= (SELECT COUNT(*) FROM national_matches WHERE friday = ?)
       FROM national_picks p JOIN (SELECT n.friday, n.match_id id, CASE WHEN ${DONE} THEN m.home_score END home_score, CASE WHEN ${DONE} THEN m.away_score END away_score
         FROM national_matches n JOIN matches m ON m.id = n.match_id WHERE n.friday = ?) m ON m.id = p.match_id
-      WHERE NOT EXISTS (SELECT 1 FROM suspended WHERE user_id = p.user_id) GROUP BY p.user_id`, round.friday, round.friday),
-    ...add(`season:${round.season}`, `SELECT ?, user_id, SUM(points), SUM(exact), SUM(difference), SUM(winner), MAX(weeks) FROM (
-        SELECT w.*, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY ${BETTER}) n, COUNT(*) OVER (PARTITION BY user_id) weeks
-        FROM national_rounds r JOIN national_points w ON w.period = 'week:' || r.friday WHERE r.season = ?)
-      WHERE n <= ${BEST} GROUP BY user_id`, round.season),
+      WHERE NOT EXISTS (SELECT 1 FROM suspended WHERE user_id = p.user_id) GROUP BY p.user_id`, round.friday, round.friday, round.friday),
+    // Every weekend is there for everyone who played in the season. One they skipped has no points and every match missed.
+    ...add(`season:${round.season}`, `SELECT ?, user_id, SUM(points), SUM(exact), SUM(difference), SUM(winner), SUM(off), MAX(weeks) FROM (
+        SELECT a.*, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY ${BETTER}) n, SUM(came) OVER (PARTITION BY user_id) weeks FROM (
+          SELECT u.user_id, COALESCE(w.points, 0) points, COALESCE(w.exact, 0) exact, COALESCE(w.difference, 0) difference, COALESCE(w.winner, 0) winner,
+            COALESCE(w.off, ${ALL_MISSED('r.friday')}) off, w.user_id IS NOT NULL came
+          FROM national_rounds r CROSS JOIN (SELECT DISTINCT s.user_id FROM national_scores s JOIN national_rounds o ON s.period = 'week:' || o.friday WHERE o.season = ?) u
+            LEFT JOIN national_scores w ON w.period = 'week:' || r.friday AND w.user_id = u.user_id WHERE r.season = ?) a)
+      WHERE n <= ${BEST} GROUP BY user_id`, round.season, round.season),
     [`UPDATE national_matches AS n SET counted = (SELECT ${RESULT} FROM matches m WHERE m.id = n.match_id) WHERE friday = ?`, round.friday],
   ]);
 }
@@ -94,7 +105,7 @@ async function rememberPlaces(db, now) {
   if ((await db.get("SELECT value FROM settings WHERE name = 'national-day'"))?.value === day) return;
   await db.batch([
     ['DELETE FROM national_before'],
-    [`INSERT INTO national_before SELECT n.period, n.user_id, ROW_NUMBER() OVER (PARTITION BY n.period ORDER BY ${BETTER}, u.username) FROM national_points n JOIN users u ON u.id = n.user_id
+    [`INSERT INTO national_before SELECT n.period, n.user_id, ROW_NUMBER() OVER (PARTITION BY n.period ORDER BY ${BETTER}, u.username) FROM national_scores n JOIN users u ON u.id = n.user_id
       WHERE n.period IN (?, ?) AND ${PLAYING}`, `week:${last.friday}`, `season:${last.season}`],
     ["INSERT INTO settings VALUES ('national-day', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value", day],
   ]);
@@ -108,41 +119,41 @@ async function endSeason(db, now) {
   if (season < 1 || Number(done?.value ?? 0) >= season) return;
   await db.batch([
     ["INSERT INTO settings VALUES ('national-season', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value", String(season)],
-    [`INSERT INTO national_finishes SELECT ?, user_id, RANK() OVER (ORDER BY ${BETTER}), COUNT(*) OVER () FROM national_points WHERE period = ? ON CONFLICT DO NOTHING`, season, `season:${season}`],
-    [`INSERT INTO trophies SELECT f.user_id, 'national:' || f.season, f.position, 'Season ' || f.season, ? FROM national_finishes f JOIN national_points p ON p.period = 'season:' || f.season AND p.user_id = f.user_id
+    [`INSERT INTO national_finishes SELECT ?, user_id, RANK() OVER (ORDER BY ${BETTER}), COUNT(*) OVER () FROM national_scores WHERE period = ? ON CONFLICT DO NOTHING`, season, `season:${season}`],
+    [`INSERT INTO trophies SELECT f.user_id, 'national:' || f.season, f.position, 'Season ' || f.season, ? FROM national_finishes f JOIN national_scores p ON p.period = 'season:' || f.season AND p.user_id = f.user_id
       WHERE f.season = ? AND f.position <= 3 AND f.players >= ${MIN_FOR_TROPHIES} AND p.points > 0 ON CONFLICT DO NOTHING`, now, season],
-    [`INSERT INTO trophy_stories SELECT f.user_id, 'national:' || f.season, f.players, p.points, NULL FROM national_finishes f JOIN national_points p ON p.period = 'season:' || f.season AND p.user_id = f.user_id
+    [`INSERT INTO trophy_stories SELECT f.user_id, 'national:' || f.season, f.players, p.points, NULL FROM national_finishes f JOIN national_scores p ON p.period = 'season:' || f.season AND p.user_id = f.user_id
       JOIN trophies t ON t.user_id = f.user_id AND t.source = 'national:' || f.season WHERE f.season = ? ON CONFLICT DO NOTHING`, season],
   ]);
 }
 
 // One player's place in a weekend or a season, or null.
 export async function standing(db, period, user) {
-  const p = user && await db.get('SELECT points, exact, difference, winner, played FROM national_points WHERE period = ? AND user_id = ?', period, user);
+  const p = user && await db.get('SELECT points, exact, difference, winner, off, played FROM national_scores WHERE period = ? AND user_id = ?', period, user);
   if (!p) return null;
-  const mine = [p.points, p.exact, p.difference, p.winner];
+  const mine = [p.points, p.exact, p.difference, p.winner, -p.off]; // fewer goals off is better
   // level: how many are equal on everything but come before this player A to Z.
-  const { n, above, level } = await db.get(`SELECT COUNT(*) n, SUM((n.points, n.exact, n.difference, n.winner) > (?, ?, ?, ?)) above,
-      SUM((n.points, n.exact, n.difference, n.winner) = (?, ?, ?, ?) AND u.username < (SELECT username FROM users WHERE id = ?)) level
-    FROM national_points n JOIN users u ON u.id = n.user_id WHERE n.period = ? AND ${PLAYING}`, ...mine, ...mine, user, period);
-  return { position: (above ?? 0) + 1, spot: (above ?? 0) + (level ?? 0) + 1, players: n, points: p.points, exact: p.exact, difference: p.difference, winner: p.winner, played: p.played };
+  const { n, above, level } = await db.get(`SELECT COUNT(*) n, SUM((n.points, n.exact, n.difference, n.winner, -n.off) > (?, ?, ?, ?, ?)) above,
+      SUM((n.points, n.exact, n.difference, n.winner, -n.off) = (?, ?, ?, ?, ?) AND u.username < (SELECT username FROM users WHERE id = ?)) level
+    FROM national_scores n JOIN users u ON u.id = n.user_id WHERE n.period = ? AND ${PLAYING}`, ...mine, ...mine, user, period);
+  return { position: (above ?? 0) + 1, spot: (above ?? 0) + (level ?? 0) + 1, players: n, points: p.points, exact: p.exact, difference: p.difference, winner: p.winner, off: p.off, played: p.played };
 }
 
 async function table(db, period, user, listed) {
-  const list = rank(await db.all(`SELECT u.id, u.username, p.points, p.exact, p.difference, p.winner, b.position before FROM national_points p JOIN users u ON u.id = p.user_id
+  const list = rank(await db.all(`SELECT u.id, u.username, p.points, p.exact, p.difference, p.winner, p.off, -p.off near, b.position before FROM national_scores p JOIN users u ON u.id = p.user_id
     LEFT JOIN national_before b ON b.period = p.period AND b.user_id = p.user_id
-    WHERE p.period = ? AND ${PLAYING} ORDER BY p.points DESC, p.exact DESC, p.difference DESC, p.winner DESC, u.username LIMIT ${listed}`, period));
+    WHERE p.period = ? AND ${PLAYING} ORDER BY p.points DESC, p.exact DESC, p.difference DESC, p.winner DESC, p.off, u.username LIMIT ${listed}`, period));
   const you = await standing(db, period, user), before = you && await db.get('SELECT position FROM national_before WHERE period = ? AND user_id = ?', period, user);
   const moved = (was, spot) => (was ? was - spot : null);
-  return { list: list.map((p) => ({ username: p.username, position: p.position, spot: p.spot, points: p.points, exact: p.exact, difference: p.difference, winner: p.winner, moved: moved(p.before, p.spot), you: p.id === user })),
+  return { list: list.map((p) => ({ username: p.username, position: p.position, spot: p.spot, points: p.points, exact: p.exact, difference: p.difference, winner: p.winner, off: p.off, moved: moved(p.before, p.spot), you: p.id === user })),
     you: you && { ...you, moved: moved(before?.position, you.spot) } };
 }
 
 const POSSIBLE = ['TIMED', 'SCHEDULED'];
 // The newest season that is over: who came first, for the celebration. Null until a season had enough players.
 async function lastSeason(db, user) {
-  const top = await db.all(`SELECT f.season, f.position, f.players, u.id, u.username, p.points, p.exact, p.difference, p.winner FROM national_finishes f JOIN users u ON u.id = f.user_id
-    JOIN national_points p ON p.period = 'season:' || f.season AND p.user_id = f.user_id JOIN trophies t ON t.user_id = f.user_id AND t.source = 'national:' || f.season
+  const top = await db.all(`SELECT f.season, f.position, f.players, u.id, u.username, p.points, p.exact, p.difference, p.winner, p.off FROM national_finishes f JOIN users u ON u.id = f.user_id
+    JOIN national_scores p ON p.period = 'season:' || f.season AND p.user_id = f.user_id JOIN trophies t ON t.user_id = f.user_id AND t.source = 'national:' || f.season
     WHERE f.season = (SELECT MAX(season) FROM national_finishes) ORDER BY f.position, u.username LIMIT 5`);
   if (!top.length) return null;
   return { season: top[0].season, players: top[0].players, table: top.map(({ id, season, players, ...p }, i) => ({ ...p, spot: i + 1, you: id === user })) };

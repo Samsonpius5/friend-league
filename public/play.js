@@ -79,7 +79,7 @@ export function play(name) {
 const buzz = (ms) => { if (on && !MOUSE.matches && allowed()) navigator.vibrate?.(ms); };
 
 // CONFETTI. Bursts from where someone last pressed.
-const COLOURS = ['#ffcf33', '#1d4dff', '#ff5340', '#7de0c3', '#ffffff'];
+const COLOURS = ['#ffdc05', '#0037f5', '#ff5340', '#7de0c3', '#ffffff'];
 let press = null, sheet = null, bits = [];
 function confetti(count, place) {
   if (CALM.matches || document.hidden) return;
@@ -148,7 +148,7 @@ const bump = (x, size = 1.18) => { if (x && !CALM.matches) x.animate([{ scale: 1
 // THE BALL. It lies on the blue pitch on a computer, and rolls away when the mouse runs into it.
 export const BALL_LINES = ['M50 33l16 12-6 19H40l-6-19z', 'M50 33V14M66 45l18-7M60 64l12 16M40 64L28 80M34 45l-18-7',
   'M36 0h28l-3 11-11 6-11-6zM103 26l-9 26-10-6-3-12 9-10zM88 92l-24 12-1-14 9-10 12 1zM12 92l24 12 1-14-9-10-12 1zM-3 26l9 26 10-6 3-12-9-10z'];
-const BALL = `<svg viewBox="0 0 100 100" aria-hidden="true"><defs><clipPath id="ball-edge"><circle cx="50" cy="50" r="47"/></clipPath></defs><circle cx="50" cy="50" r="47" fill="#fff"/><g clip-path="url(#ball-edge)" fill="#0a1433" stroke="#0a1433" stroke-width="3" stroke-linejoin="round"><path d="${BALL_LINES[0]}"/><path d="${BALL_LINES[1]}" fill="none"/><path d="${BALL_LINES[2]}"/></g><circle cx="50" cy="50" r="47" fill="none" stroke="#c5d0f2" stroke-width="2"/></svg>`;
+const BALL = `<svg viewBox="0 0 100 100" aria-hidden="true"><defs><clipPath id="ball-edge"><circle cx="50" cy="50" r="47"/></clipPath></defs><circle cx="50" cy="50" r="47" fill="#fff"/><g clip-path="url(#ball-edge)" fill="#00056f" stroke="#00056f" stroke-width="3" stroke-linejoin="round"><path d="${BALL_LINES[0]}"/><path d="${BALL_LINES[1]}" fill="none"/><path d="${BALL_LINES[2]}"/></g><circle cx="50" cy="50" r="47" fill="none" stroke="#c5d0f2" stroke-width="2"/></svg>`;
 const R = 21;
 const ball = { box: null, el: null, x: 0.5, y: 0.5, from: 0, to: 0, vx: 0, vy: 0, turn: 0, rolling: false };
 function placeBall() {

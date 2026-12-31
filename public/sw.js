@@ -2,8 +2,9 @@
 
 // The site's own files, with a fingerprint of each one. scripts/stamp.js writes the fingerprints. Nothing about a player is kept here.
 const FILES = {
-  '/': 'a3042f387d1c6c96', '/style.css': '282a85884a29d3cd', '/app.js': '14f3d591484f30ca', '/words.js': '58d5e1d4a5ed512b', '/game.js': 'e42748bc5d78ffb9', '/play.js': '295046c864ec0a11', '/card.js': 'af3963fb44a0ed00', '/password.js': '79500b3dd30eee5b',
-  '/manifest.json': 'dca65ae4cab76918', '/logo.svg': 'a20f7386fc7658d4', '/icon.svg': '73ea4111752859a7', '/pitch.svg': 'd4e7481c85f91f9c', '/icon-180.png': '87dcb5c32f91d620', '/icon-512.png': '46c9843e73423e3f',
+  '/': 'f4ce91ac0fb0327f', '/style.css': '490f10d030304a13', '/app.js': '4ced130f4a379eb5', '/words.js': 'c0338addba3fdad9', '/game.js': 'd015bd631143fcef', '/play.js': 'e0369871108faaf8', '/card.js': '445f0d8afe9df0cc', '/password.js': '79500b3dd30eee5b',
+  '/manifest.json': '663de207c6b98caf', '/logo-wide.svg': '1607bda248bb68cf', '/logo-symbol.svg': 'ccf97f50ca3f0e3d', '/fonts/barlow-condensed-bold.woff2': '785c420c896bdf91', '/fonts/barlow-condensed-bold-italic.woff2': '2c9331da16038635', '/fonts/dm-sans-regular.woff2': 'de6d7edb27175c67',
+  '/fonts/dm-sans-bold.woff2': '03cc6dcae019b442', '/fonts/dm-mono-regular.woff2': 'a6ae6eed82e693ae', '/logo.svg': '027189d3aec3a794', '/icon.svg': '783f05e925877577', '/pitch.svg': 'd4e7481c85f91f9c', '/icon-180.png': '45a1dea6a9563dc4', '/icon-512.png': 'df3673b032e07f2a',
 };
 const COPY = 'site-' + Object.values(FILES).join('');
 // While someone changes the site on their own computer, always show the newest files.

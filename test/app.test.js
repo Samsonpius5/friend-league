@@ -1113,8 +1113,124 @@ test('the tie guide says what the scoring really does', () => {
   assert.equal(MOST_OFF, 10);
   assert.match(tieGuide(), new RegExp(`<b>${MOST_OFF} off</b>`));
   assert.equal(MOST_OFF - near({ home: 2, away: 1 }, { home: 0, away: 2 }), 3, 'the example in the guide');
-  assert.ok(!/off/i.test(tieGuide({ closest: false })), 'older leagues and the National League have no goals off');
+  assert.ok(!/off/i.test(tieGuide({ closest: false })), 'older leagues have no goals off');
+  assert.match(tieGuide({ season: true }), /best 3 weekends/, 'the National League says what happens to the weekend that is left out');
   assert.match(tieGuide({ duel: true }), /a draw/);
+});
+
+// Runs a real league through the site and gives back its final table. scores: what each player said for each match, or null for a miss.
+async function played(results, scores) {
+  const web = site(), names = Object.keys(scores), all = names.map(() => web.player()), key = 'a'.repeat(64);
+  for (const [i, p] of all.entries()) await p('POST', '/signup', { username: names[i], key });
+  await web.db.run('DELETE FROM matches');
+  const kick = Date.UTC(2027, 0, 1) + 5 * 3_600_000;
+  for (let i = 0; i < results.length; i++) await web.db.run(`INSERT INTO matches VALUES (?, 'Premier League', ?, ?, ?, 'TIMED', NULL, NULL, 1)`, 'm' + i, 'Home' + i, 'Away' + i, kick + i);
+  const { id } = (await all[0]('POST', '/leagues', { name: 'Off test', matches: results.map((_, i) => 'm' + i), public: false, most: 10 })).data;
+  const { code } = (await all[0]('GET', `/leagues/${id}`)).data;
+  for (const p of all.slice(1)) await p('POST', '/join', { code });
+  for (const [i, p] of all.entries()) {
+    const predictions = scores[names[i]].flatMap((x, m) => (x ? [{ match: 'm' + m, home: x[0], away: x[1] }] : []));
+    if (predictions.length) assert.equal((await p('POST', `/leagues/${id}/predictions`, { predictions })).data.saved, predictions.length);
+  }
+  web.forward(6 * 3_600_000);
+  for (const [i, r] of results.entries()) if (r) await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = ?, away_score = ? WHERE id = ?", ...r, 'm' + i);
+    else await web.db.run("UPDATE matches SET status = 'CANCELLED' WHERE id = ?", 'm' + i);
+  return (await all[0]('GET', `/leagues/${id}`)).data.table.map((p) => ({ name: p.username, position: p.position, points: p.points, counts: [p.exact, p.difference, p.winner], off: p.off }));
+}
+
+test('goals off: the examples in the brand book and the brief', async () => {
+  const offs = (table) => Object.fromEntries(table.map((p) => [p.name, p.off])), points = (table) => Object.fromEntries(table.map((p) => [p.name, p.points]));
+  const zero = Array(4).fill([0, 0]), four = Array(4).fill([1, 0]); // everyone is wrong by the same amount: 0-0 when it ended 1-0
+  // Ada said 2-1 and it ended 0-2: 2 goals off for one team and 1 for the other. Tobi missed it: exactly 10 off and no points.
+  const book = await played([...four, [0, 2]], { Ada: [...zero, [2, 1]], Tobi: [...zero, null] });
+  assert.deepEqual([offs(book), points(book)], [{ Ada: 7, Tobi: 14 }, { Ada: 0, Tobi: 0 }], 'both were on 4 off');
+  assert.deepEqual(book.map((p) => [p.name, p.position]), [['Ada', 1], ['Tobi', 2]], 'fewer goals off is higher');
+
+  // Level on 15 points, exact scores, goal differences and right winners. Only goals off can split them.
+  const five = await played([[2, 1], [3, 1], [0, 0], [1, 2], [2, 0]], { Tobi: [[2, 1], [2, 0], [2, 2], [0, 1], [3, 0]], Ada: [[2, 1], [2, 0], [1, 1], [0, 1], [1, 0]] });
+  assert.deepEqual(five, [{ name: 'Ada', position: 1, points: 15, counts: [1, 3, 1], off: 7 }, { name: 'Tobi', position: 2, points: 15, counts: [1, 3, 1], off: 9 }]);
+
+  // Ten matches, and one more that was called off: nobody is off for that one, whether they predicted it or not.
+  const ten = await played([...Array(10).fill([1, 0]), null], { Ada: [...Array(9).fill([0, 0]), null, [4, 4]], Tobi: [...Array(10).fill([0, 1]), null], Kemi: Array(11).fill(null) });
+  assert.deepEqual(offs(ten), { Ada: 19, Tobi: 20, Kemi: 100 });
+  assert.deepEqual(ten.map((p) => p.name), ['Ada', 'Tobi', 'Kemi']);
+
+  // Saying 0-0 is a real prediction, not a missed one. And the same goals off leaves a tie.
+  const nil = await played([[0, 0], [1, 1], [1, 0], [1, 0], [1, 0]], { Ada: Array(5).fill([0, 0]), Tobi: Array(5).fill([0, 0]), Kemi: Array(5).fill(null) });
+  assert.deepEqual(nil.map((p) => [p.name, p.position, p.points, p.off]), [['Ada', 1, 8, 5], ['Tobi', 1, 8, 5], ['Kemi', 3, 0, 50]]);
+});
+
+test('goals off never beats points, exact scores, goal differences or right winners', () => {
+  const p = (username, points, exact, difference, winner, off) => ({ username, points, exact, difference, winner, near: -off });
+  for (const [better, worse, why] of [[[6, 0, 1, 3], [5, 1, 0, 0], 'points'], [[6, 1, 0, 1], [6, 0, 2, 0], 'exact scores'], [[6, 0, 2, 0], [6, 0, 1, 3], 'goal differences'], [[6, 0, 1, 3], [6, 0, 1, 2], 'right winners']]) {
+    assert.equal(rank([p('Close', ...worse, 0), p('Far', ...better, 100)])[0].username, 'Far', why);
+  }
+  assert.deepEqual(rank([p('A', 3, 0, 1, 0, 9), p('B', 3, 0, 1, 0, 7), p('C', 3, 0, 1, 0, 9)]).map((x) => x.username + x.position), ['B1', 'A2', 'C2']);
+});
+
+test('the National League: goals off settle a tie, and the weekend left out takes its goals off with it', async () => {
+  const web = site(), H = 3_600_000, D = 24 * H, first = Date.UTC(2027, 0, 1), names = ['Ada', 'Tobi', 'Kemi', 'Bola'];
+  const all = Object.fromEntries(names.map((n) => [n, web.player()]));
+  for (const n of names) await all[n]('POST', '/signup', { username: n, key: 'a'.repeat(64) });
+  await web.db.run('DELETE FROM matches');
+  const kick = (w, i) => first + w * 7 * D + D + (12 + i) * H;
+  for (let w = 0; w < 4; w++) for (let i = 0; i < 5; i++) await web.db.run(`INSERT INTO matches VALUES (?, 'Premier League', ?, ?, ?, 'TIMED', NULL, NULL, 0)`, `w${w}-${i}`, 'H' + i, 'A' + i, kick(w, i));
+  let now = first;
+  const at = (time) => { web.forward(time - now); now = time; }, see = async () => (await all.Ada('GET', '/national')).data;
+  // What everyone says for every match of each weekend. Every match ends 1-0, so all of these are wrong winners with no points.
+  const said = { Ada: [[0, 0], [0, 0], [0, 0], [0, 4]], Tobi: [[0, 1], [0, 0], [0, 0], [0, 0]], Kemi: [[0, 0], [0, 0], null, null], Bola: [null, [0, 0], [0, 0], [0, 0]] };
+  const table = (part) => part.list.map((p) => [p.username, p.position, p.points, p.off]);
+  for (let w = 0; w < 4; w++) {
+    at(first + w * 7 * D - (w ? D : 0));
+    await runNational(web.db, now);
+    for (const n of names) if (said[n][w]) await all[n]('POST', '/national', { predictions: [0, 1, 2, 3, 4].map((i) => ({ match: `w${w}-${i}`, home: said[n][w][0], away: said[n][w][1] })) });
+    at(kick(w, 4) + 2 * H);
+    await web.db.run(`UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0 WHERE id LIKE 'w${w}-%'`);
+    await runNational(web.db, now);
+    if (w === 0) assert.deepEqual(table((await see()).weekend), [['Ada', 1, 0, 5], ['Kemi', 1, 0, 5], ['Tobi', 3, 0, 10]]);
+    if (w === 1) assert.deepEqual(table((await see()).all), [['Ada', 1, 0, 10], ['Kemi', 1, 0, 10], ['Tobi', 3, 0, 15], ['Bola', 4, 0, 55]], 'a missed weekend is 10 off a match until one is left out');
+  }
+  // Ada's worst weekend (25 off) and Tobi's (10) are left out, and so is the one Bola missed (50). Kemi missed two, so one of them still counts.
+  const page = await see();
+  assert.deepEqual(table(page.all), [['Ada', 1, 0, 15], ['Bola', 1, 0, 15], ['Tobi', 1, 0, 15], ['Kemi', 4, 0, 60]]);
+  const { standing } = await import('../src/national.js'), id = async (n) => (await web.db.get('SELECT id FROM users WHERE username = ?', n)).id;
+  const place = async (n) => { const x = await standing(web.db, 'season:1', await id(n)); return [x.position, x.spot, x.off, x.played]; };
+  assert.deepEqual([await place('Tobi'), await place('Kemi')], [[1, 3, 15, 4], [4, 4, 60, 2]], 'one player’s own place agrees with the table');
+
+  // A weekend that was counted before goals off were kept is counted again by itself.
+  await web.db.run("DELETE FROM national_scores");
+  for (let i = 0; i < 4; i++) await runNational(web.db, now);
+  assert.deepEqual(table((await see()).all), table(page.all));
+});
+
+test('the front page only shows champions who said yes, and never a private league', async () => {
+  const web = site(), key = 'a'.repeat(64), names = ['Ada', 'Tobi', 'Kemi'], all = names.map(() => web.player()), guest = web.player();
+  for (const [i, p] of all.entries()) await p('POST', '/signup', { username: names[i], key });
+  const make = async (name, isPublic) => {
+    const matches = (await all[0]('GET', '/matches')).data.slice(0, 5).map((m) => m.id);
+    const { id } = (await all[0]('POST', '/leagues', { name, matches, public: isPublic, most: 10 })).data, { code } = (await all[0]('GET', `/leagues/${id}`)).data;
+    for (const p of all.slice(1)) await p('POST', '/join', { code });
+    for (const [i, p] of all.entries()) await p('POST', `/leagues/${id}/predictions`, { predictions: matches.map((match) => ({ match, home: i ? 0 : 2, away: i })) });
+    return { id, matches };
+  };
+  const open = await make('Sunday Ballers', true), closed = await make('Secret Ballers', false);
+  web.forward(10 * 86_400_000);
+  for (const m of new Set([...open.matches, ...closed.matches])) await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0 WHERE id = ?", m);
+  const front = async () => (await guest('GET', '/champions')).data, league = async (p, l) => (await p('GET', `/leagues/${l.id}`)).data.front;
+  assert.equal(await league(all[0], open), null, 'not before the trophy is given');
+  await giveTrophies(web.db, Date.UTC(2027, 0, 11));
+  assert.deepEqual([await league(all[0], open), await league(all[0], closed), await league(all[1], open)], [false, null, null]);
+  assert.deepEqual(await front(), [], 'nobody is there until they say yes');
+  const say = (p, l, show) => p('POST', '/champions', { source: `league:${l.id}`, show });
+  assert.deepEqual([(await say(guest, open, true)).status, (await say(all[1], open, true)).status, (await say(all[0], closed, true)).status], [401, 400, 400]);
+  assert.equal((await say(all[0], open, true)).status, 200);
+  assert.deepEqual(await front(), [{ username: 'Ada', name: 'Sunday Ballers', points: 25, players: 3, kind: 'league' }]);
+  assert.equal(await league(all[0], open), true);
+  await say(all[0], open, false);
+  assert.deepEqual(await front(), []);
+  await say(all[0], open, true);
+  await all[0]('POST', '/delete-account', { key });
+  assert.deepEqual(await front(), [], 'someone who leaves the site leaves the front page');
 });
 
 test('with money switched off, everything is free and nothing about money is sent', async () => {
@@ -1846,16 +1962,16 @@ test('the National League: secret scores, best 3 of 4 weekends, and trophies at 
   await runNational(web.db, now);
   page = await see();
   assert.deepEqual(page.weekend.list.map((p) => [p.position, p.username, p.points]), [[1, 'Player0', 30], [2, 'Player1', 18], [3, 'Player3', 1], [4, 'Player2', 0]]);
-  assert.deepEqual([page.weekend.you, page.matches[0].mine.points], [{ position: 1, spot: 1, players: 4, points: 30, exact: 6, difference: 0, winner: 0, played: 1, moved: null }, 5]);
+  assert.deepEqual([page.weekend.you, page.matches[0].mine.points], [{ position: 1, spot: 1, players: 4, points: 30, exact: 6, difference: 0, winner: 0, off: 0, played: 1, moved: null }, 5]);
   assert.deepEqual((await see(kemi)).weekend.you.position, 4);
   // Two people equal on everything: different numbers in the list and on their own strip, the same place.
-  const { id: twin } = await web.db.get("SELECT id FROM users WHERE username = 'Player1'"), before = await web.db.get('SELECT * FROM national_points WHERE user_id = ? AND period = ?', twin, `week:${page.friday}`);
-  await web.db.run('UPDATE national_points SET points = 30, exact = 6, difference = 0, winner = 0 WHERE user_id = ? AND period = ?', twin, before.period);
+  const { id: twin } = await web.db.get("SELECT id FROM users WHERE username = 'Player1'"), before = await web.db.get('SELECT * FROM national_scores WHERE user_id = ? AND period = ?', twin, `week:${page.friday}`);
+  await web.db.run('UPDATE national_scores SET points = 30, exact = 6, difference = 0, winner = 0, off = 0 WHERE user_id = ? AND period = ?', twin, before.period);
   const tied = (await see()).weekend;
   assert.deepEqual(tied.list.map((p) => [p.spot, p.position, p.username]), [[1, 1, 'Player0'], [2, 1, 'Player1'], [3, 3, 'Player3'], [4, 4, 'Player2']]);
   const { standing } = await import('../src/national.js');
   assert.deepEqual((({ position, spot }) => [position, spot])(await standing(web.db, before.period, twin)), [1, 2]);
-  await web.db.run('UPDATE national_points SET points = ?, exact = ?, difference = ?, winner = ? WHERE user_id = ? AND period = ?', before.points, before.exact, before.difference, before.winner, twin, before.period);
+  await web.db.run('UPDATE national_scores SET points = ?, exact = ?, difference = ?, winner = ?, off = ? WHERE user_id = ? AND period = ?', before.points, before.exact, before.difference, before.winner, before.off, twin, before.period);
 
   // Three more weekends. Player1 misses none, and their worst one is left out. A match moved to another week doesn't count.
   for (const [w, mine, theirs] of [[1, [0, 0], [2, 0]], [2, [2, 0], [2, 0]], [3, [2, 0], [0, 3]]]) {
@@ -1895,7 +2011,7 @@ test('the National League: secret scores, best 3 of 4 weekends, and trophies at 
 
   // Someone who deletes their account leaves the public list.
   await tobi('POST', '/delete-account', { key: 'a'.repeat(64) });
-  assert.equal((await web.db.get("SELECT COUNT(*) n FROM national_points p JOIN users u ON u.id = p.user_id WHERE u.username LIKE 'deleted-%'")).n, 0);
+  assert.equal((await web.db.get("SELECT COUNT(*) n FROM national_scores p JOIN users u ON u.id = p.user_id WHERE u.username LIKE 'deleted-%'")).n, 0);
 });
 
 test('levels grow with experience, and playing alone earns nothing', async () => {

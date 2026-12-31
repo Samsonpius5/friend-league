@@ -6,8 +6,12 @@ export const MONEY = false;
 // One-on-one ("Challenge your friend"). false hides it, so Comeboard is all about leagues. It belongs with money, so true brings it back.
 export const DUELS = false;
 
-export const headline = 'Prove you know ball.';
-export const intro = `Predict football scores with your friends. ${DUELS ? 'Play in a league or face one person, and see' : 'Start a league, watch the table move and see'} who really gets it right. It’s free.`;
+// The site's own address, for pictures and links that people share.
+export const ADDRESS = 'comeboardng.com';
+export const headline = 'If e sure for you, come board!'; // the signature line. It never changes
+export const shout = 'Everybody sabi ball for group chat. Make we see who sabi am pass.';
+export const intro = 'Predict football scores with your friends, climb the league table and earn bragging rights. It’s free.';
+export const afterSignup = 'Once you’re in, you can start or join a league, predict scores and climb the table. It’s free.';
 
 export const about = `<section class="block"><h2>Choose Your ${DUELS ? 'Challenge' : 'League'}</h2>
   <div class="ways">
@@ -23,8 +27,9 @@ export const about = `<section class="block"><h2>Choose Your ${DUELS ? 'Challeng
 <section class="block"><h2>How it works</h2>
   <ol class="steps">
     <li><h3>Pick the matches</h3><p>Choose the dates, then at least 5 real games from the top leagues, up to the end of the season.</p></li>
-    <li><h3>Send the link</h3><p>Share it on WhatsApp, or make it public so anyone can join.</p></li>
-    <li><h3>Predict the scores</h3><p>You can change a score until 30 minutes before kick-off. Nobody sees your scores until the match starts, so nobody can copy.</p></li>
+    <li><h3>Invite your friends</h3><p>Send one link to your WhatsApp group. Or make the league public, so anyone can join.</p></li>
+    <li><h3>Save your predictions</h3><p>You can change a score until 30 minutes before kick-off. Nobody sees it until the match starts, so nobody can copy.</p></li>
+    <li><h3>Follow the table</h3><p>It moves as the goals go in. When the last match ends, whoever is on top is the champion.</p></li>
   </ol></section>`;
 
 // The ready-made rules people can tap. Add, change or remove lines here.
@@ -124,13 +129,17 @@ export const points = `<ul class="points">
   <li><b class="p0">0</b><div>Wrong winner (WRG)<span>You said 1-3, it ended 2-0. The gap is right, but the other team won. A match you didn\u2019t predict is 0 too</span></div></li></ul>`;
 
 // What happens when players have the same points, step by step. The order itself is in src/scoring.js, and the 10 is MOST_OFF there.
-// closest: false for the National League and older leagues, which don't use goals off.
-export const tieGuide = ({ duel = false, closest = true } = {}) => `<div class="tie"><p>When players have the same points, we check these one by one. We stop as soon as someone is ahead.</p>
-  <ol><li>More exact scores (EXT)</li><li>More right goal differences (DIF)</li><li>More right winners (WIN)</li>${closest ? '<li>Fewer goals off (OFF)</li>' : ''}</ol>
-  ${closest ? `<div class="off"><h3>What is \u201cgoals off\u201d?</h3><p>How far your score was from the real one.</p>
+// closest: false for older leagues, which don't use goals off. season: true for the National League.
+export const offGuide = `<details class="off"><summary>What is OFF (goals off)?</summary><div class="stack">
+    <p>How far your scores were from the real ones, added up. It never changes your points. We only look at it when players are level on everything else, and <strong>fewer is better</strong>.</p>
     <p>You said <b>2-1</b>, it ended <b>0-2</b>.<br>2 goals off for one team, 1 for the other: <b>3 off</b>.</p>
-    <p>Didn\u2019t predict? You get 0 points and <b>10 off</b>.</p></div>` : ''}
+    <p>Didn\u2019t predict a match? You get 0 points and <b>10 off</b>. That way skipping a match never helps, and one match is never more than that. Saying 0-0 is a real prediction, not a missed one.</p>
+    <p>Say Ada and Tobi both have 15 points, and everything else is level too. Ada is <b>7 off</b> and Tobi is <b>9 off</b>, so Ada is higher.</p></div></details>`;
+export const tieGuide = ({ duel = false, closest = true, season = false } = {}) => `<div class="tie"><p>When players have the same points, we check these one by one. We stop as soon as someone is ahead.</p>
+  <ol><li>More exact scores (EXT)</li><li>More right goal differences (DIF)</li><li>More right winners (WIN)</li>${closest ? '<li>Fewer goals off (OFF)</li>' : ''}</ol>
+  ${closest ? offGuide : ''}
+  ${season ? '<p>Only your best 3 weekends count, for points and for goals off. The weekend left out takes its goals off with it. If you miss a second weekend, that one counts: 0 points and <b>10 off</b> for each match.</p>' : ''}
   <p>Still level after that? ${duel ? 'It\u2019s a draw.' : 'They share the place.'}</p></div>`;
 
-export const footer = `<div class="wrap"><p><strong>Comeboard</strong> is a free football prediction game for friends.
+export const footer = `<div class="wrap"><p class="sign">${headline}</p><p><strong>Comeboard</strong> is a free football prediction game for friends.
   ${MONEY ? 'Wallets hold play money only: no real money is taken or paid out.' : 'Every league is free, and nobody plays for money here.'}</p><p>Match data from football-data.org, and OpenLigaDB. Badges belong to their clubs. Scores can arrive a little late.</p><p><a href="/privacy">Your privacy</a></p></div>`;

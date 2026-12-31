@@ -16,7 +16,7 @@ export function createMail(env = {}, get = fetch) {
       body: JSON.stringify({
         sender: { name: 'Comeboard', email: from }, to: [{ email: to }], subject,
         textContent: [first, code, ...rest].filter(Boolean).join('\n\n'),
-        htmlContent: `<div style="font-family:Arial,sans-serif;font-size:16px;line-height:1.5;color:#0a1433;max-width:480px">
+        htmlContent: `<div style="font-family:Arial,sans-serif;font-size:16px;line-height:1.5;color:#00056f;max-width:480px">
           <p><strong>Comeboard</strong></p><p>${plain(first)}</p>
           ${code ? `<p style="font-size:34px;font-weight:bold;letter-spacing:6px">${plain(code)}</p>` : ''}
           ${rest.map((line) => `<p>${plain(line)}</p>`).join('')}</div>`,

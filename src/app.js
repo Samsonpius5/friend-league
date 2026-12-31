@@ -38,6 +38,8 @@ const HISTORY_PAGE = 20; // ended leagues loaded at a time; public/app.js uses t
 const MAX_RENAMES = 1; // how many times one league can change its name
 const OLD_NAME = '(SELECT old FROM renames WHERE league_id = l.id ORDER BY id DESC LIMIT 1) oldName';
 const DAY = 86_400_000;
+// Trophies whose winner can choose to be on the front page: the National League's, and those of leagues that are public. t is the trophy.
+const ON_FRONT = `(t.source LIKE 'national:%' OR (t.source LIKE 'league:%' AND t.name != '' AND EXISTS (SELECT 1 FROM league_info WHERE league_id = CAST(substr(t.source, 8) AS INTEGER) AND public = 1)))`;
 const REPORTS_TO_HIDE = 3; // this many people reporting a league takes it off Discover until the site owner looks
 const NO_PASSWORD = 'none$none'; // for people who only use Google, Facebook or Apple
 const CODE_TIME = 15 * 60_000; // how long an emailed code works
@@ -245,7 +247,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const email = await emailOf(user.id);
       await db.batch([
         ...['sessions', 'identities', 'emails', 'recovery', 'devices', 'reminded', 'admins'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]),
-        ...['national_points', 'national_picks', 'national_finishes', 'national_before'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]), // a public list, so they leave it
+        ...['front_names', 'national_points', 'national_scores', 'national_picks', 'national_finishes', 'national_before'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]), // a public list, so they leave it
         ['DELETE FROM email_codes WHERE email = ?', email],
         ['DELETE FROM email_sends WHERE email = ?', email],
         ['DELETE FROM failures WHERE username IN (?, ?)', email, user.username.toLowerCase()],
@@ -460,9 +462,32 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         ...(duel ? { cancelUntil: matches[0].kickoff - BET_STOP } : {}) } };
     },
 
+    // The front page's champions. Only winners of public leagues and the National League can be here, and only if they said yes themselves.
+    'GET /api/champions': async () => ({ data: (await db.all(`SELECT u.username, f.source, t.name, s.points, s.players FROM front_names f
+        JOIN trophies t ON t.user_id = f.user_id AND t.source = f.source AND t.place = 1 JOIN trophy_stories s ON s.user_id = f.user_id AND s.source = f.source
+        JOIN users u ON u.id = f.user_id
+      WHERE ${ON_FRONT} AND NOT EXISTS (SELECT 1 FROM suspended WHERE user_id = f.user_id) ORDER BY t.time DESC, u.username LIMIT 3`))
+      .map(({ source, ...c }) => ({ ...c, kind: source.split(':')[0] })) }),
+
+    'POST /api/champions': async ({ user, body }) => {
+      needs(user);
+      const source = String(body.source ?? '');
+      if (!body.show) {
+        await db.run('DELETE FROM front_names WHERE user_id = ? AND source = ?', user.id, source);
+        return { data: { show: false } };
+      }
+      const { changes } = await db.run(`INSERT INTO front_names SELECT t.user_id, t.source, ? FROM trophies t WHERE t.user_id = ? AND t.source = ? AND t.place = 1 AND ${ON_FRONT}
+        ON CONFLICT DO UPDATE SET time = excluded.time`, clock(), user.id, source);
+      if (!changes) throw new Problem('Only the champion of a public league or the National League can be on the front page.');
+      return { data: { show: true } };
+    },
+
     // The National League: this weekend's matches, your scores and both tables. Anyone can look. Nobody gets anyone else's scores.
     // ?full=1 lists 100 players instead of 10, for the full-screen table.
-    'GET /api/national': async ({ user, request }) => ({ data: await showNational(db, user?.id, clock(), EDIT_STOP, new URL(request.url).searchParams.has('full')) }),
+    'GET /api/national': async ({ user, request }) => {
+      const data = await showNational(db, user?.id, clock(), EDIT_STOP, new URL(request.url).searchParams.has('full'));
+      return { data: { ...data, front: data.last ? await onFront(`national:${data.last.season}`, user) : null } };
+    },
 
     'POST /api/national': async ({ user, body }) => {
       needs(user);
@@ -1124,6 +1149,13 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     return { dare: row.dare, passed: !!row.passed, tied: !alone, off: !!no, loser: alone && (!no || last.you) ? last.username : null };
   }
 
+  // Can this player's win be on the front page, and is it there? null: it can't be.
+  async function onFront(source, user) {
+    const row = user && await db.get(`SELECT EXISTS (SELECT 1 FROM front_names WHERE user_id = t.user_id AND source = t.source) shown FROM trophies t
+      WHERE t.user_id = ? AND t.source = ? AND t.place = 1 AND ${ON_FRONT}`, user.id, source);
+    return row ? !!row.shown : null;
+  }
+
   async function showLeague(league, user) {
     const now = clock();
     const matches = await matchesOf(league.id);
@@ -1150,6 +1182,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       if (points) player[Object.keys(POINTS).find((kind) => POINTS[kind] === points)]++;
       match.picks.push({ username: player.username, you: player.you, home: p.home, away: p.away, points, close });
     }
+    const front = await onFront(`league:${league.id}`, user);
     // A missed match counts as wrong, so skipping one never looks better than trying.
     const counted = matches.filter(counts);
     for (const p of players.values()) {
@@ -1177,7 +1210,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       renamed: await db.get(`SELECT r.old, r.time, u.username, (SELECT COUNT(*) FROM renames WHERE league_id = r.league_id) times
         FROM renames r JOIN users u ON u.id = r.user_id WHERE r.league_id = ? ORDER BY r.id DESC LIMIT 1`, league.id) ?? null,
       ...(league.kind === 'duel' ? { cancelUntil: matches[0].kickoff - BET_STOP } : {}),
-      over: isOver(matches), ...await state(league.id),
+      over: isOver(matches), front, ...await state(league.id),
       removed: league.owner_id !== user.id ? [] : (await db.all(`SELECT u.username FROM banned b
         JOIN users u ON u.id = b.user_id WHERE b.league_id = ?`, league.id)).map((r) => r.username),
       live: matches.some((m) => LIVE.includes(m.status)),

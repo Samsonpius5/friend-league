@@ -21,7 +21,11 @@ const PAGES = {
   '/card.js': ['card.js', 'text/javascript'],
   '/sw.js': ['sw.js', 'text/javascript'], '/manifest.json': ['manifest.json', 'application/manifest+json'],
   '/icon-180.png': ['icon-180.png', 'image/png'], '/icon-512.png': ['icon-512.png', 'image/png'],
-  '/logo.svg': ['logo.svg', 'image/svg+xml'], '/icon-full.png': ['icon-full.png', 'image/png'],
+  '/logo.svg': ['logo.svg', 'image/svg+xml'], '/logo-wide.svg': ['logo-wide.svg', 'image/svg+xml'], '/logo-symbol.svg': ['logo-symbol.svg', 'image/svg+xml'],
+  '/ozibaba.webp': ['ozibaba.webp', 'image/webp'], '/ozibaba-doubt.webp': ['ozibaba-doubt.webp', 'image/webp'], '/ozibaba-laugh.webp': ['ozibaba-laugh.webp', 'image/webp'],
+  '/share.jpg': ['share.jpg', 'image/jpeg'], '/fonts/OFL.txt': ['fonts/OFL.txt', 'text/plain'],
+  ...Object.fromEntries(['barlow-condensed-bold', 'barlow-condensed-bold-italic', 'dm-sans-regular', 'dm-sans-bold', 'dm-mono-regular'].map((name) => [`/fonts/${name}.woff2`, [`fonts/${name}.woff2`, 'font/woff2']])),
+  '/icon-full.png': ['icon-full.png', 'image/png'],
   '/pitch.svg': ['pitch.svg', 'image/svg+xml'],
   '/password.js': ['password.js', 'text/javascript'], '/icon.svg': ['icon.svg', 'image/svg+xml'],
 };
@@ -40,7 +44,7 @@ const server = createServer(async (req, res) => {
       const page = Object.hasOwn(PAGES, path) && PAGES[path];
       if (!page) return res.writeHead(404, SAFETY).end('Not found');
       const file = await readFile(new URL('./public/' + page[0], import.meta.url));
-      return res.writeHead(200, { ...SAFETY, 'content-type': page[1] + '; charset=utf-8', 'cache-control': 'no-cache' }).end(file);
+      return res.writeHead(200, { ...SAFETY, 'content-type': page[1] + (/^(image|font)/.test(page[1]) ? '' : '; charset=utf-8'), 'cache-control': 'no-cache' }).end(file);
     }
     const chunks = [];
     let size = 0;
