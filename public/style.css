@@ -89,12 +89,8 @@ header { background: var(--top); color: #fff; display: flex; justify-content: sp
   .details .row { margin-top: 22px; }
 }
 @media (max-width: 350px) { .details .row { flex-wrap: nowrap; gap: 10px; } .details .button { flex: 1; padding-inline: 8px; font-size: 15px; white-space: nowrap; } }
-/* The name of whoever is logged in, on a leaning tag like the back of a shirt. The comma is only for screen readers. */
-.front .called { margin-bottom: .16em; }
-.called b { display: inline-block; position: relative; margin-left: .11em; isolation: isolate; padding: .1em .26em .1em .2em; font-size: .92em; line-height: 1; color: var(--night); }
-.called b::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #fff; border-radius: .12em; transform: skewX(-10deg); }
-.called i { position: absolute; opacity: 0; }
-.called.long-1 b { font-size: .7em; } .called.long-2 b { font-size: .45em; } .called.long-3 b { font-size: .33em; }
+/* The name of whoever is logged in. Long names get smaller letters. */
+.called.long-1 { font-size: .74em; line-height: 1.1; } .called.long-2 { font-size: .46em; line-height: 1.3; } .called.long-3 { font-size: .34em; line-height: 1.5; }
 .mine .details { padding-block: 18px 40px; } .mine .lead a { color: var(--yellow); white-space: nowrap; }
 @media (max-width: 720px) { .mine .details { padding-block: 18px 28px; } .mine .details .row { margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .mine .details .button { padding-inline: 8px; white-space: nowrap; } .mine .details .button:first-child { grid-column: 1 / -1; } .mine .host { margin-top: 16px; } }
 /* Ozibaba leaning in at the top of Start a League. Only his upper half shows, above the form. */
@@ -148,9 +144,7 @@ input[type=checkbox], input[type=radio] { width: 24px; min-height: 24px; height:
 .code { text-transform: uppercase; }
 .pick { display: flex; align-items: center; gap: 14px; cursor: pointer; }
 .pick .soft { display: block; }
-fieldset { border: 0; }
-legend { float: left; font-weight: 700; padding: 0; }
-fieldset .pick, .rules .pick { padding: 12px 14px; border-radius: 15px; border: 1.500px solid var(--line); }
+.pick.who, .rules .pick { padding: 12px 14px; border-radius: 15px; border: 1.500px solid var(--line); }
 .pick:has(:checked) { border-color: var(--blue); background: var(--tint); box-shadow: inset 0 0 0 1.500px var(--blue); }
 .rules { gap: 10px; }
 .rules:not(:has(.write :checked)) .own { display: none; }
@@ -220,8 +214,21 @@ details.off > .stack { margin-top: 12px; gap: 10px; font-size: 15px; } .off p { 
 .blocks > .block > h2::before, .block > .row > h2::before { content: ""; display: block; width: 44px; height: 20px; margin: 0 0 12px 3px; transform: skewX(-14deg); background: linear-gradient(90deg, currentColor 0 27%, transparent 27% 38%, currentColor 38% 65%, transparent 65% 76%, currentColor 76%); color: light-dark(var(--blue), var(--yellow)); }
 .run { align-items: center; gap: 32px; } .run h3 { font-size: 24px; }
 .sample { margin: 0; display: grid; justify-items: center; gap: 12px; color: var(--soft); font-size: 15px; } #sample { width: min(100%, 320px); aspect-ratio: 4 / 5; border-radius: 22px; overflow: hidden; background: var(--tint); box-shadow: var(--shadow); } #sample canvas { display: block; width: 100%; height: 100%; }
-.with-fan { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 22px; } .with-fan img { border-radius: 22px; } .with-fan > div { display: grid; gap: 12px; justify-items: start; }
-@media (max-width: 560px) { .with-fan { grid-template-columns: minmax(0, 1fr); } }
+/* Discover with nothing on it: Ozibaba stands behind a blue board and comes out over its top edge. */
+.opener-room { container-type: inline-size; }
+.opener { display: grid; margin-top: 128px; padding: 0 22px; border-radius: 28px; color: #fff; background: radial-gradient(ellipse at 50% 20%, #0037f5, transparent 66%), linear-gradient(125deg, #0012b5, #00056f 80%); box-shadow: var(--shadow); }
+.opener h2 { font: italic 700 clamp(38px, 12.4cqw, 60px)/.95 var(--loud); text-transform: uppercase; } .opener h2 span { display: block; }
+.opener p { margin: 12px 0 18px; max-width: 40ch; font-size: 17px; color: #dfe6ff; }
+.opener > div { position: relative; padding-block: 22px 28px; } .opener > div::before { content: ""; position: absolute; inset: 0 -22px auto; border-top: 2px solid #ffffff26; }
+.opener .out { order: -1; justify-self: center; width: clamp(240px, 56cqw, 400px); max-width: 100%; aspect-ratio: 600 / 575; margin-top: -92px; overflow: hidden; }
+.opener .out img { display: block; width: 100%; height: auto; }
+@container (max-width: 480px) { .opener .button { width: 100%; } }
+@container (min-width: 850px) {
+  .opener { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; margin-top: 108px; padding-inline: clamp(28px, 4cqw, 60px) 16px; background: radial-gradient(ellipse at 78% 40%, #0037f5, transparent 62%), linear-gradient(125deg, #0012b5, #00056f 80%); }
+  .opener > div { align-self: center; padding-block: 24px; } .opener > div::before { display: none; }
+  .opener h2 { font-size: clamp(46px, 6.6cqw, 74px); } .opener p { font-size: 18px; margin: 14px 0 20px; }
+  .opener .out { order: 0; align-self: end; width: clamp(400px, 54cqw, 550px); margin-top: -100px; }
+}
 .fan-says { display: flex; align-items: center; gap: 18px; max-width: 520px; } .fan-says img { border-radius: 50%; border: 4px solid #fff; flex: none; }
 .fan-says .shout { position: relative; font-weight: 700; background: #fff; color: var(--night); border-radius: 18px; padding: 12px 18px; font-size: 21px; line-height: 1.25; text-align: left; }
 .fan-says .then { display: block; margin-top: 2px; font-size: 17px; font-weight: 400; } .then span { display: inline-block; }

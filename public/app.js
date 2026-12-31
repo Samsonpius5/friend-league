@@ -653,7 +653,7 @@ const fanSays = (picture, alt, words) => `<div class="fan-says"><img src="/oziba
 // The signature line with Ozibaba beside it. Someone who is logged in hears their own name first. Long names get smaller letters, so they never reach his hand.
 // M and W are wide letters, so they count for more.
 const nameSize = (name) => { const long = name.length + (name.match(/[mw]/gi) ?? []).length * .6; return long > 24 ? ' long-3' : long > 13 ? ' long-2' : long > 9 ? ' long-1' : ''; };
-const front = (details, name = '') => `<section class="hero front${name ? ' mine' : ''}"><div class="wrap"><h1>${name ? `<span class="called${nameSize(name)}"><b>${safe(name)}<i>,</i></b></span> ` : ''}${safe(name ? headline[0].toLowerCase() + headline.slice(1) : headline).split(/(?<=sure|,) /).map((line) => `<span>${line}</span>`).join(' ')}</h1>${host}
+const front = (details, name = '') => `<section class="hero front${name ? ' mine' : ''}"><div class="wrap"><h1>${name ? `<span class="called${nameSize(name)}">${safe(name)},</span> ` : ''}${safe(name ? headline[0].toLowerCase() + headline.slice(1) : headline).split(/(?<=sure|,) /).map((line) => `<span>${line}</span>`).join(' ')}</h1>${host}
       <div class="details">${details}</div></div></section>`;
 
 async function landing() {
@@ -690,8 +690,8 @@ async function explore() {
   return () => {
     page.innerHTML = hero('Discover', 'Public leagues anyone can join. Look inside before you decide.', me ? '<p><a class="light-link" href="#/history">Looking for one that ended? See My Record</a></p>' : '')
       + `<div class="wide"><div class="wrap stack">${first.length ? `<ul class="cards" id="open"></ul><p id="more" class="soft" role="status"></p><button class="quiet" id="again" hidden>Try again</button>`
-        : `<div class="card empty with-fan"><img src="/ozibaba-doubt.webp" alt="Ozibaba, raising one eyebrow" width="140" height="140"><div><h2>Oga, na you go open the board today!</h2>
-          <p>No public league is open right now. Start one, choose Public, and anyone can find it here and join.</p><a class="button" href="#/new/league">Start a public league</a></div></div>`}</div></div>`;
+        : `<div class="opener-room"><section class="opener"><div><h2><span>Oga, na you</span> <span>go open the</span> <span>board today!</span></h2>
+          <p>No public league is open right now. Start one, and anyone can find it here and join.</p><a class="button" href="#/new/league">Start a public league</a></div><span class="out"><img src="/ozibaba.webp" alt="Ozibaba, holding up two fingers and then one" width="600" height="962"></span></section></div>`}</div></div>`;
     if (!first.length) return;
     const box = $('#open'), more = $('#more'), again = $('#again');
     let skip = 0, busy = false, done = false;
@@ -1459,9 +1459,9 @@ async function create(kind, old) {
         ${MONEY ? `<h2>${duel ? 'Your bet' : 'What are the rules?'}</h2>` : ''}<p class="soft">${duel ? 'Only people you give the link or code to can see it. The first one to say yes is in.' : MONEY ? 'People see this before they join.' : 'It’s free for everyone. Whoever tops the table is the champion.'}</p>${MONEY ? ruleChoices(kind, last?.about, last?.format, last?.amounts) : ''}</section>
       ${again.length ? `<section class="card stack"><h2>Playing again</h2><p class="names">${again.map((n) => `<span class="with-face">${face(n)}${safe(n)}</span>`).join('')}</p>
         <p class="soft">${!MONEY ? 'They’re added for you, and will see it on their home page.' : duel ? 'Send them the link once it’s made, so they can accept the new bet.' : 'They’re added for you, and will see it on their home page. If you set an amount, send them the link instead, so everyone agrees first.'}</p></section>` : ''}
-      ${duel ? '' : `<fieldset class="card stack" id="choose" aria-describedby="choose-error"><legend><h2>Private or public?</h2></legend>
+      ${duel ? '' : `<section class="card stack" id="choose" role="radiogroup" aria-labelledby="choose-title" aria-describedby="choose-error"><h2 id="choose-title">Private or public?</h2>
         <p class="must" id="choose-error" role="alert" hidden></p>
-        <p class="soft">Choose one. You can change it later, until 30 minutes before the first match.</p>${whoCanJoin(null)}${limitBox(last?.most)}</fieldset>`}
+        <p class="soft">Choose one. You can change it later, until 30 minutes before the first match.</p>${whoCanJoin(null)}${limitBox(last?.most)}</section>`}
       ${MONEY ? '' : `<section class="card stack" id="dare"${duel ? '' : ' hidden'}><h2>Add a dare?</h2><p class="soft">It’s for ${duel ? 'the loser' : 'whoever finishes last'}, just for fun. ${dareRule(duel)}${duel ? '' : ' Only private leagues can have one.'}</p>${dareChoices(duel, last?.dare)}</section>`}</div>
       <div class="row between"><h2>Pick the matches</h2>${samples ? '<span class="soft">Made-up sample matches</span>' : ''}</div>
       ${matches.length ? '<div id="picker" class="stack"></div>' : '<p class="card empty">No matches to pick yet. Check back soon.</p>'}
@@ -1653,9 +1653,9 @@ async function league(id, view) {
       + `<div class="wide"><div class="wrap split league${open || (duel && !data.over) ? ' matches-first' : ''}">
         ${hasResults && !duel ? myPlace({ list: data.table, you: data.table.find((p) => p.you), players: data.table.length, live: data.live, over: data.over,
           buttons: `<a class="button" href="${here}/table">${icon('grow')} Full table</a>${champion(data) ? `<a class="button quiet" href="${here}/champion">Champion</a>` : ''}` }) : ''}
-        ${data.owner && canInvite && !duel ? `<fieldset class="card stack join-rule" id="who"><legend><h2>${openTo(data.public)}</h2></legend>
+        ${data.owner && canInvite && !duel ? `<section class="card stack join-rule" id="who" role="radiogroup" aria-labelledby="who-title"><h2 id="who-title">${openTo(data.public)}</h2>
           <div class="choices">${whoCanJoin(data.public)}</div>
-          <p class="soft">You can switch until ${when(data.lockedFrom)}. Anyone already in stays in.</p></fieldset>
+          <p class="soft">You can switch until ${when(data.lockedFrom)}. Anyone already in stays in.</p></section>
           <form class="card stack join-rule" id="limit"><h2>${full ? 'Your league is full' : `${data.table.length} of ${data.most} players are in`}</h2>${limitBox(data.most)}<div><button class="quiet">Save the number</button></div></form>` : ''}
         <aside class="stack">${MONEY ? treats(data) + money(data) : dareCard(data)}${duel && !hasResults ? '' : `<section class="card"><h2>${title}</h2>
           ${grid(data.table, medalsIn(data.format))}
