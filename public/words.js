@@ -3,18 +3,22 @@
 // Play money and wallets. false hides all of it: every league is free, and a dare takes the money's place.
 // Nothing is deleted, so true brings it back exactly as it was.
 export const MONEY = false;
+// One-on-one ("Challenge your friend"). false hides it, so Comeboard is all about leagues. It belongs with money, so true brings it back.
+export const DUELS = false;
 
 export const headline = 'Prove you know ball.';
-export const intro = 'Predict football scores with your friends. Play in a league or face one person, and see who really gets it right. It’s free.';
+export const intro = `Predict football scores with your friends. ${DUELS ? 'Play in a league or face one person, and see' : 'Start a league, watch the table move and see'} who really gets it right. It’s free.`;
 
-export const about = `<section class="block"><h2>Choose Your Challenge</h2>
+export const about = `<section class="block"><h2>Choose Your ${DUELS ? 'Challenge' : 'League'}</h2>
   <div class="ways">
-    <article class="way way-league"><h3>League</h3>
+    <article class="way way-league"><h3>${DUELS ? 'League' : 'Your own league'}</h3>
       <p>Pick the matches, share one link and let everyone predict. The table updates as the scores come in.</p>
       <a class="button light" href="#/new/league">Start a League</a></article>
-    <article class="way way-duel"><h3>One-on-one</h3>
+    ${DUELS ? `<article class="way way-duel"><h3>One-on-one</h3>
       <p>${MONEY ? 'A private bet between you and a friend you know, wherever you both are. You each put in the same play money, and the winner takes it all.' : 'A private challenge between you and a friend, wherever you both are. The winner takes the bragging rights.'}</p>
-      <a class="button dark" href="#/new/duel">Challenge your friend</a></article>
+      <a class="button dark" href="#/new/duel">Challenge your friend</a></article>` : `<article class="way way-duel"><h3>National League</h3>
+      <p>One big league for everybody. The same matches every weekend, and one table to climb.</p>
+      <a class="button dark" href="#/top">See the National League</a></article>`}
   </div></section>
 <section class="block"><h2>How it works</h2>
   <ol class="steps">
@@ -121,10 +125,9 @@ export const points = `<ul class="points">
 
 // What happens when players have the same points, step by step. The order itself is in src/scoring.js, and the 10 is MOST_OFF there.
 // closest: false for the National League and older leagues, which don't use goals off.
-export const tieGuide = ({ duel = false, closest = true } = {}) => `<div class="tie"><h3>Same points? Who goes first?</h3>
-  <p>We check these one by one, and stop when someone is ahead:</p>
+export const tieGuide = ({ duel = false, closest = true } = {}) => `<div class="tie"><p>When players have the same points, we check these one by one. We stop as soon as someone is ahead.</p>
   <ol><li>More exact scores (EXT)</li><li>More right goal differences (DIF)</li><li>More right winners (WIN)</li>${closest ? '<li>Fewer goals off (OFF)</li>' : ''}</ol>
-  ${closest ? `<div class="off"><h4>What is \u201cgoals off\u201d?</h4><p>How far your score was from the real one.</p>
+  ${closest ? `<div class="off"><h3>What is \u201cgoals off\u201d?</h3><p>How far your score was from the real one.</p>
     <p>You said <b>2-1</b>, it ended <b>0-2</b>.<br>2 goals off for one team, 1 for the other: <b>3 off</b>.</p>
     <p>Didn\u2019t predict? You get 0 points and <b>10 off</b>.</p></div>` : ''}
   <p>Still level after that? ${duel ? 'It\u2019s a draw.' : 'They share the place.'}</p></div>`;

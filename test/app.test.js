@@ -13,7 +13,7 @@ import { giveTrophies } from '../src/trophies.js';
 import { choose, fridayOf, runNational } from '../src/national.js';
 import { levelOf } from '../src/levels.js';
 import { createSignIn } from '../src/signin.js';
-import { aboutMoney, dares, MONEY, payouts, rules, tieGuide, ties } from '../public/words.js';
+import { aboutMoney, about, dares, DUELS, intro, MONEY, payouts, rules, tieGuide, ties } from '../public/words.js';
 import { payWinners, returnStakes } from '../src/wallet.js';
 
 const s = (a, b, c, d) => score({ home: a, away: b }, { home: c, away: d });
@@ -84,7 +84,7 @@ test('same points: the page, the wallet and the trophies all follow exact scores
 function site(options = {}) {
   const db = openDatabase(':memory:');
   let now = Date.UTC(2027, 0, 1);
-  const app = createApp({ db, clock: () => now, fewest: 1, money: true, ...options }); // most tests need only a match or two, and many check the play money that is hidden now
+  const app = createApp({ db, clock: () => now, fewest: 1, money: true, duels: true, ...options }); // most tests need only a match or two, and many check the play money and one-on-ones that are hidden now
   const player = () => {
     const jar = {};
     return async (method, path, body, type = 'application/json') => {
@@ -1099,6 +1099,16 @@ test('a league needs at least 5 matches, and a one-on-one only one', async () =>
   assert.equal((await make(1, { kind: 'duel', amounts: [500] })).status, 200);
 });
 
+test('with one-on-one switched off, only leagues can be made', async () => {
+  assert.equal(DUELS, false);
+  assert.ok(!/one-on-one|challenge|new\/duel|one person/i.test(about + intro));
+  const web = site({ duels: undefined, money: undefined }), ada = web.player();
+  await ada('POST', '/signup', { username: 'Ada', key: 'a'.repeat(64) });
+  const matches = [(await ada('GET', '/matches')).data[0].id];
+  assert.match((await ada('POST', '/leagues', { kind: 'duel', name: 'Old page', amounts: [500], matches })).data.error, /off for now/);
+  assert.equal((await ada('POST', '/leagues', { name: 'League', matches })).status, 200);
+});
+
 test('the tie guide says what the scoring really does', () => {
   assert.equal(MOST_OFF, 10);
   assert.match(tieGuide(), new RegExp(`<b>${MOST_OFF} off</b>`));
@@ -1202,13 +1212,13 @@ test('titles count league wins, and remember the newest trophy and the best scor
   const web = site({ money: false }), ada = web.player();
   assert.equal((await ada('GET', '/titles')).status, 401);
   await ada('POST', '/signup', { username: 'Ada', key: 'a'.repeat(64) });
-  assert.deepEqual((await ada('GET', '/titles?best=1')).data, { titles: 0, duels: 0, best: 0, latest: null });
+  assert.deepEqual((await ada('GET', '/titles?best=1')).data, { titles: 0, duels: 0, best: 0, played: 0, latest: null });
   for (const [source, place, name, time] of [['league:1', 1, '', 1], ['duel:2', 1, '', 2], ['national:1', 2, 'Season 1', 3]]) await web.db.run('INSERT INTO trophies VALUES (1, ?, ?, ?, ?)', source, place, name, time);
   const ids = (await ada('GET', '/matches')).data.slice(0, 2).map((m) => m.id);
   const { id } = (await ada('POST', '/leagues', { name: 'One', matches: ids })).data;
   await ada('POST', `/leagues/${id}/predictions`, { predictions: ids.map((match, i) => ({ match, home: 2 + i, away: i })) });
   await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0");
-  assert.deepEqual((await ada('GET', '/titles?best=1')).data, { titles: 1, duels: 1, best: 8, latest: { kind: 'national', place: 2, name: 'Season 1' } });
+  assert.deepEqual((await ada('GET', '/titles?best=1')).data, { titles: 1, duels: 1, best: 8, played: 1, latest: { kind: 'national', place: 2, name: 'Season 1' } });
   assert.equal((await ada('GET', '/titles')).data.best, undefined);
 });
 

@@ -1,6 +1,6 @@
 # Comeboard
 
-Make a league or challenge one friend, pick football matches and predict the scores. The best predictor wins.
+Make a league with your friends, pick football matches and predict the scores. The best predictor wins.
 Leagues are private unless you make them public, which lists them on the Discover page.
 Free to play: no money is involved.
 
@@ -92,7 +92,9 @@ Your own public leagues come first, marked "Yours". The rest are ordered by acti
 - The ready-made ones are `dares` in `public/words.js`. People can also write their own, up to 120 letters. Dares about money are refused (`readDare` in `src/app.js`).
 - The maker can change it until the first match starts. Anyone can pass at any time, even after finishing last. Other players only see that the dare is off, not who passed. If last place is tied, there is no dare.
 
-## One-on-one
+## One-on-one (switched off)
+
+`DUELS` in `public/words.js` is `false`, so nobody can start one and the site only talks about leagues. Setting it to `true`, best together with `MONEY`, brings it back:
 
 "Challenge your friend" is always private, for two people, and never listed on Discover. Anyone the maker gives the link or code to can say yes or no, and the first person to say yes is in. If both are equal on everything, it's a draw. For more than two people, make a league.
 

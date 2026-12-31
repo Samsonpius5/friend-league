@@ -3,7 +3,7 @@ import { champion, drawCard } from './card.js';
 import { passwordKey } from './password.js';
 import { gameBox, playing, startGame } from './game.js';
 import { cheer, dress, menuGoal, play, setSound, soundOn, startPlay, wrong } from './play.js';
-import { about, footer, headline, intro, points, rules, sharesOf, shareOut, payersIn, payouts, pay, ties, edge, keyFor, MONEY, dares, dareRule, tieGuide } from './words.js';
+import { about, footer, headline, intro, points, rules, sharesOf, shareOut, payersIn, payouts, pay, ties, edge, keyFor, MONEY, dares, dareRule, tieGuide, DUELS } from './words.js';
 
 const $ = (selector) => document.querySelector(selector);
 const page = $('#page');
@@ -517,7 +517,8 @@ async function notifications() {
 
 const hero = (title, text, extra = '', side = '') => `<section class="hero${side ? ' tall' : ''}"><div class="wrap"><div>
   <h1>${title}</h1>${text ? `<p>${text}</p>` : ''}${extra}</div>${side}</div></section>`;
-const scoring = `<section class="block"><h2>How points work</h2>${points}${tieGuide()}</section>`;
+const scoring = `<section class="block"><h2>How points work</h2>${points}</section><section class="block"><h2>If there’s a tie</h2>${tieGuide()}</section>`;
+const tieCard = (kind) => `<details class="card"><summary>If there’s a tie</summary>${tieGuide(kind)}</details>`;
 const isDuel = (l) => l.kind === 'duel';
 
 // An example of a finished match, to show what the game looks like.
@@ -895,7 +896,7 @@ async function look(code) {
           ${l.dare ? `<section class="card stack treats"><h2>The dare</h2><p>${dareFor(duel)}:</p><p class="dare">${safe(l.dare)}</p><p>${dareRule(duel)}</p></section>` : ''}
           ${duel ? `<section class="card"><p>You both predict the score, and more points wins. ${!MONEY ? '' : Date.now() < l.cancelUntil ? 'You can take your money back until 30 minutes before the first match.' : 'The first match starts in less than 30 minutes, so you can’t take your money back after this.'}</p></section>` : ''}
           ${!duel && !l.closed ? lockRule(time.first - 30 * 60_000, !!amount) : ''}
-          <details class="card"><summary>How points work</summary>${points}${tieGuide({ duel })}</details></aside>
+          <details class="card"><summary>How points work</summary>${points}</details>${tieCard({ duel })}</aside>
         <section class="stack"><h2>${plural(l.matches, 'match')}</h2>
           <div class="card fixtures">${[...days].map(([day, list]) => `<h3>${day}</h3><ul>${list.map((m) => `<li><span class="time">${clock(m)}</span>
             <span><strong>${safe(m.home)} ${middle(m)} ${safe(m.away)}</strong><span class="soft">${safe(m.competition)}</span></span></li>`).join('')}</ul>`).join('')}</div></section></div>
@@ -933,7 +934,7 @@ async function history() {
   const [first, mine] = await Promise.all([api('/history'), MONEY ? null : api('/titles?best=1')]);
   return () => {
     page.innerHTML = hero('My Record', 'Everything you played that has ended. Tap one to see every score, prediction and the final table.')
-      + `<div class="wide"><div class="wrap stack">${mine && first.length ? `<section class="card"><ul class="tiles three">${[[mine.titles, 'Titles'], [mine.duels, 'One-on-one wins'], [mine.best, 'Best points total']].map(([n, text]) => `<li><b>${n}</b><span>${text}</span></li>`).join('')}</ul></section>` : ''}${first.length ? '<ul class="cards" id="ended"></ul><button class="quiet" id="older" hidden>Show older</button>'
+      + `<div class="wide"><div class="wrap stack">${mine && first.length ? `<section class="card"><ul class="tiles three">${[[mine.titles, 'Titles'], DUELS ? [mine.duels, 'One-on-one wins'] : [mine.played, 'Leagues played'], [mine.best, 'Best points total']].map(([n, text]) => `<li><b>${n}</b><span>${text}</span></li>`).join('')}</ul></section>` : ''}${first.length ? '<ul class="cards" id="ended"></ul><button class="quiet" id="older" hidden>Show older</button>'
         : '<div class="card empty"><h2>Nothing has ended yet</h2><p>When all the matches in a league are over, it moves here and stays here.</p><a class="button" href="#/">Go to my leagues</a></div>'}</div></div>`;
     if (!first.length) return;
     let shown = 0;
@@ -983,8 +984,8 @@ async function home() {
     // Every list keeps the order they arrive in: the one you entered last comes first.
     const playing = games.filter(started), coming = games.filter((g) => !started(g));
     const list = (some, empty) => `<section class="block">${some.length ? `<ul class="cards">${some.map(row).join('')}</ul>` : `<div class="card empty"><p>${empty}</p><a class="button quiet" href="#/explore">Find a league</a></div>`}</section>`;
-    page.innerHTML = hero(`How far, ${safe(me[0].toUpperCase() + me.slice(1))}?`, todo ? `You have ${plural(todo, 'match')} left to predict.` : all.length ? 'All your scores are in. You don ready to show yourself?' : 'Start a league, or challenge your friend.',
-        `<div class="row"><a class="button" href="#/new/league">Start a League</a><a class="button ghost" href="#/new/duel">Challenge your friend</a></div>`)
+    page.innerHTML = hero(`How far, ${safe(me[0].toUpperCase() + me.slice(1))}?`, todo ? `You have ${plural(todo, 'match')} left to predict.` : all.length ? 'All your scores are in. You don ready to show yourself?' : DUELS ? 'Start a league, or challenge your friend.' : 'Start a league, or join one.',
+        `<div class="row"><a class="button" href="#/new/league">Start a League</a>${DUELS ? '<a class="button ghost" href="#/new/duel">Challenge your friend</a>' : '<a class="button ghost" href="#/explore">Find a league</a>'}</div>`)
       + `<div class="wide"><div class="wrap blocks" id="home">
         ${unfinished.length ? `<section class="card unfinished" role="status"><h2>You haven’t finished your predictions</h2><ul>${unfinished.slice(0, 3).map((g) => `<li><span><strong>${safe(g.name)}</strong>
           <span>${plural(g.todo, 'match')} left${g.time.next ? `, next kick-off in ${until(g.time.next)}` : ''}</span></span><a class="button" href="#/league/${g.id}">Finish now</a></li>`).join('')}</ul>
@@ -1008,7 +1009,7 @@ async function home() {
           <a class="button pill" href="#/history">Ended <span class="count">${over}</span></a></div>` : ''}
         <div class="blocks">${showing === 'playing' ? list(playing, 'Nothing is being played right now.')
           : showing === 'coming' ? list(coming, 'Nothing is waiting to start.')
-            : list(games, all.length ? 'Nothing is running right now. Create something new, or look on Discover.' : 'Nothing yet. Start a league, challenge your friend, or find a public league.')}</div>`;
+            : list(games, all.length ? 'Nothing is running right now. Create something new, or look on Discover.' : `Nothing yet. Start a league, ${DUELS ? 'challenge your friend, ' : ''}or find a public league.`)}</div>`;
       document.querySelectorAll('[data-show]').forEach((b) => { b.onclick = () => { showing = b.dataset.show; drawGames(); $(`[data-show=${showing}]`).focus(); }; });
     };
     drawGames();
@@ -1082,7 +1083,7 @@ async function national(view) {
             <li><b>Best 3 of 4</b><span>A season is 4 weekends. Your best 3 count, so you can miss one.</span></li>
             <li><b>Secret scores</b><span>Nobody here can see or copy yours.</span></li>
             <li><b>Top 3 win</b><span>They keep a trophy for good, once 10 people play a season.</span></li></ul></section>
-          <details class="card"><summary>How points work</summary>${points}${tieGuide({ closest: false })}</details></aside>
+          <details class="card"><summary>How points work</summary>${points}</details>${tieCard({ closest: false })}</aside>
         <section class="stack"><h2>${data.ready || !matches.length ? 'This weekend' : 'Last weekend'}</h2>
           ${matches.length ? `<form id="predict"><div class="stack">${matches.map((m) => drawMatch(me ? m : { ...m, open: false }, [], m.id, !me)).join('')}</div>
             ${me && (open || matches.some(canEdit)) ? `<div class="bar row between"><span class="soft">Only you can see these scores</span><button>${open ? 'Save scores' : 'Save changes'}</button></div>` : ''}</form>`
@@ -1163,7 +1164,7 @@ async function player(name) {
           ${c.leagues < 5 ? '<p class="soft">The win rate shows after 5 finished leagues with 3 or more players.</p>' : ''}</section></div>
       <section class="card stack"><h2>Trophies</h2><ul class="cabinet">
         <li><b class="place m1">${p.first}</b>First</li><li><b class="place m2">${p.second}</b>Second</li>
-        <li><b class="place m3">${p.third}</b>Third</li><li><b class="place">${p.duels}</b>One-on-one</li></ul>
+        <li><b class="place m3">${p.third}</b>Third</li>${DUELS || p.duels ? `<li><b class="place">${p.duels}</b>One-on-one</li>` : ''}</ul>
         ${p.trophies.length ? `<ul class="wins">${p.trophies.map((t) => `<li><span class="place m${t.place}">${t.place}</span>
         <span>${trophyName(t)}<span class="soft">${story(t)}</span><span class="soft">${new Date(t.time).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span></span></li>`).join('')}</ul>`
         : `<p>${p.you ? 'Nothing yet. Win a league and it shows here.' : 'Nothing yet.'}</p>`}
@@ -1179,7 +1180,7 @@ async function adminPage() {
     const names = (all, act, text) => `<ul class="staff">${all.map((n) => `<li class="row between"><span class="with-face">${face(n)}${safe(n)}</span><button class="quiet" data-${act}="${safe(n)}">${text}</button></li>`).join('')}</ul>`;
     page.innerHTML = hero('Admin', mine === 'owner' ? 'You run this site.' : 'You help run this site.', `<span class="kind duel">${ROLES[mine]}</span>`) + `<div class="wide"><div class="wrap blocks">
       <section class="block"><h2>Reports</h2>${list.length ? `<ul class="cards">${list.map((r, i) => `<li class="card game">
-        <div class="row between"><span class="kind">${r.player ? 'Player' : 'League or challenge'}</span><span class="todo">${plural(r.people, 'report')}</span></div>
+        <div class="row between"><span class="kind">${r.player ? 'Player' : `League${DUELS ? ' or challenge' : ''}`}</span><span class="todo">${plural(r.people, 'report')}</span></div>
         <h3>${safe(r.player ? r.username : r.name)}</h3>${r.about && !r.player ? `<p>${safe(r.about)}</p>` : ''}
         <p class="soft">${safe(r.reasons.replaceAll(',', ', '))}</p><p class="soft">${r.player ? `In ${safe(r.name)}` : `Made by ${safe(r.owner)}`}</p>
         <button data-act="${i}">${r.player ? 'Lock this account' : 'Keep off Discover'}</button><button class="quiet" data-ignore="${i}">Ignore</button>${owner && !r.player ? `<button class="plain" data-delete="${r.league}" data-name="${safe(r.name)}">Delete it</button>` : ''}</li>`).join('')}</ul>`
@@ -1341,7 +1342,7 @@ const whoCanJoin = (isPublic) => [
   <span><b>${icon(picture)}${name}</b><span class="soft">${what}</span><span class="why">${why}</span></span></label>`).join('');
 
 async function create(kind, old) {
-  if (kind !== 'duel') kind = 'league';
+  if (kind !== 'duel' || !DUELS) kind = 'league';
   const [matches, last] = await Promise.all([api('/matches'), old && api('/leagues/' + encodeURIComponent(old))]);
   const duel = kind === 'duel';
   const again = last ? last.table.filter((p) => !p.you).map((p) => p.username) : [];
@@ -1532,7 +1533,7 @@ async function league(id, view) {
     const lateRow = (p) => `<li><span class="with-face">${face(p.username)}<span>${safe(p.username)}<span class="soft">${p.predicted ? `${plural(p.missing, 'match')} left` : 'Nothing picked yet'}</span></span></span>
       <a class="button quiet small" href="${remindLink(p.username, data.name, data.code, p.missing)}" target="_blank" rel="noopener" aria-label="Remind ${safe(p.username)} on WhatsApp">WhatsApp</a></li>`;
     const hasResults = data.table.length > 1 && data.matches.some(scored);
-    const canRematch = data.over && (duel ? data.table.length > 1 : data.owner);
+    const canRematch = data.over && (duel ? DUELS && data.table.length > 1 : data.owner);
     const won = champion(data)?.you;
     const bet = duel && data.staked; // a bet is called off for both, so nobody leaves or is removed
     const locked = Date.now() >= data.lockedFrom; // 30 minutes before the first match
@@ -1556,7 +1557,7 @@ async function league(id, view) {
           ${keyFor(columns(data.table))}
           ${levelNote(data.table, data.over)}
           ${data.live ? LIVE_NOTE : ''}
-          <p class="soft">${MONEY ? ties(duel ? 'duel' : data.amounts ? data.format : '', data.closest) : 'Same points? “How points work” below shows who goes first.'}</p></section>`}
+          <p class="soft">${MONEY ? ties(duel ? 'duel' : data.amounts ? data.format : '', data.closest) : 'Same points? Open “If there’s a tie” below.'}</p></section>`}
           ${canInvite && full ? `<section class="card"><h2>This league is full</h2><p>All ${data.most} places are taken, so nobody else can join.${data.owner ? ' To invite more people, choose a higher number of players.' : ''}</p></section>` : ''}
           ${canInvite && !full ? `<section class="invite"><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2><output>${safe(data.code)}</output>
             <div class="row"><a class="button" href="https://wa.me/?text=${encodeURIComponent(message)}" target="_blank" rel="noopener">Share on WhatsApp</a>
@@ -1567,7 +1568,8 @@ async function league(id, view) {
           ${!MONEY && data.owner && !started && (duel || !data.public) ? `<button class="quiet" id="edit-dare">${data.dare ? 'Change the dare' : 'Add a dare'}</button>` : ''}
           ${MONEY && data.owner && !started && !((duel || data.amounts) && data.table.length > 1) ? `<button class="quiet" id="rules">Change the ${duel ? 'bet' : 'rules'}</button>` : ''}
           ${!duel && !data.over ? lockRule(data.lockedFrom, data.staked, data.table.length) : ''}
-          <details class="card"><summary>How points work</summary>${points}${tieGuide({ duel, closest: data.closest })}</details>
+          <details class="card"><summary>How points work</summary>${points}</details>
+          ${tieCard({ duel, closest: data.closest })}
           <details class="card manage"><summary>${data.owner ? 'Manage league' : 'Report or leave'}</summary><ul>
             ${data.table.filter((p) => !p.you).map((p) => `<li><span class="with-face">${face(p.username)}<span>${safe(p.username)}</span></span><span class="row">
               ${data.owner && others.includes(p) ? `<button class="quiet small" data-remove="${safe(p.username)}">Remove</button>` : ''}
@@ -1817,7 +1819,7 @@ async function show(moved = false) {
     else if (me) {
       if (savedInvite()) return await enter();
       draw = await (name === 'league' ? league(id, extra) : name === 'account' ? myAccount() : name === 'wallet' && MONEY ? myWallet() : name === 'history' ? history() : name === 'notifications' ? notifications() : name === 'admin' || name === 'reports' ? adminPage() : name === 'player' && id ? player(id)
-        : name === 'new' ? (id ? create(id, extra) : choose) : home());
+        : name === 'new' ? (id || !DUELS ? create(id, extra) : choose) : home());
     } else if (name === 'username') draw = pickUsername;
     else if (name === 'email') draw = newcomerEmail;
     else if (name === 'login' || name === 'signup' || ['new', 'league', 'account', 'wallet', 'history', 'notifications', 'admin', 'reports', 'player'].includes(name)) {

@@ -8,7 +8,7 @@ import { careerOf } from './levels.js';
 import { savePicks, showNational, standing } from './national.js';
 import { createSignIn } from './signin.js';
 import { balanceOf, callOff, deleteLeague, giveBack, isShort, MAX_BALANCE, payWinners, restoreLeague, stake, stateOf, withdraw } from './wallet.js';
-import { aboutMoney, MONEY } from '../public/words.js';
+import { aboutMoney, DUELS, MONEY } from '../public/words.js';
 
 const MAX_MATCHES = 30;
 const MIN_MATCHES = 5; // in a league. A one-on-one can be a single match
@@ -62,7 +62,7 @@ const DARE_LENGTH = 120;
 function readDare(value, isPublic) {
   const dare = String(value ?? '').trim().replace(/\s+/g, ' ');
   if (!dare) return null;
-  if (isPublic) throw new Problem('Dares are only for private leagues and one-on-ones.');
+  if (isPublic) throw new Problem(`Dares are only for private leagues${DUELS ? ' and one-on-ones' : ''}.`);
   if (dare.length > DARE_LENGTH) throw new Problem(`Keep the dare under ${DARE_LENGTH} letters.`);
   if (/\u20A6|\bnaira\b|\bmoney\b|\bcash\b|\bairtime\b|\bn ?\d{3,}|\b\d+k\b/i.test(dare)) throw new Problem('Dares can\u2019t be about money. Pick something funny that\u2019s free to do.');
   return dare;
@@ -84,7 +84,7 @@ function readPredictions(body) {
   return list;
 }
 
-export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn(), siteOwner = '', get = fetch, mail = null, background = (work) => work, fewest = MIN_MATCHES, money = MONEY }) {
+export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn(), siteOwner = '', get = fetch, mail = null, background = (work) => work, fewest = MIN_MATCHES, money = MONEY, duels = DUELS }) {
   // While money is switched off, leagues that had an amount or a rule about money simply don't show it.
   const amountsOf = (l) => (money ? JSON.parse(l.amounts) : null);
   const aboutOf = (l) => (!money && aboutMoney(l.about) ? '' : l.about);
@@ -612,10 +612,10 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       needs(user);
       const wins = await db.get(`SELECT COALESCE(SUM(place = 1 AND source NOT LIKE 'duel:%'), 0) titles, COALESCE(SUM(source LIKE 'duel:%'), 0) duels FROM trophies WHERE user_id = ?`, user.id);
       const latest = await db.get('SELECT source, place, name FROM trophies WHERE user_id = ? ORDER BY time DESC, place LIMIT 1', user.id);
-      const best = !new URL(request.url).searchParams.has('best') ? undefined : (await db.get(`SELECT MAX(n) n FROM (SELECT SUM(${SCORE_SQL}) n
+      const more = !new URL(request.url).searchParams.has('best') ? {} : await db.get(`SELECT COALESCE(MAX(n), 0) best, COUNT(*) played FROM (SELECT SUM(${SCORE_SQL}) n
         FROM members x JOIN predictions p ON p.league_id = x.league_id AND p.user_id = x.user_id JOIN matches m ON m.id = p.match_id
-        WHERE x.user_id = ? AND m.status = 'FINISHED' AND m.home_score IS NOT NULL AND m.away_score IS NOT NULL GROUP BY x.league_id)`, user.id)).n ?? 0;
-      return { data: { ...wins, best, latest: latest ? { kind: latest.source.split(':')[0], place: latest.place, name: latest.name } : null } };
+        WHERE x.user_id = ? AND m.status = 'FINISHED' AND m.home_score IS NOT NULL AND m.away_score IS NOT NULL GROUP BY x.league_id)`, user.id);
+      return { data: { ...wins, ...more, latest: latest ? { kind: latest.source.split(':')[0], place: latest.place, name: latest.name } : null } };
     },
 
     'POST /api/leagues': async ({ user, body }) => {
@@ -624,6 +624,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       // A rematch brings the same players into a new league.
       const old = body.rematch ? await findLeague(body.rematch, user) : null;
       const kind = (old?.kind ?? body.kind) === 'duel' ? 'duel' : 'league';
+      if (kind === 'duel' && !duels) throw new Problem('One-on-one is off for now. Start a league instead.');
       if (old && kind === 'league' && old.owner_id !== user.id) {
         throw new Problem('Only the person who made the league can start a rematch.', 403);
       }
