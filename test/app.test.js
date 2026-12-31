@@ -705,7 +705,7 @@ test('the old address sends people to the new one, and only the front page moves
   const open = (url, more) => worker.fetch(new Request(url), { ...env, ...more }, {});
   const old = await open('https://friend-league.example.workers.dev/?x=1');
   assert.deepEqual([old.status, old.headers.get('location')], [302, 'https://comeboardng.com/']);
-  for (const from of ['https://comeboard.pages.dev/', 'https://www.comeboardng.com/']) assert.equal((await open(from)).headers.get('location'), 'https://comeboardng.com/', from);
+  for (const from of ['https://comeboard.pages.dev/', 'https://www.comeboardng.com/', 'http://comeboardng.com/']) assert.equal((await open(from)).headers.get('location'), 'https://comeboardng.com/', from);
   assert.equal(await (await open('https://comeboardng.com/')).text(), 'page', 'no loop on the new address');
   assert.equal(await (await open('https://friend-league.example.workers.dev/', { ADDRESS: '' })).text(), 'page');
   assert.equal((await open('https://friend-league.example.workers.dev/api/nothing')).status, 404, 'the rest still answers there');
