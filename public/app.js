@@ -766,7 +766,7 @@ function signupCode(ask, key) {
 function account(signup, invite) {
   const byEmail = signup && mail, waiting = byEmail && savedAsk('signup');
   if (waiting) return signupCode(waiting);
-  page.innerHTML = `<div class="stage"><div class="stack narrow">${signup ? fanSays('welcome', 'smiling and welcoming you', 'You’re welcome! Oya, come board.') : ''}${invite ? inviteCard(invite) : ''}
+  page.innerHTML = `<div class="stage"><div class="stack narrow">${signup ? fanSays('welcome', 'smiling and welcoming you', 'I be Ozibaba. <span class="then"><span>You’re welcome!</span> <span>Oya, come board.</span></span>') : ''}${invite ? inviteCard(invite) : ''}
     <section class="card stack"><h1>${signup ? 'Create your account' : 'Welcome back'}</h1>${signup && !invite ? `<p>${afterSignup}</p>` : ''}
       ${quickButtons()}
       <form id="account" class="stack">
