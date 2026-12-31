@@ -22,7 +22,7 @@ export default {
     // Only the front page moves. Phones with reminders from the old address still ask it for their news.
     const url = new URL(request.url);
     if (url.pathname === '/') {
-      return env.ADDRESS && url.hostname.endsWith('.workers.dev')
+      return env.ADDRESS && url.host !== new URL(env.ADDRESS).host
         ? new Response(null, { status: 302, headers: { location: env.ADDRESS + '/', 'cache-control': 'no-store' } }) : env.ASSETS.fetch(request);
     }
     return createApp({ db: openD1(env.DB), useSamples: !env.FOOTBALL_DATA_KEY, signIn: createSignIn(env), siteOwner: env.SITE_OWNER,

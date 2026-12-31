@@ -12,9 +12,15 @@
 			"/api/*"
 		]
 	},
-	// The address people should use. Anyone who opens the workers.dev address is sent here. Empty: nobody is sent anywhere.
+	// The site's own domain, bought at Cloudflare. workers_dev keeps the first address alive for reminders on phones that signed up there.
+	"workers_dev": true,
+	"routes": [
+		{ "pattern": "comeboardng.com", "custom_domain": true },
+		{ "pattern": "www.comeboardng.com", "custom_domain": true }
+	],
+	// The address people should use. Anyone who opens the front page at another address is sent here. Empty: nobody is sent anywhere.
 	"vars": {
-		"ADDRESS": "https://comeboard.pages.dev"
+		"ADDRESS": "https://comeboardng.com"
 	},
 	"d1_databases": [
 		{

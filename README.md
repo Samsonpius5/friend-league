@@ -60,7 +60,7 @@ The FA Cup, Carabao Cup, Spanish, Italian and French cups, and the Turkish leagu
 2. Put your football key in `.env` (see above).
 3. Double-click `put-online.bat`. Your browser opens so you can sign in and approve.
 
-It prints an address which ends in `workers.dev`. The site's short address is https://comeboard.pages.dev: the `address` folder passes its visits to the site, and the old address sends people there (`ADDRESS` in `wrangler.jsonc`). To update the site after a change, double-click `put-online.bat` again.
+It prints an address which ends in `workers.dev`. The site's address is https://comeboardng.com (`routes` in `wrangler.jsonc`, renewed every year at Cloudflare). The earlier free address, https://comeboard.pages.dev, still works: the `address` folder passes its visits to the site, and the old address sends people there (`ADDRESS` in `wrangler.jsonc`). To update the site after a change, double-click `put-online.bat` again.
 The online site and the copy on your computer have separate players and leagues.
 Cloudflare's free plan has daily limits: if they are reached, the site stops until the next day instead of charging you.
 
@@ -144,7 +144,7 @@ Free, and optional. The button stays hidden until this is done.
 2. Search for **Google Auth Platform** and fill in the app name and your email. Choose **External**.
 3. Under **Clients**, create a client of type **Web application**.
 4. Under **Authorised redirect URIs**, add both of these (use your own address in the first one):
-   - `https://comeboard.pages.dev/api/auth/google/back`
+   - `https://comeboardng.com/api/auth/google/back`
    - `http://localhost:3000/api/auth/google/back`
 5. Copy the client ID and client secret into `.env`, after `GOOGLE_CLIENT_ID=` and `GOOGLE_CLIENT_SECRET=`. No such lines? Add them.
 6. Under **Audience**, publish the app so everyone can use it, not only test users.

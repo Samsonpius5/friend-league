@@ -701,11 +701,12 @@ test('what a phone shows for a reminder', async () => {
 });
 
 test('the old address sends people to the new one, and only the front page moves', async () => {
-  const env = { ADDRESS: 'https://comeboard.pages.dev', ASSETS: { fetch: () => new Response('page') }, DB: {} };
+  const env = { ADDRESS: 'https://comeboardng.com', ASSETS: { fetch: () => new Response('page') }, DB: {} };
   const open = (url, more) => worker.fetch(new Request(url), { ...env, ...more }, {});
   const old = await open('https://friend-league.example.workers.dev/?x=1');
-  assert.deepEqual([old.status, old.headers.get('location')], [302, 'https://comeboard.pages.dev/']);
-  assert.equal(await (await open('https://comeboard.pages.dev/')).text(), 'page', 'no loop on the new address');
+  assert.deepEqual([old.status, old.headers.get('location')], [302, 'https://comeboardng.com/']);
+  for (const from of ['https://comeboard.pages.dev/', 'https://www.comeboardng.com/']) assert.equal((await open(from)).headers.get('location'), 'https://comeboardng.com/', from);
+  assert.equal(await (await open('https://comeboardng.com/')).text(), 'page', 'no loop on the new address');
   assert.equal(await (await open('https://friend-league.example.workers.dev/', { ADDRESS: '' })).text(), 'page');
   assert.equal((await open('https://friend-league.example.workers.dev/api/nothing')).status, 404, 'the rest still answers there');
 });
