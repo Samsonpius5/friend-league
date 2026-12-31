@@ -184,6 +184,7 @@ dialog .rules { max-height: 50vh; overflow-y: auto; padding: 2px; }
 .figures { margin: 0; display: grid; } .figures div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); } .figures div:first-child { border-top: 0; } .figures dd { margin: 0; font-weight: 700; }
 .roster { list-style: none; margin: 0; padding: 0; } .roster li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; padding: 14px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .roster li:first-child { border-top: 0; padding-top: 2px; } .roster .soft { display: block; } .roster .did { text-align: right; font-weight: 700; font-size: 15px; }
 @media (max-width: 560px) { .roster .did { text-align: left; padding-left: 44px; width: 100%; } }
+#make .pick { border-radius: 14px; padding: 12px 14px; gap: 12px; } #make .pick .soft { display: block; }
 .figures .code { text-transform: none; font-size: 18px; user-select: all; }
 @media (max-width: 420px) { .heads li { padding: 16px; } .heads strong { font-size: 44px; } }
 /* Private on the left, Public on the right, and a white tab that slides between them. */
