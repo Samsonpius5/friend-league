@@ -23,6 +23,7 @@ const PAGES = {
   '/icon-180.png': ['icon-180.png', 'image/png'], '/icon-512.png': ['icon-512.png', 'image/png'],
   '/logo.svg': ['logo.svg', 'image/svg+xml'], '/logo-wide.svg': ['logo-wide.svg', 'image/svg+xml'], '/logo-symbol.svg': ['logo-symbol.svg', 'image/svg+xml'],
   '/ozibaba.webp': ['ozibaba.webp', 'image/webp'], '/ozibaba-doubt.webp': ['ozibaba-doubt.webp', 'image/webp'], '/ozibaba-laugh.webp': ['ozibaba-laugh.webp', 'image/webp'],
+  '/ozibaba-hero.webp': ['ozibaba-hero.webp', 'image/webp'], '/ozibaba-hero-small.webp': ['ozibaba-hero-small.webp', 'image/webp'], '/ozibaba-hero.png': ['ozibaba-hero.png', 'image/png'], '/ozibaba-welcome.webp': ['ozibaba-welcome.webp', 'image/webp'],
   '/share.jpg': ['share.jpg', 'image/jpeg'], '/fonts/OFL.txt': ['fonts/OFL.txt', 'text/plain'],
   ...Object.fromEntries(['barlow-condensed-bold', 'barlow-condensed-bold-italic', 'dm-sans-regular', 'dm-sans-bold', 'dm-mono-regular'].map((name) => [`/fonts/${name}.woff2`, [`fonts/${name}.woff2`, 'font/woff2']])),
   '/icon-full.png': ['icon-full.png', 'image/png'],

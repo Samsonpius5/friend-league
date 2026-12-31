@@ -405,7 +405,7 @@ function celebration({ title, people, players, duel, back, table, front = null, 
     <p class="title">${title}</p><h1>${duel ? 'Winner' : people.length > 1 ? 'Joint champions' : 'Champion'}</h1>
     <article class="crowned">${icon('crown')}<span class="faces">${people.map((x) => face(x.username)).join('')}</span><h2>${names}</h2><p class="total"><b>${p.points}</b>${p.points === 1 ? 'point' : 'points'}</p>
       <ul><li><b>${p.exact}</b>Exact scores</li><li><b>${p.difference}</b>Goal difference</li><li><b>${p.winner}</b>Right winner</li></ul></article>
-    <div class="fan-says"><img src="/ozibaba-laugh.webp" alt="Ozibaba, laughing" width="96" height="96"><p class="shout">${you ? 'Na you sabi ball pass!' : `Boarders, make una clap for ${names}!`}</p></div><p>${duel ? 'One-on-one' : `1st of ${plural(players, 'Boarder')}`}</p>
+    ${fanSays('laugh', 'laughing', you ? 'Na you sabi ball pass!' : `Boarders, make una clap for ${names}!`)}<p>${duel ? 'One-on-one' : `1st of ${plural(players, 'Boarder')}`}</p>
     <div class="row"><button id="share-win">${you ? 'Share my win' : 'Share the result'}</button><a class="button ghost" href="${table}">See the final table</a></div>${you && front !== null ? '<button class="plain" id="front"></button>' : ''}</div></div>`;
   if ($('#front')) {
     let on = front;
@@ -550,20 +550,19 @@ async function notifications() {
   };
 }
 
-const hero = (title, text, extra = '', side = '') => `<section class="hero${side ? ' tall' : ''}"><div class="wrap"><div>
+const hero = (title, text, extra = '', side = '') => `<section class="hero${side ? ' hosted' : ''}"><div class="wrap"><div>
   <h1>${title}</h1>${text ? `<p>${text}</p>` : ''}${extra}</div>${side}</div></section>`;
 const scoring = `<section class="block"><h2>How points work</h2>${points}</section><section class="block"><h2>If there’s a tie</h2>${tieGuide()}</section>`;
 const tieCard = (kind) => `<details class="card"><summary>If there’s a tie</summary>${tieGuide(kind)}</details>`;
 const isDuel = (l) => l.kind === 'duel';
 
 // An example of a finished match, to show what the game looks like.
-const example = `<div class="fan-side"><img class="ozibaba" src="/ozibaba.webp" alt="Ozibaba, a football fan in a Comeboard jersey, holding up two fingers and then one" width="600" height="962" fetchpriority="high">
-  <div class="example" role="group" aria-label="An example of a finished match">
+const example = `<div class="example" role="group" aria-label="An example of a finished match">
   <div class="card"><p class="soft row between"><span>Premier League, full time</span><b class="label">Example</b></p>
     <div class="sides"><span>${badge('Chelsea')}Chelsea</span><span class="final">2-1</span><span>${badge('Arsenal')}Arsenal</span></div>
     <div class="said"><span>${face('Ada')}Ada said 2-1</span><b class="chip p5">+5</b></div>
     <div class="said"><span>${face('Tobi')}Tobi said 1-0</span><b class="chip p3">+3</b></div>
-    <div class="said"><span>${face('Kemi')}Kemi said 0-2</span><b class="chip p0">0</b></div></div></div></div>`;
+    <div class="said"><span>${face('Kemi')}Kemi said 0-2</span><b class="chip p0">0</b></div></div></div>`;
 
 // How long until something: "45 minutes", "5 hours", "1 day 4 hours", "6 days".
 function until(time) {
@@ -626,12 +625,21 @@ async function drawSample() {
   box.replaceChildren(canvas);
 }
 
+// Ozibaba, the host of the front page. The browser takes only the size it needs: always the small one on phones, to save data.
+const host = `<picture class="host"><source media="(max-width: 720px)" type="image/webp" srcset="/ozibaba-hero-small.webp">
+  <source type="image/webp" srcset="/ozibaba-hero-small.webp 543w, /ozibaba-hero.webp 1086w" sizes="(max-width: 1234px) 44vw, 543px">
+  <img src="/ozibaba-hero.png" width="1086" height="1448" alt="Ozibaba smiles and points at you in his blue Comeboard jersey." fetchpriority="high" decoding="async"></picture>`;
+// Ozibaba saying one short line. Never next to prediction boxes or tables.
+const fanSays = (picture, alt, words) => `<div class="fan-says"><img src="/ozibaba-${picture}.webp" alt="Ozibaba, ${alt}" width="96" height="96"><p class="shout">${words}</p></div>`;
+
 async function landing() {
   const [all, champions] = await Promise.all([api('/explore'), api('/champions').catch(() => [])]), open = all.slice(0, 3);
   return () => {
-    page.innerHTML = hero(safe(headline).replace('come board', 'come&nbsp;board'), '', `<p class="lead">${safe(shout)}</p><p>${safe(intro)}</p><div class="row"><a class="button" href="#/new/league">Start a League</a>
-      <a class="button light" href="#/join">Join a League</a></div>`, example)
-      + `<div class="wide"><div class="wrap blocks">${about}${runTheBoard(champions)}${scoring}
+    const lines = safe(headline).split(/(?<=sure|,) /).map((line) => `<span>${line}</span>`).join(' ');
+    page.innerHTML = `<section class="hero front"><div class="wrap"><h1>${lines}</h1>${host}
+      <div class="details"><p class="lead">${safe(shout)}</p><p>${safe(intro)}</p><div class="row"><a class="button" href="#/new/league">Start a League</a>
+      <a class="button light" href="#/join">Join a League</a></div></div></div></section>`
+      + `<div class="wide"><div class="wrap blocks">${about}${runTheBoard(champions)}${scoring.replace(points, `<div class="split scored">${points}${example}</div>`)}
         ${open.length ? `<section class="block"><div class="row between"><h2>Open to everyone</h2><a href="#/explore">See all</a></div>
           <ul class="cards">${open.map(openCard).join('')}</ul></section>` : ''}</div></div>`;
     drawSample();
@@ -758,7 +766,7 @@ function signupCode(ask, key) {
 function account(signup, invite) {
   const byEmail = signup && mail, waiting = byEmail && savedAsk('signup');
   if (waiting) return signupCode(waiting);
-  page.innerHTML = `<div class="stage"><div class="stack narrow">${invite ? inviteCard(invite) : ''}
+  page.innerHTML = `<div class="stage"><div class="stack narrow">${signup ? fanSays('welcome', 'smiling and welcoming you', 'You’re welcome! Oya, come board.') : ''}${invite ? inviteCard(invite) : ''}
     <section class="card stack"><h1>${signup ? 'Create your account' : 'Welcome back'}</h1>${signup && !invite ? `<p>${afterSignup}</p>` : ''}
       ${quickButtons()}
       <form id="account" class="stack">
@@ -1413,13 +1421,16 @@ const whoCanJoin = (isPublic) => [
 ].map(([value, picture, name, what, why]) => `<label class="pick who"><input type="radio" name="who" value="${value}"${isPublic !== null && (value === 'public') === !!isPublic ? ' checked' : ''}>
   <span><b>${icon(picture)}${name}</b><span class="soft">${what}</span><span class="why">${why}</span></span></label>`).join('');
 
+// Ozibaba leaning in from the top of the Start a League page. He stays above the form, away from the matches.
+const cheerer = '<span class="cheerer"><img src="/ozibaba.webp" alt="Ozibaba, holding up two fingers and then one" width="600" height="962"></span>';
+
 async function create(kind, old) {
   if (kind !== 'duel' || !DUELS) kind = 'league';
   const [matches, last] = await Promise.all([api('/matches'), old && api('/leagues/' + encodeURIComponent(old))]);
   const duel = kind === 'duel';
   const again = last ? last.table.filter((p) => !p.you).map((p) => p.username) : [];
   return () => {
-    page.innerHTML = hero(last ? 'Play again' : duel ? 'Challenge your friend' : 'Start a League', last ? 'Same players, new matches. Everyone starts from zero.' : duel ? `A private ${MONEY ? 'bet' : 'challenge'} between you and someone you know, wherever you both are.` : 'Pick the matches, then invite everyone.')
+    page.innerHTML = hero(last ? 'Play again' : duel ? 'Challenge your friend' : 'Start a League', last ? 'Same players, new matches. Everyone starts from zero.' : duel ? `A private ${MONEY ? 'bet' : 'challenge'} between you and someone you know, wherever you both are.` : 'Pick the matches, then invite everyone.', '', last || duel ? '' : cheerer)
       + `<div class="wide"><form id="new" class="wrap stack">
       <div class="split"><section class="card stack">
         <label>${duel ? 'Challenge name' : 'League name'}<input name="name" minlength="2" maxlength="40" placeholder="${duel ? 'Weekend showdown' : 'Sunday Ballers'}" value="${safe(last ? nextRound(last.name) : '')}" required></label>
@@ -1631,7 +1642,7 @@ async function league(id, view) {
           ${data.live ? LIVE_NOTE : ''}
           <p class="soft">${MONEY ? ties(duel ? 'duel' : data.amounts ? data.format : '', data.closest) : 'Same points? Open “If there’s a tie” below.'}</p></section>`}
           ${canInvite && full ? `<section class="card"><h2>This league is full</h2><p>All ${data.most} places are taken, so nobody else can join.${data.owner ? ' To invite more people, choose a higher number of players.' : ''}</p></section>` : ''}
-          ${canInvite && !full ? `<section class="invite"><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2><output>${safe(data.code)}</output>
+          ${canInvite && !full ? `<section class="invite"><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2>${!duel && data.table.length < 2 ? fanSays('doubt', 'raising one eyebrow', 'Na only you dey here? Call your people!') : ''}<output>${safe(data.code)}</output>
             <div class="row"><a class="button" href="https://wa.me/?text=${encodeURIComponent(message)}" target="_blank" rel="noopener">Share on WhatsApp</a>
             <button class="ghost" id="copy">Copy link</button></div></section>` : ''}
           ${late.length ? `<section class="card stack"><h2>Still to predict</h2><ul class="lines late">${late.slice(0, LATE_SHOWN).map(lateRow).join('')}</ul>
