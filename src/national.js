@@ -54,6 +54,7 @@ async function makeRound(db, now) {
 const DONE = `${COUNTS_NOW} AND m.kickoff < n.friday + 4 * 86400000`;
 const RESULT = `CASE WHEN ${DONE} THEN m.home_score || '-' || m.away_score END`;
 const BETTER = 'points DESC, exact DESC, difference DESC, winner DESC';
+const PLAYING = 'NOT EXISTS (SELECT 1 FROM suspended WHERE user_id = u.id)';
 
 export async function countPoints(db, now = Date.now()) {
   // What everyone said, once a match has started. Before that, nobody can see it.
@@ -93,7 +94,8 @@ async function rememberPlaces(db, now) {
   if ((await db.get("SELECT value FROM settings WHERE name = 'national-day'"))?.value === day) return;
   await db.batch([
     ['DELETE FROM national_before'],
-    [`INSERT INTO national_before SELECT period, user_id, RANK() OVER (PARTITION BY period ORDER BY ${BETTER}) FROM national_points WHERE period IN (?, ?)`, `week:${last.friday}`, `season:${last.season}`],
+    [`INSERT INTO national_before SELECT n.period, n.user_id, ROW_NUMBER() OVER (PARTITION BY n.period ORDER BY ${BETTER}, u.username) FROM national_points n JOIN users u ON u.id = n.user_id
+      WHERE n.period IN (?, ?) AND ${PLAYING}`, `week:${last.friday}`, `season:${last.season}`],
     ["INSERT INTO settings VALUES ('national-day', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value", day],
   ]);
 }
@@ -118,19 +120,22 @@ async function endSeason(db, now) {
 export async function standing(db, period, user) {
   const p = user && await db.get('SELECT points, exact, difference, winner, played FROM national_points WHERE period = ? AND user_id = ?', period, user);
   if (!p) return null;
-  const above = await db.get('SELECT COUNT(*) n FROM national_points WHERE period = ? AND (points, exact, difference, winner) > (?, ?, ?, ?)', period, p.points, p.exact, p.difference, p.winner);
-  const { n } = await db.get('SELECT COUNT(*) n FROM national_points WHERE period = ?', period);
-  return { position: above.n + 1, players: n, points: p.points, exact: p.exact, difference: p.difference, winner: p.winner, played: p.played };
+  const mine = [p.points, p.exact, p.difference, p.winner];
+  // level: how many are equal on everything but come before this player A to Z.
+  const { n, above, level } = await db.get(`SELECT COUNT(*) n, SUM((n.points, n.exact, n.difference, n.winner) > (?, ?, ?, ?)) above,
+      SUM((n.points, n.exact, n.difference, n.winner) = (?, ?, ?, ?) AND u.username < (SELECT username FROM users WHERE id = ?)) level
+    FROM national_points n JOIN users u ON u.id = n.user_id WHERE n.period = ? AND ${PLAYING}`, ...mine, ...mine, user, period);
+  return { position: (above ?? 0) + 1, spot: (above ?? 0) + (level ?? 0) + 1, players: n, points: p.points, exact: p.exact, difference: p.difference, winner: p.winner, played: p.played };
 }
 
 async function table(db, period, user, listed) {
   const list = rank(await db.all(`SELECT u.id, u.username, p.points, p.exact, p.difference, p.winner, b.position before FROM national_points p JOIN users u ON u.id = p.user_id
     LEFT JOIN national_before b ON b.period = p.period AND b.user_id = p.user_id
-    WHERE p.period = ? AND NOT EXISTS (SELECT 1 FROM suspended WHERE user_id = u.id) ORDER BY p.points DESC, p.exact DESC, p.difference DESC, p.winner DESC LIMIT ${listed}`, period));
+    WHERE p.period = ? AND ${PLAYING} ORDER BY p.points DESC, p.exact DESC, p.difference DESC, p.winner DESC, u.username LIMIT ${listed}`, period));
   const you = await standing(db, period, user), before = you && await db.get('SELECT position FROM national_before WHERE period = ? AND user_id = ?', period, user);
-  const moved = (was, position) => (was ? was - position : null);
-  return { list: list.map((p) => ({ username: p.username, position: p.position, points: p.points, exact: p.exact, difference: p.difference, winner: p.winner, moved: moved(p.before, p.position), you: p.id === user })),
-    you: you && { ...you, moved: moved(before?.position, you.position) } };
+  const moved = (was, spot) => (was ? was - spot : null);
+  return { list: list.map((p) => ({ username: p.username, position: p.position, spot: p.spot, points: p.points, exact: p.exact, difference: p.difference, winner: p.winner, moved: moved(p.before, p.spot), you: p.id === user })),
+    you: you && { ...you, moved: moved(before?.position, you.spot) } };
 }
 
 const POSSIBLE = ['TIMED', 'SCHEDULED'];
@@ -140,7 +145,7 @@ async function lastSeason(db, user) {
     JOIN national_points p ON p.period = 'season:' || f.season AND p.user_id = f.user_id JOIN trophies t ON t.user_id = f.user_id AND t.source = 'national:' || f.season
     WHERE f.season = (SELECT MAX(season) FROM national_finishes) ORDER BY f.position, u.username LIMIT 5`);
   if (!top.length) return null;
-  return { season: top[0].season, players: top[0].players, table: top.map(({ id, season, players, ...p }) => ({ ...p, you: id === user })) };
+  return { season: top[0].season, players: top[0].players, table: top.map(({ id, season, players, ...p }, i) => ({ ...p, spot: i + 1, you: id === user })) };
 }
 
 export async function showNational(db, user, now, editStop, full = false) {

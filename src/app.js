@@ -563,7 +563,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const level = all.table.filter((p) => p.position === 1);
       const winners = level.length === all.table.length || !level[0].points ? [] : level.slice(0, 3).map((p) => p.username);
       return { data: { name: all.name, kind: all.kind, winners, level: level.length,
-        table: all.table.map(({ username, position, points, exact, difference, winner, wrong }) => ({ username, position, points, exact, difference, winner, wrong })),
+        table: all.table.map(({ username, position, spot, points, exact, difference, winner, wrong }) => ({ username, position, spot, points, exact, difference, winner, wrong })),
         matches: all.matches.map(({ competition, home, away, kickoff, status, homeScore, awayScore, others }) => ({ competition, home, away, kickoff, status, homeScore, awayScore,
           picks: others.filter((p) => winners.includes(p.username)).map((p) => ({ username: p.username, home: p.home, away: p.away, points: p.points })) })) } };
     },
@@ -586,7 +586,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         WHERE x.league_id IN (SELECT value FROM json_each(?)) GROUP BY x.league_id, u.id`, JSON.stringify(list.map((l) => l.id)));
       return { data: list.map((l) => {
         const table = rank(players.filter((p) => p.league === l.id)), you = table.find((p) => p.id === user.id);
-        return { ...l, public: !!l.public, players: table.length, position: you.position, points: you.points,
+        return { ...l, public: !!l.public, players: table.length, position: you.position, spot: you.spot, points: you.points,
           winners: table.filter((p) => p.position === 1).map((p) => ({ username: p.username, points: p.points, you: p.id === user.id })).slice(0, 3),
           level: table.filter((p) => p.position === 1).length };
       }) };
@@ -1091,8 +1091,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         if (points) { p.points += points; p[Object.keys(POINTS).find((kind) => POINTS[kind] === points)]++; }
       }
       return p;
-    })).map((p) => [p.username, p.position]));
-    for (const p of table) p.moved = old.has(p.username) ? old.get(p.username) - p.position : null;
+    })).map((p) => [p.username, p.spot]));
+    for (const p of table) p.moved = old.has(p.username) ? old.get(p.username) - p.spot : null;
     return {
       id: league.id, name: league.name, code: league.code, owner: league.owner_id === user.id,
       kind: league.kind, public: !!league.public, about: league.about, most: league.most, format: league.format, amounts: JSON.parse(league.amounts),

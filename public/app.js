@@ -283,7 +283,15 @@ const playerLink = (p) => `<a class="with-face player" href="#/player/${safe(p.u
 // THE TABLES. Every table uses these: who leads, who moved, and where you are.
 const th = (n) => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th');
 const moveTag = (n) => (n ? `<span class="move ${n > 0 ? 'up' : 'down'}" role="img" aria-label="${n > 0 ? 'Up' : 'Down'} ${plural(Math.abs(n), 'place')}">${n > 0 ? '▲' : '▼'} ${Math.abs(n)}</span>` : '');
-const leads = (p) => p.position === 1 && p.points > 0;
+// spot is the number in front of a name: 1, 2, 3, 4, 5, never the same twice. position is the place, which people who are equal
+// on everything share. Only one person leads while it is going; when it is over, joint winners all keep the crown (won).
+const leads = (p) => (p.spot === 1 || p.won) && p.points > 0;
+const levelNote = (list, over) => {
+  const level = list.filter((p) => p.points && list.some((x) => x !== p && x.position === p.position));
+  if (!level.length) return '';
+  const one = level.every((p) => p.position === level[0].position) && level.length < 4;
+  return `<p class="soft">${one ? level.map((p) => safe(p.username)).join(', ').replace(/, ([^,]*)$/, ' and $1') : 'Some players'} are level on everything, so they${over ? ' share that place and' : '’re'} ${over ? 'are ' : ''}listed A to Z.</p>`;
+};
 const rowClass = (p) => [p.you && 'you', leads(p) && 'lead'].filter(Boolean).join(' ');
 const crown = (p) => (leads(p) ? `<span class="crown" title="First place">${icon('crown')}</span>` : '');
 const medalsIn = (format) => ({ top3: 3, pairs: 2, split2: 2, split3: 3 }[format] ?? 1);
@@ -291,7 +299,7 @@ const who = (p) => (me ? playerLink(p) : `<span class="with-face">${face(p.usern
 const grid = (table, medals, big = false) => {
   const wrong = table.some((p) => p.wrong !== undefined);
   return `<div class="grid${big ? ' big' : ''}"><table><thead><tr><th>#</th><th>Player</th><th>PTS</th><th>EXT</th><th>DIF</th><th>WIN</th>${wrong ? '<th>WRG</th>' : ''}</tr></thead><tbody>
-    ${table.map((p) => `<tr class="${rowClass(p)}" data-row="${safe(p.username)}"><td><span class="place${p.points && p.position <= medals ? ` m${p.position}` : ''}">${p.position}</span></td><td><span class="name">${who(p)}${crown(p)}${moveTag(p.moved)}</span></td><td>${p.points}</td><td>${p.exact}</td><td>${p.difference}</td><td>${p.winner}</td>${wrong ? `<td>${p.wrong}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
+    ${table.map((p) => `<tr class="${rowClass(p)}" data-row="${safe(p.username)}"><td><span class="place${p.points && p.spot <= medals ? ` m${p.spot}` : ''}">${p.spot}</span></td><td><span class="name">${who(p)}${crown(p)}${moveTag(p.moved)}</span></td><td>${p.points}</td><td>${p.exact}</td><td>${p.difference}</td><td>${p.winner}</td>${wrong ? `<td>${p.wrong}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
 };
 
 // How far you are from first place, in words. list starts with the leader.
@@ -307,7 +315,7 @@ function gap(list, you, over) {
 function myPlace({ list, you, players, live, over, buttons = '' }) {
   if (!you || !list.length) return '';
   const top = list[0].points;
-  return `<section class="card my-place${leads(you) ? ' first' : ''}"><span class="spot">${th(you.position)}</span>
+  return `<section class="card my-place${leads(you) ? ' first' : ''}"><span class="spot">${th(you.spot)}</span>
     <div><h2>My Position</h2><p class="soft">of ${plural(players, 'player')}${live ? ' <span class="live">Live</span>' : ''}</p>${you.moved ? `<p class="soft">${moveTag(you.moved)} since the last match day</p>` : ''}</div>
     <div class="chase"><p>${gap(list, you, over)}</p><progress max="${Math.max(top, 1)}" value="${you.points}" aria-label="Your points beside the leader’s"></progress>
       <p class="soft row between"><span>You: <b>${you.points}</b></span><span>First place: <b>${top}</b></span></p></div>${buttons ? `<div class="row">${buttons}</div>` : ''}</section>`;
@@ -317,10 +325,10 @@ function myPlace({ list, you, players, live, over, buttons = '' }) {
 const lastSeen = new Map();
 function slideRows(key, list) {
   const old = lastSeen.get(key), mine = list.find((p) => p.you);
-  lastSeen.set(key, new Map(list.map((p, i) => [p.username, { i, position: p.position }])));
+  lastSeen.set(key, new Map(list.map((p, i) => [p.username, { i, spot: p.spot }])));
   if (!old) return;
   const was = mine && old.get(mine.username);
-  if (was && was.position !== mine.position) notice(mine.position < was.position ? `You moved up to ${th(mine.position)}!` : `You dropped to ${th(mine.position)}.`);
+  if (was && was.spot !== mine.spot) notice(mine.spot < was.spot ? `You moved up to ${th(mine.spot)}!` : `You dropped to ${th(mine.spot)}.`);
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   page.querySelectorAll('[data-row]').forEach((row, i) => {
     const from = old.get(row.dataset.row)?.i ?? i;
@@ -330,10 +338,10 @@ function slideRows(key, list) {
 
 // The table on the whole screen, without the menu.
 function fullTable({ title, note, back, list, you, players, live, over, medals, pills = '', empty }) {
-  const podium = list.length > 2 && list[2].points ? `<ol class="podium">${[list[1], list[0], list[2]].map((p) => `<li class="p${p.position}">${crown(p)}${face(p.username)}<strong>${safe(p.username)}</strong><span>${plural(p.points, 'point')}</span><b>${th(p.position)}</b></li>`).join('')}</ol>` : '';
+  const podium = list.length > 2 && list[2].points ? `<ol class="podium">${[list[1], list[0], list[2]].map((p) => `<li class="p${p.spot}">${crown(p)}${face(p.username)}<strong>${safe(p.username)}</strong><span>${plural(p.points, 'point')}</span><b>${th(p.spot)}</b></li>`).join('')}</ol>` : '';
   page.innerHTML = `<div class="stage board"><div class="wrap stack"><div class="row between"><a class="button ghost" href="${back}">${icon('close')} Close</a>${list.length ? '<button id="share-table">Share the table</button>' : ''}</div>
     <div class="board-top"><div><h1>${title}</h1><p>${note}</p></div>${pills}</div>${podium}
-    ${myPlace({ list, you, players, live, over })}<section class="card">${list.length ? grid(list, medals, true) + key : `<p>${empty}</p>`}</section></div></div>`;
+    ${myPlace({ list, you, players, live, over })}<section class="card">${list.length ? grid(list, medals, true) + key + levelNote(list, over) : `<p>${empty}</p>`}</section></div></div>`;
 }
 
 // The celebration. people: whoever came first.
@@ -880,7 +888,7 @@ function ending(l) {
   if (l.level === l.players) return `It ended level, with ${plural(first.points, 'point')} each.`;
   if (one) return l.level > 1 ? `You shared first place with ${plural(l.points, 'point')}.` : `You won with ${plural(l.points, 'point')}.`;
   const names = l.level > 1 ? `${plural(l.level, 'player')} shared first place` : `${safe(first.username)} won`;
-  return `${names} with ${plural(first.points, 'point')}. You came ${nth(l.position)} with ${l.points}.`;
+  return `${names} with ${plural(first.points, 'point')}. You came ${nth(l.spot)} with ${l.points}.`;
 }
 const dateOf = (time) => new Date(time).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 const oldName = (l) => (l.oldName ? `<p class="soft">New name. It was “${safe(l.oldName)}”.</p>` : '');
@@ -1012,7 +1020,7 @@ function nationalCard(data) {
   const todo = data.ready ? toPredict(data) : [], you = data.weekend?.you;
   const text = you && !todo.length ? `${plural(you.points, 'point')} this weekend` : data.ready ? `Weekend ${data.week} of 4` : 'New matches every Tuesday';
   return `<a class="card row between purse side" href="#/top"><span class="with-face"><span class="coin blue">${icon('cup')}</span><span>National League<span class="soft">${text}</span></span></span>
-    ${todo.length ? `<span class="todo">${todo.length} to predict</span>` : you ? `<strong>${th(you.position)}</strong>` : ''}</a>`;
+    ${todo.length ? `<span class="todo">${todo.length} to predict</span>` : you ? `<strong>${th(you.spot)}</strong>` : ''}</a>`;
 }
 
 // The Comeboard National League: the same matches for everyone, every weekend.
@@ -1046,11 +1054,11 @@ async function national(view) {
       const { list, you: mine, players } = nationalList(data);
       $('#my-place').innerHTML = myPlace({ list, you: mine, players, live: data.live, buttons: '<button id="share-table">Share</button>' });
       if ($('#share-table')) $('#share-table').onclick = (e) => attempt(e.target, () => shareNational(data));
-      $('#table').innerHTML = `<h2>Who Sabi Ball Pass?</h2>${nationalPills()}
-        ${list.length ? `<ol class="ranks">${list.map((p) => `<li class="${rowClass(p)}" data-row="${safe(p.username)}"><span class="place${p.points && p.position < 4 ? ` m${p.position}` : ''}">${p.position}</span>
+      $('#table').innerHTML = `<div><h2>Who Sabi Ball Pass?</h2>${list.length ? `<p class="soft">${nationalName(data)}</p>` : ''}</div>${nationalPills()}
+        ${list.length ? `<ol class="ranks">${list.map((p) => `<li class="${rowClass(p)}" data-row="${safe(p.username)}"><span class="place${p.points && p.spot < 4 ? ` m${p.spot}` : ''}">${p.spot}</span>
             <span class="name">${who(p)}${crown(p)}${moveTag(p.moved)}</span>${p.exact ? `<span class="soft">${p.exact} exact</span>` : ''}<b>${p.points}</b></li>`).join('')}</ol><a class="button" href="#/top/table">${icon('grow')} See the full table</a>`
           : `<p>${data.players ? `<strong>${plural(data.players, 'player')} in.</strong> ` : ''}The table starts with the first score of the weekend.</p>`}
-        ${data.live && list.length ? LIVE_NOTE : ''}`;
+        ${levelNote(list, nationalOver(data))}${data.live && list.length ? LIVE_NOTE : ''}`;
       slideRows('national/' + nationalView, list);
       onPills(drawTable);
     };
@@ -1077,7 +1085,10 @@ function nationalList(data) {
 }
 const nationalPills = () => `<div class="row stages" role="group" aria-label="Choose a table">${[['weekend', 'This weekend'], ['season', 'Season']].map(([id, text]) => `<button class="pill" data-table="${id}" aria-pressed="${nationalView === id}">${text}</button>`).join('')}</div>`;
 const onPills = (draw) => document.querySelectorAll('[data-table]').forEach((b) => { b.onclick = () => { nationalView = b.dataset.table; draw(); $(`[data-table=${nationalView}]`).focus(); }; });
-const nationalNote = (data) => (nationalView === 'weekend' ? `Season ${data.season}, weekend ${data.week} of 4` : `Season ${data.season} so far, best 3 weekends`);
+// The weekend's table is final after its last match, and the season's after the last match of weekend 4.
+const nationalOver = (data) => data.matches.length > 0 && !data.matches.some((m) => ['IN_PLAY', 'PAUSED', 'TIMED', 'SCHEDULED'].includes(m.status)) && (nationalView === 'weekend' || data.week === 4);
+const nationalName = (data) => tableName(nationalOver(data), nationalList(data).list.length);
+const nationalNote = (data) => `${nationalList(data).list.length ? `${nationalName(data)}, s` : 'S'}eason ${data.season}, ${nationalView === 'weekend' ? `weekend ${data.week} of 4` : 'best 3 weekends'}`;
 const shareNational = (data) => {
   const { list, you, players } = nationalList(data);
   return shareCard({ name: 'National League', kind: 'league', format: 'top3', over: false, note: nationalNote(data), players, matches: [], table: you && !list.some((p) => p.you) ? [...list, you] : list });
@@ -1108,7 +1119,7 @@ async function player(name) {
   const rate = c.leagues >= 5 ? `${Math.round((c.won / c.leagues) * 100)}%` : '–';
   return () => {
     page.innerHTML = hero(`<span class="with-face">${face(p.username)}${safe(p.username)}</span>`,
-        p.national ? `<strong class="ended">${th(p.national.position)} of ${p.national.players}</strong> in the National League` : 'Not in the National League yet') + `<div class="wide"><div class="wrap split">
+        p.national ? `<strong class="ended">${th(p.national.spot)} of ${p.national.players}</strong> in the National League` : 'Not in the National League yet') + `<div class="wide"><div class="wrap split">
       <div class="stack"><section class="card stack"><div class="level"><span class="shield">${c.level}</span><div><h2>${c.title}</h2><p class="soft">Level ${c.level}${c.left ? `, ${c.left} more for level ${c.level + 1}` : ', the highest there is'}</p></div></div>
           <div class="places"><progress max="100" value="${Math.round(c.done * 100)}" aria-label="On the way to the next level"></progress></div>
           <p class="soft">Levels show experience. Each match you predict gives 10, a finished league 20, and a full National League weekend 30.</p></section>
@@ -1376,7 +1387,7 @@ function versus(data) {
 // The result at the top of a league that is over.
 function finalLine(data) {
   const you = data.table.find((p) => p.you), top = data.table.filter((p) => p.position === 1);
-  return ending({ players: data.table.length, points: you.points, position: you.position, level: top.length, winners: top });
+  return ending({ players: data.table.length, points: you.points, spot: you.spot, level: top.length, winners: top });
 }
 
 // What friends see when someone shares a result link. No account needed.
@@ -1390,7 +1401,7 @@ async function result(code) {
     page.innerHTML = hero(safe(l.name), `<strong class="ended">${line}</strong><br>Final result, straight from Comeboard. Players can’t change it.`, `<div class="row"><a class="button" href="#/${me ? 'new' : 'signup'}">Think you can do better? Play</a></div>`)
       + `<div class="wide"><div class="wrap split league"><aside class="stack"><section class="card"><h2>Final table</h2>
           <div class="grid"><table><thead><tr><th>#</th><th>Player</th><th>PTS</th><th>EXT</th><th>DIF</th><th>WIN</th><th>WRG</th></tr></thead><tbody>
-          ${l.table.map((p) => `<tr><td><span class="place${l.winners.includes(p.username) ? ' m1' : ''}">${p.position}</span></td><td><span class="with-face">${face(p.username)}${safe(p.username)}</span></td><td>${p.points}</td><td>${p.exact}</td><td>${p.difference}</td><td>${p.winner}</td><td>${p.wrong}</td></tr>`).join('')}</tbody></table></div>
+          ${l.table.map((p) => `<tr><td><span class="place${l.winners.includes(p.username) ? ' m1' : ''}">${p.spot}</span></td><td><span class="with-face">${face(p.username)}${safe(p.username)}</span></td><td>${p.points}</td><td>${p.exact}</td><td>${p.difference}</td><td>${p.winner}</td><td>${p.wrong}</td></tr>`).join('')}</tbody></table></div>
           ${key}</section></aside>
         <section class="stack"><h2>${l.winners.length ? `What ${names} predicted` : 'Matches'}</h2>
           ${l.matches.map((m, i) => drawMatch({ ...m, id: '', open: false, mine: null, others: m.picks }, l.table, `${code}/${i}`, true)).join('')}</section></div></div>`;
@@ -1407,11 +1418,17 @@ function firstTime(id) {
   } catch { return false; }
 }
 
+// What the table is called: "Final table" only once the very last match has ended.
+const tableName = (over, going) => (over ? 'Final table' : going ? 'Ongoing table' : 'Table');
+const scored = (m) => ['FINISHED', 'IN_PLAY', 'PAUSED'].includes(m.status) && m.homeScore !== null;
+
 async function league(id, view) {
   const data = await api('/leagues/' + encodeURIComponent(id)), here = `#/league/${data.id}`;
+  const title = tableName(data.over, data.matches.some(scored));
+  for (const p of data.table) p.won = data.over && p.position === 1;
   if (view === 'table') return () => {
     const you = data.table.find((p) => p.you);
-    fullTable({ title: safe(data.name), note: data.over ? 'Final table' : `${data.matches.filter((m) => m.status === 'FINISHED').length} of ${plural(data.matches.length, 'match')} finished`, back: here, list: data.table, you, players: data.table.length, live: data.live, over: data.over, medals: medalsIn(data.format) });
+    fullTable({ title: safe(data.name), note: data.over ? title : `<strong>${title}</strong>, ${data.matches.filter((m) => m.status === 'FINISHED').length} of ${plural(data.matches.length, 'match')} finished`, back: here, list: data.table, you, players: data.table.length, live: data.live, over: data.over, medals: medalsIn(data.format) });
     slideRows(here, data.table);
     $('#share-table').onclick = (e) => attempt(e.target, () => shareCard(data));
     keepFresh(data, () => league(id, 'table'));
@@ -1436,7 +1453,7 @@ async function league(id, view) {
     const late = data.table.filter((p) => !p.you && p.missing), LATE_SHOWN = 5;
     const lateRow = (p) => `<li><span class="with-face">${face(p.username)}<span>${safe(p.username)}<span class="soft">${p.predicted ? `${plural(p.missing, 'match')} left` : 'Nothing picked yet'}</span></span></span>
       <a class="button quiet small" href="${remindLink(p.username, data.name, data.code, p.missing)}" target="_blank" rel="noopener" aria-label="Remind ${safe(p.username)} on WhatsApp">WhatsApp</a></li>`;
-    const hasResults = data.table.length > 1 && data.matches.some((m) => ['FINISHED', 'IN_PLAY', 'PAUSED'].includes(m.status) && m.homeScore !== null);
+    const hasResults = data.table.length > 1 && data.matches.some(scored);
     const canRematch = data.over && (duel ? data.table.length > 1 : data.owner);
     const won = champion(data)?.you;
     const bet = duel && data.staked; // a bet is called off for both, so nobody leaves or is removed
@@ -1456,9 +1473,10 @@ async function league(id, view) {
           <div class="choices">${whoCanJoin(data.public)}</div>
           <p class="soft">You can switch until ${when(data.lockedFrom)}. Anyone already in stays in.</p></fieldset>
           <form class="card stack join-rule" id="limit"><h2>${full ? 'Your league is full' : `${data.table.length} of ${data.most} players are in`}</h2>${limitBox(data.most)}<div><button class="quiet">Save the number</button></div></form>` : ''}
-        <aside class="stack">${treats(data)}${money(data)}${duel && !hasResults ? '' : `<section class="card"><h2>${data.over ? 'Final table' : 'Table'}</h2>
+        <aside class="stack">${treats(data)}${money(data)}${duel && !hasResults ? '' : `<section class="card"><h2>${title}</h2>
           ${grid(data.table, medalsIn(data.format))}
           ${key}
+          ${levelNote(data.table, data.over)}
           ${data.live ? LIVE_NOTE : ''}
           <p class="soft">${ties(duel ? 'duel' : data.amounts ? data.format : '')}</p></section>`}
           ${canInvite && full ? `<section class="card"><h2>This league is full</h2><p>All ${data.most} places are taken, so nobody else can join.${data.owner ? ' To invite more people, choose a higher number of players.' : ''}</p></section>` : ''}

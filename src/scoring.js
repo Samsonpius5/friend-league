@@ -27,12 +27,14 @@ export const dayOf = (time) => Math.floor(time / 86_400_000);
 export const COUNTS_SQL = ['exact', 'difference', 'winner'].map((kind) => `COALESCE(SUM(${SCORE_SQL} = ${POINTS[kind]}), 0) ${kind}`).join(', ');
 
 // Who is higher: most points, then most exact scores, then most right goal differences, then most right winners.
-// Players who are equal on all of them share the same position.
+// spot is the number in the tables: always 1, 2, 3, 4, 5, never the same twice. Players who are equal on everything stand A to Z.
+// position is the place they earned. Players who are equal on everything share it, so money and trophies stay fair.
 const ORDER = ['points', 'exact', 'difference', 'winner'];
 const compare = (a, b) => ORDER.map((key) => (b[key] ?? 0) - (a[key] ?? 0)).find(Boolean) ?? 0;
 export function rank(players) {
-  const sorted = [...players].sort((a, b) => compare(a, b) || a.username.localeCompare(b.username));
+  const sorted = [...players].sort((a, b) => compare(a, b) || (a.username.toLowerCase() < b.username.toLowerCase() ? -1 : 1));
   sorted.forEach((p, i) => {
+    p.spot = i + 1;
     p.position = i && !compare(sorted[i - 1], p) ? sorted[i - 1].position : i + 1;
   });
   return sorted;

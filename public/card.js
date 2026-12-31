@@ -66,21 +66,21 @@ export function drawCard(data, site, logo) {
     const top = data.table.slice(0, 5);
     const you = data.table.find((p) => p.you);
     if (you && !top.includes(you)) top[4] = you;
-    write(data.note ?? (data.over ? 'Final table' : 'Table so far'), 80, 300, { size: 46, weight: 600 });
+    write(data.note ?? (data.over ? 'Final table' : 'Ongoing table'), 80, 300, { size: 46, weight: 600 });
     top.forEach((p, i) => {
-      const y = 370 + i * 158, first = p.position <= ({ top3: 3, pairs: 2, split2: 2, split3: 3 }[data.format] ?? 1) && p.points > 0;
-      box(80, y, W - 160, 138, 34, first && p.position === 1 ? '#ffcf33' : p.you ? '#cfdcff' : '#ffffff');
-      write(String(p.position), 140, y + 88, { size: 54, weight: 800, align: 'center', width: 70, colour: '#0a1433' });
+      const y = 370 + i * 158, first = p.spot <= ({ top3: 3, pairs: 2, split2: 2, split3: 3 }[data.format] ?? 1) && p.points > 0;
+      box(80, y, W - 160, 138, 34, first && p.spot === 1 ? '#ffcf33' : p.you ? '#cfdcff' : '#ffffff');
+      write(String(p.spot), 140, y + 88, { size: 54, weight: 800, align: 'center', width: 70, colour: '#0a1433' });
       face(p.username, 240, y + 69, 42);
       write(p.username, 310, y + 86, { size: 48, width: 400, colour: '#0a1433' });
       const wide = c.measureText(p.username).width; // still in the size the name was written in
-      if (first && p.position === 1) crown(310 + Math.min(wide, 400) + 44, y + 88, 0.55);
+      if (first && (p.spot === 1 || p.won)) crown(310 + Math.min(wide, 400) + 44, y + 88, 0.55);
       else if (p.moved) write(`${p.moved > 0 ? '▲' : '▼'} ${Math.abs(p.moved)}`, 310 + Math.min(wide, 400) + 24, y + 84, { size: 34, width: 90, colour: p.moved > 0 ? '#0a7a38' : '#c4271a' });
       write(`${p.points} pts`, W - 120, y + 88, { size: 54, weight: 800, align: 'right', width: 220, colour: '#0a1433' });
     });
   }
   const mine = data.kind !== 'duel' && data.table.find((p) => p.you);
-  write(mine ? `I’m ${mine.position}${{ 1: 'st', 2: 'nd', 3: 'rd' }[mine.position % 100 > 10 && mine.position % 100 < 14 ? 0 : mine.position % 10] ?? 'th'} of ${data.players ?? data.table.length}. Think you know ball?` : 'Think you know ball?', 80, 1235, { size: 46 });
+  write(mine ? `I’m ${mine.spot}${{ 1: 'st', 2: 'nd', 3: 'rd' }[mine.spot % 100 > 10 && mine.spot % 100 < 14 ? 0 : mine.spot % 10] ?? 'th'} of ${data.players ?? data.table.length}. Think you know ball?` : 'Think you know ball?', 80, 1235, { size: 46 });
   write(site, 80, 1290, { size: 34, weight: 500, colour: '#dfe7ff' });
   return canvas;
 

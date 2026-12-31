@@ -35,6 +35,9 @@ test('ranking uses exact scores to split ties, and shares full ties', () => {
   const q = (username, points, exact, difference, winner) => ({ username, points, exact, difference, winner });
   assert.deepEqual(rank([q('a', 6, 0, 1, 3), q('b', 6, 0, 2, 0), q('c', 6, 1, 0, 1), q('d', 6, 0, 2, 0), q('e', 7, 0, 0, 7)]).map((x) => x.username + x.position),
     ['e1', 'c2', 'b3', 'd3', 'a5'], 'points, exact scores, goal differences, then shared');
+  const spots = (list) => rank(list).map((x) => x.username + x.spot);
+  assert.deepEqual(spots([p('Zed', 5, 0), p('bola', 5, 0), p('Ada', 5, 0), p('Kemi', 9, 1), p('Tobi', 0, 0)]), ['Kemi1', 'Ada2', 'bola3', 'Zed4', 'Tobi5'], 'the numbers never repeat');
+  assert.deepEqual(spots(['d', 'c', 'b', 'a'].map((x) => p(x, 0, 0))), ['a1', 'b2', 'c3', 'd4'], 'even before anyone has a point');
 });
 
 test('same points: the page, the wallet and the trophies all follow exact scores, then goal differences', async () => {
@@ -1701,8 +1704,16 @@ test('the National League: secret scores, best 3 of 4 weekends, and trophies at 
   await runNational(web.db, now);
   page = await see();
   assert.deepEqual(page.weekend.list.map((p) => [p.position, p.username, p.points]), [[1, 'Player0', 30], [2, 'Player1', 18], [3, 'Player3', 1], [4, 'Player2', 0]]);
-  assert.deepEqual([page.weekend.you, page.matches[0].mine.points], [{ position: 1, players: 4, points: 30, exact: 6, difference: 0, winner: 0, played: 1, moved: null }, 5]);
+  assert.deepEqual([page.weekend.you, page.matches[0].mine.points], [{ position: 1, spot: 1, players: 4, points: 30, exact: 6, difference: 0, winner: 0, played: 1, moved: null }, 5]);
   assert.deepEqual((await see(kemi)).weekend.you.position, 4);
+  // Two people equal on everything: different numbers in the list and on their own strip, the same place.
+  const { id: twin } = await web.db.get("SELECT id FROM users WHERE username = 'Player1'"), before = await web.db.get('SELECT * FROM national_points WHERE user_id = ? AND period = ?', twin, `week:${page.friday}`);
+  await web.db.run('UPDATE national_points SET points = 30, exact = 6, difference = 0, winner = 0 WHERE user_id = ? AND period = ?', twin, before.period);
+  const tied = (await see()).weekend;
+  assert.deepEqual(tied.list.map((p) => [p.spot, p.position, p.username]), [[1, 1, 'Player0'], [2, 1, 'Player1'], [3, 3, 'Player3'], [4, 4, 'Player2']]);
+  const { standing } = await import('../src/national.js');
+  assert.deepEqual((({ position, spot }) => [position, spot])(await standing(web.db, before.period, twin)), [1, 2]);
+  await web.db.run('UPDATE national_points SET points = ?, exact = ?, difference = ?, winner = ? WHERE user_id = ? AND period = ?', before.points, before.exact, before.difference, before.winner, twin, before.period);
 
   // Three more weekends. Player1 misses none, and their worst one is left out. A match moved to another week doesn't count.
   for (const [w, mine, theirs] of [[1, [0, 0], [2, 0]], [2, [2, 0], [2, 0]], [3, [2, 0], [0, 3]]]) {
