@@ -1621,21 +1621,29 @@ async function readScores(matches, open) {
   return predictions;
 }
 
-// While a match is being played, gets the new scores every minute without a refresh.
-let freshTimer;
+// While a match is being played, gets the new scores every 30 seconds without a refresh, and at once when someone comes back to the page.
+// Before that, it waits for the next kick-off.
+let freshTimer, freshNow = null;
+document.addEventListener('visibilitychange', () => { if (!document.hidden) freshNow?.(); });
 function keepFresh(data, again = () => league(data.id)) {
   const drawn = visit;
   const playing = data.matches.some((m) => m.kickoff <= Date.now() + 60_000 && !['FINISHED', 'CANCELLED', 'AWARDED', 'POSTPONED'].includes(m.status));
+  const wait = playing ? 30_000 : Math.min(...data.matches.map((m) => m.kickoff).filter((t) => t > Date.now())) - Date.now();
   clearTimeout(freshTimer);
-  if (!playing) return;
-  freshTimer = setTimeout(async () => {
+  freshNow = null;
+  if (wait > 86_400_000) return;
+  const look = async () => {
+    clearTimeout(freshTimer);
+    freshNow = null;
     if (visit !== drawn) return;
     const busy = document.hidden || $('#confirm').open || $('.manage')?.open
       || [...document.querySelectorAll('#predict input')].some((i) => i.value !== i.defaultValue || i === document.activeElement);
     if (busy) return keepFresh(data, again);
     const y = scrollY;
     try { const draw = await again(); if (visit === drawn) { draw(); scrollTo(0, y); } } catch { keepFresh(data, again); }
-  }, 60_000);
+  };
+  if (playing) freshNow = look;
+  freshTimer = setTimeout(look, wait);
 }
 
 // Moving between pages: a deeper page slides in, going back slides out, and the rest fade. The menus stay still.
