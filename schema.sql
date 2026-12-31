@@ -166,6 +166,15 @@ CREATE TABLE IF NOT EXISTS league_rules (
 -- Leagues and one-on-ones where the closest scores settle a tie. Older ones have no row and keep the rules they started with.
 CREATE TABLE IF NOT EXISTS closest_leagues (league_id INTEGER PRIMARY KEY REFERENCES leagues(id));
 
+-- What whoever finishes last does for fun. Only private leagues and one-on-ones have one.
+CREATE TABLE IF NOT EXISTS league_dares (league_id INTEGER PRIMARY KEY REFERENCES leagues(id), dare TEXT NOT NULL);
+-- Players who said no to it. They still play, and can still win.
+CREATE TABLE IF NOT EXISTS dare_passes (
+  league_id INTEGER NOT NULL REFERENCES leagues(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  PRIMARY KEY (league_id, user_id)
+);
+
 -- Phones and computers that asked for reminders. The address comes from Google, Apple, Mozilla or Microsoft.
 CREATE TABLE IF NOT EXISTS devices (
   endpoint TEXT PRIMARY KEY,

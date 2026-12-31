@@ -13,8 +13,8 @@ import { giveTrophies } from '../src/trophies.js';
 import { choose, fridayOf, runNational } from '../src/national.js';
 import { levelOf } from '../src/levels.js';
 import { createSignIn } from '../src/signin.js';
-import { payouts } from '../public/words.js';
-import { payWinners } from '../src/wallet.js';
+import { aboutMoney, dares, MONEY, payouts, rules, ties } from '../public/words.js';
+import { payWinners, returnStakes } from '../src/wallet.js';
 
 const s = (a, b, c, d) => score({ home: a, away: b }, { home: c, away: d });
 
@@ -84,7 +84,7 @@ test('same points: the page, the wallet and the trophies all follow exact scores
 function site(options = {}) {
   const db = openDatabase(':memory:');
   let now = Date.UTC(2027, 0, 1);
-  const app = createApp({ db, clock: () => now, fewest: 1, ...options }); // most tests need only a match or two
+  const app = createApp({ db, clock: () => now, fewest: 1, money: true, ...options }); // most tests need only a match or two, and many check the play money that is hidden now
   const player = () => {
     const jar = {};
     return async (method, path, body, type = 'application/json') => {
@@ -1097,6 +1097,111 @@ test('a league needs at least 5 matches, and a one-on-one only one', async () =>
   assert.match((await make(2)).data.error, /at least 5 matches/);
   assert.equal((await ada('POST', '/leagues', { name: 'Twice', matches: [ids[0], ids[0], ids[0], ids[0], ids[0]] })).status, 400, 'the same match does not count twice');
   assert.equal((await make(1, { kind: 'duel', amounts: [500] })).status, 200);
+});
+
+test('with money switched off, everything is free and nothing about money is sent', async () => {
+  assert.equal(MONEY, false);
+  assert.ok(rules.league.every((r) => aboutMoney(`${r.title}. ${r.text}`) === !!r.amount));
+  assert.ok(aboutMoney('Winner takes all. Only first place counts.') && !aboutMoney('Everyone is welcome') && !aboutMoney('') && !aboutMoney(null));
+  assert.match(ties('duel'), /it\u2019s a draw/);
+  // A league and a bet from when there was money, seen by the same players after it is switched off.
+  const web = site(), old = web.player(), pal = web.player();
+  await old('POST', '/signup', { username: 'Ada', key: 'a'.repeat(64) });
+  await pal('POST', '/signup', { username: 'Tobi', key: 'b'.repeat(64) });
+  const ids = (await old('GET', '/matches')).data.slice(0, 3).map((m) => m.id), start = Date.UTC(2027, 0, 1);
+  const paid = (await old('POST', '/leagues', { name: 'Paid', format: 'winner', about: 'Winner takes all. First place takes everything.', amounts: [2000], public: true, matches: ids })).data.id;
+  const bet = (await old('POST', '/leagues', { kind: 'duel', name: 'Bet', amounts: [3000], matches: ids })).data.id;
+  const code = async (id) => (await web.db.get('SELECT code FROM leagues WHERE id = ?', id)).code;
+  await pal('POST', '/join', { code: await code(bet), amount: 3000 });
+  assert.deepEqual([(await old('GET', '/wallet')).data.balance, (await pal('GET', '/wallet')).data.balance], [5000, 7000]);
+
+  const now = createApp({ db: web.db, clock: () => start, fewest: 1 }), cookies = {};
+  const call = (name) => async (method, path, body) => {
+    const r = await now(new Request('http://site/api' + path, { method, headers: { cookie: cookies[name] ?? '', 'content-type': 'application/json' }, body: body && JSON.stringify(body) }));
+    if (r.headers.get('set-cookie')) cookies[name] = r.headers.get('set-cookie').split(';')[0];
+    return { status: r.status, data: await r.json() };
+  };
+  const ada = call('Ada'), tobi = call('Tobi'), kemi = call('Kemi');
+  await ada('POST', '/login', { username: 'Ada', key: 'a'.repeat(64) });
+  await tobi('POST', '/login', { username: 'Tobi', key: 'b'.repeat(64) });
+  await kemi('POST', '/signup', { username: 'Kemi', key: 'c'.repeat(64) });
+  for (const [who, path] of [[ada, '/leagues/' + paid], [ada, '/leagues/' + bet], [kemi, '/invite/' + await code(paid)]]) {
+    const { data } = await who('GET', path);
+    assert.deepEqual([data.amounts, data.about, data.staked ?? false], [null, '', false], path);
+  }
+  for (const list of [(await ada('GET', '/leagues')).data, (await kemi('GET', '/explore')).data]) assert.ok(list.length && list.every((l) => l.amounts === null && l.about === ''));
+  assert.deepEqual([(await ada('GET', '/wallet')).status, (await ada('POST', '/wallet/add', { amount: 5 })).status], [404, 404]);
+  assert.equal((await ada('POST', `/leagues/${paid}/rules`, { format: 'winner', amounts: [100] })).status, 400);
+  // The stakes go back once, and only once.
+  await returnStakes(web.db, start);
+  await returnStakes(web.db, start);
+  assert.deepEqual([(await old('GET', '/wallet')).data.balance, (await pal('GET', '/wallet')).data.balance], [10000, 10000]);
+  // Joining takes nothing, even from a page opened before the change. Leaving gives nothing extra.
+  assert.equal((await kemi('POST', '/join', { code: await code(paid), amount: 2000 })).status, 200);
+  assert.equal((await tobi('POST', `/leagues/${bet}/remove`, { username: 'Tobi' })).status, 200, 'an old bet can be left like any challenge');
+  assert.equal((await web.db.get('SELECT SUM(amount) n FROM wallet')).n, 0);
+  // Amounts sent by an old page are ignored.
+  const made = (await ada('POST', '/leagues', { name: 'New', most: 10, format: 'winner', about: 'Pay me', amounts: [5000], matches: ids })).data.id;
+  const fresh = (await ada('GET', '/leagues/' + made)).data;
+  assert.deepEqual([fresh.amounts, fresh.about, fresh.format, fresh.dare], [null, '', 'fun', null]);
+  // Everything ends: nobody is paid from money that already went back.
+  await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0");
+  await payWinners(web.db, start);
+  assert.equal((await web.db.get('SELECT SUM(amount) n FROM wallet')).n, 0);
+  assert.ok((await ada('GET', '/history')).data.every((l) => l.money === null && l.exact === 0));
+});
+
+test('dares: friends only, free to do, anyone can pass, and only the one who finished last is named', async () => {
+  const web = site({ money: false }), [ada, tobi, kemi] = [web.player(), web.player(), web.player()];
+  for (const [who, username] of [[ada, 'Ada'], [tobi, 'Tobi'], [kemi, 'Kemi']]) await who('POST', '/signup', { username, key: username[0].toLowerCase().replace(/[^a-f]/, 'b').repeat(64) });
+  const ids = (await ada('GET', '/matches')).data.slice(0, 2).map((m) => m.id);
+  const make = (more) => ada('POST', '/leagues', { name: 'Dare', matches: ids, ...more });
+  assert.match((await make({ public: true, dare: dares[0] })).data.error, /only for private/);
+  for (const dare of ['Pay \u20A6500', 'Send me money', 'Buy N5000 airtime', 'Give 5k']) assert.equal((await make({ dare })).status, 400, dare);
+  assert.equal((await make({ dare: 'x'.repeat(121) })).status, 400);
+  assert.ok(dares.every((d) => d.length <= 120));
+  const { id } = (await make({ dare: dares[0] })).data, { code } = (await ada('GET', '/leagues/' + id)).data;
+  assert.equal((await tobi('GET', '/invite/' + code)).data.dare, dares[0], 'people see it before they join');
+  assert.equal((await tobi('POST', `/leagues/${id}/pass`, { pass: true })).status, 404, 'only players');
+  await tobi('POST', '/join', { code });
+  await kemi('POST', '/join', { code });
+  assert.equal((await tobi('POST', `/leagues/${id}/dare`, { dare: '' })).status, 403);
+  assert.equal((await ada('POST', `/leagues/${id}/dare`, { dare: ' Sing  for us ' })).data.dare, 'Sing for us');
+  const view = async (who) => { const { dare, passed, tied, off, loser } = (await who('GET', '/leagues/' + id)).data; return { dare, passed, tied, off, loser }; };
+  assert.equal((await kemi('POST', `/leagues/${id}/pass`, { pass: true })).data.passed, true);
+  assert.deepEqual([(await view(kemi)).passed, (await view(ada)).passed, (await view(ada)).loser], [true, false, undefined], 'nobody else is told');
+  const say = (who, home, away) => who('POST', `/leagues/${id}/predictions`, { predictions: ids.map((match) => ({ match, home, away })) });
+  await say(ada, 2, 0);
+  await say(tobi, 3, 1);
+  await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0, kickoff = ? WHERE id IN (?, ?)", Date.UTC(2026, 11, 31), ...ids);
+  assert.equal((await ada('POST', `/leagues/${id}/dare`, { dare: 'Later' })).status, 400, 'not after kick-off');
+  assert.deepEqual(await view(ada), { dare: 'Sing for us', passed: false, tied: false, off: true, loser: null }, 'a pass keeps the name out');
+  assert.deepEqual(await view(kemi), { dare: 'Sing for us', passed: true, tied: false, off: true, loser: 'Kemi' });
+  await kemi('POST', `/leagues/${id}/pass`, { pass: false });
+  assert.deepEqual(await view(ada), { dare: 'Sing for us', passed: false, tied: false, off: false, loser: 'Kemi' });
+  const { code: link } = (await ada('POST', `/leagues/${id}/result`, {})).data;
+  assert.ok(!JSON.stringify((await web.player()('GET', '/result/' + link)).data).includes('Sing'), 'a shared result never has the dare');
+  // Last place tied: nobody has to do anything.
+  await web.db.run('DELETE FROM predictions WHERE user_id != 1');
+  assert.deepEqual(await view(tobi), { dare: 'Sing for us', passed: false, tied: true, off: false, loser: null });
+  // Going public removes it.
+  await ada('POST', `/leagues/${id}/public`, { public: true });
+  assert.deepEqual((await view(ada)).dare, null);
+  assert.equal((await kemi('POST', `/leagues/${id}/pass`, { pass: true })).status, 400);
+});
+
+test('titles count league wins, and remember the newest trophy and the best score', async () => {
+  const web = site({ money: false }), ada = web.player();
+  assert.equal((await ada('GET', '/titles')).status, 401);
+  await ada('POST', '/signup', { username: 'Ada', key: 'a'.repeat(64) });
+  assert.deepEqual((await ada('GET', '/titles?best=1')).data, { titles: 0, duels: 0, best: 0, latest: null });
+  for (const [source, place, name, time] of [['league:1', 1, '', 1], ['duel:2', 1, '', 2], ['national:1', 2, 'Season 1', 3]]) await web.db.run('INSERT INTO trophies VALUES (1, ?, ?, ?, ?)', source, place, name, time);
+  const ids = (await ada('GET', '/matches')).data.slice(0, 2).map((m) => m.id);
+  const { id } = (await ada('POST', '/leagues', { name: 'One', matches: ids })).data;
+  await ada('POST', `/leagues/${id}/predictions`, { predictions: ids.map((match, i) => ({ match, home: 2 + i, away: i })) });
+  await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0");
+  assert.deepEqual((await ada('GET', '/titles?best=1')).data, { titles: 1, duels: 1, best: 8, latest: { kind: 'national', place: 2, name: 'Season 1' } });
+  assert.equal((await ada('GET', '/titles')).data.best, undefined);
 });
 
 test('a bet link shared with a group goes to the first person who says yes', async () => {

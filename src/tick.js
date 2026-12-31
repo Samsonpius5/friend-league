@@ -4,7 +4,8 @@ import { countPoints, runNational } from './national.js';
 import { sendNews } from './news.js';
 import { sendReminders } from './push.js';
 import { giveTrophies } from './trophies.js';
-import { payWinners } from './wallet.js';
+import { payWinners, returnStakes } from './wallet.js';
+import { MONEY } from '../public/words.js';
 
 // Scores are fetched every minute while matches are being played, and every 5 minutes otherwise.
 // The quiet minutes in between are used to load the rest of the season, bit by bit.
@@ -20,7 +21,7 @@ export async function tick(db, key, minute, now = Date.now(), get = fetch) {
   }
   await sendReminders(db, now, get);
   try { await sendNews(db, now, get); } catch (error) { console.error('Could not send the notices:', error.message); }
-  try { await payWinners(db, now); } catch (error) { console.error('Could not pay the winners:', error.message); }
+  try { await payWinners(db, now); if (!MONEY) await returnStakes(db, now); } catch (error) { console.error('Could not pay the winners:', error.message); }
   if (minute % 5 === 0) {
     await giveTrophies(db, now);
     try { await runNational(db, now); } catch (error) { console.error('Could not update the National League:', error.message); }

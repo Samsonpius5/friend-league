@@ -1,5 +1,9 @@
 // The words that explain the site. Change the text here; keep the <tags> around it.
 
+// Play money and wallets. false hides all of it: every league is free, and a dare takes the money's place.
+// Nothing is deleted, so true brings it back exactly as it was.
+export const MONEY = false;
+
 export const headline = 'Prove you know ball.';
 export const intro = 'Predict football scores with your friends. Play in a league or face one person, and see who really gets it right. It’s free.';
 
@@ -9,7 +13,7 @@ export const about = `<section class="block"><h2>Choose Your Challenge</h2>
       <p>Pick the matches, share one link and let everyone predict. The table updates as the scores come in.</p>
       <a class="button light" href="#/new/league">Start a League</a></article>
     <article class="way way-duel"><h3>One-on-one</h3>
-      <p>A private bet between you and a friend you know, wherever you both are. You each put in the same play money, and the winner takes it all.</p>
+      <p>${MONEY ? 'A private bet between you and a friend you know, wherever you both are. You each put in the same play money, and the winner takes it all.' : 'A private challenge between you and a friend, wherever you both are. The winner takes the bragging rights.'}</p>
       <a class="button dark" href="#/new/duel">Challenge your friend</a></article>
   </div></section>
 <section class="block"><h2>How it works</h2>
@@ -36,6 +40,19 @@ export const rules = {
   ],
 };
 
+// Whether a league's rules are one of the ready-made ones about money. "Winner takes all" had other words before.
+export const aboutMoney = (about) => rules.league.some((r) => r.amount && about?.startsWith(`${r.title}. `));
+
+// The ready-made dares people can tap. Add, change or remove lines here. Keep them free to do, and kind.
+// In a one-on-one, "champion" becomes "winner".
+export const dares = [
+  'Wear the champion\u2019s club colours for 3 days. A digital jersey counts.',
+  'Use the champion\u2019s club badge as your profile picture for a day.',
+  'Post \u201cYou sabi ball pass me\u201d on your WhatsApp Status.',
+  'Send a voice note hailing the champion.',
+];
+export const dareRule = (duel) => `Anyone can pass on the dare and still win. ${duel ? 'If it\u2019s a draw' : 'If last place is tied'}, there\u2019s no dare.`;
+
 export const sharesOf = (format) => rules.league.find((r) => r.format === format)?.shares;
 
 // How many people at the bottom pay someone at the top.
@@ -44,7 +61,7 @@ export const payersIn = (format, players) => ({ lastfirst: 1, pairs: players >= 
 // Who is ahead when two people have the same points. The order itself is in src/scoring.js.
 // closest: false for leagues made before the closest scores counted.
 export const TIE = 'Same points? More exact scores wins, then more right goal differences, then more right winners';
-export const ties = (format, closest = true) => `${TIE}${closest ? ', then the closest scores (fewest goals off)' : ''}.${format === 'duel' ? ' If all of that is equal, you both get your money back.'
+export const ties = (format, closest = true) => `${TIE}${closest ? ', then the closest scores (fewest goals off)' : ''}.${format === 'duel' ? ` If all of that is equal, ${MONEY ? 'you both get your money back' : 'it\u2019s a draw'}.`
   : sharesOf(format) ? ' If all of that is equal, they share the money equally.'
     : payersIn(format, 4) ? ' If all of that is equal, they share it: people tied for last split what last pays, and people tied for first split what first gets.' : ''}`;
 // What put a above b, for the result of a one-on-one.
@@ -103,4 +120,4 @@ export const points = `<ul class="points">
   <li><b class="p0">0</b><div>Wrong winner (WRG)<span>You said 1-3, it ended 2-0. The gap is right, but the other team won</span></div></li></ul>`;
 
 export const footer = `<div class="wrap"><p><strong>Comeboard</strong> is a free football prediction game for friends.
-  Wallets hold play money only: no real money is taken or paid out.</p><p>Match data from football-data.org, and OpenLigaDB. Badges belong to their clubs. Scores can arrive a little late.</p><p><a href="/privacy">Your privacy</a></p></div>`;
+  ${MONEY ? 'Wallets hold play money only: no real money is taken or paid out.' : 'Every league is free, and nobody plays for money here.'}</p><p>Match data from football-data.org, and OpenLigaDB. Badges belong to their clubs. Scores can arrive a little late.</p><p><a href="/privacy">Your privacy</a></p></div>`;

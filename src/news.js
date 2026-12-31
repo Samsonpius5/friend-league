@@ -1,6 +1,7 @@
 // Short notices for players: someone joined or left, someone hasn't finished predicting, a league has a new name, was deleted, or everyone is locked in.
 // They show under the bell at the top, the newest one also on Home until it is seen, and on phones that turned reminders on.
 import { sendPush } from './push.js';
+import { MONEY } from '../public/words.js';
 
 export const LOCK = 30 * 60_000; // from this long before the first kick-off, nobody can join, leave or delete a league
 const HOUR = 3_600_000, DAY = 24 * HOUR;
@@ -28,7 +29,7 @@ const WORDS = {
   },
   left: (n) => [`${n.who} left “${n.name}”.`, n.players === 1 ? 'You’re the only one in it now.' : `${count(n.players)} are still in.`],
   renamed: (n) => [`${n.mine ? 'You' : n.who} changed a league’s name.`, `“${n.old}” is now “${n.name}”.`],
-  deleted: (n) => [`“${n.name}” was deleted.`, 'If your stake was still in it, it went back to your wallet.'],
+  deleted: (n) => [`“${n.name}” was deleted.`, MONEY ? 'If your stake was still in it, it went back to your wallet.' : 'There’s nothing you need to do.'],
   locked: (n) => (n.kind === 'duel' ? ['It’s on! You’re both locked in.', `“${n.name}” is official. May the better predictions win.`]
     : ['Everyone is locked in. Game on!', `${count(n.players)} are officially in “${n.name}”. May the best predictions win.`]),
 };

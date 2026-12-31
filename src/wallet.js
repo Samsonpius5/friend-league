@@ -85,6 +85,15 @@ export const stateOf = async (db, league) => {
   return { staked: !!s.staked, paid: !!s.paid };
 };
 
+// While money is switched off: gives back every stake that is still in a league with matches to come.
+// Leagues that are over are paid by payWinners as usual, so nobody loses anything either way.
+export const returnStakes = (db, now = Date.now()) => db.run(`INSERT INTO wallet (user_id, league_id, kind, amount, time)
+  SELECT w.user_id, w.league_id, 'back', -SUM(w.amount), ? FROM wallet w WHERE w.league_id IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM paid_leagues WHERE league_id = w.league_id)
+    AND EXISTS (SELECT 1 FROM league_matches x JOIN matches m ON m.id = x.match_id
+      WHERE x.league_id = w.league_id AND m.status NOT IN ('FINISHED','CANCELLED','AWARDED'))
+  GROUP BY w.user_id, w.league_id HAVING SUM(w.amount) < 0`, now);
+
 // Pays every league whose matches are all over. The line in paid_leagues means it can only happen once.
 export async function payWinners(db, now = Date.now()) {
   const leagues = await db.all(`SELECT a.league_id id, a.first amount, r.format FROM league_amounts a

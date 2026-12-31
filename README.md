@@ -80,32 +80,31 @@ To download a backup of the online players and leagues, double-click `back-up.ba
 
 ## Looking before joining
 
-Discover cards, invite links and codes all open the same page (`look` in `public/app.js`). It shows the matches, the players, the money and when it starts. Nobody is in, and nothing leaves a wallet, until they press the button there. A one-on-one that is taken or over shows nothing to anyone else.
+Discover cards, invite links and codes all open the same page (`look` in `public/app.js`). It shows the matches, the players, the dare and when it starts. Nobody is in until they press the button there. A one-on-one that is taken or over shows nothing to anyone else.
 
 ## How Discover is ordered
 
 Your own public leagues come first, marked "Yours". The rest are ordered by activity: players who have predicted, people who joined in the last two days, brand-new leagues, and leagues whose next match is within a day. Clicks are not counted. The scoring is in `GET /api/explore` in `src/app.js`.
 
-## Amounts in the rules
+## Dares
 
-- Every league rule except "Free to play" shows what each person puts in. **It is play money.** The words are in `pay` in `public/words.js`. Keep the "play money" line until real payments work.
-- The page shows the total and who gets what. Change the rules and percentages in `public/words.js`. Where places are shared out, players who tie split them equally.
-- In "Last pays first" and "Bottom two pay the top two", everyone else gets their money back. People who tie on everything split what their places pay or receive: two people tied for last pay half each, three pay a third each. If everyone ties, nobody pays.
-- Every rule except "Free to play" needs an amount, in public and private leagues. Leagues made before this rule existed can still have none, and show "Free".
-- People see the amount and must agree before they join. It can't change once a second person is in, and nobody can join, leave or be removed from 30 minutes before the first match (`LOCK` in `src/news.js`).
-- The highest amount allowed is `MAX_AMOUNT` in `src/app.js`.
+- A private league or a one-on-one can have a dare for whoever finishes last. Public leagues and the National League never do, and making a league public removes its dare.
+- The ready-made ones are `dares` in `public/words.js`. People can also write their own, up to 120 letters. Dares about money are refused (`readDare` in `src/app.js`).
+- The maker can change it until the first match starts. Anyone can pass at any time, even after finishing last. Other players only see that the dare is off, not who passed. If last place is tied, there is no dare.
 
 ## One-on-one
 
-"Challenge your friend" is always a private play-money bet between two people. Both put in the same amount, and whoever scores more points takes it all. A draw gives both their money back. Until 30 minutes before the first match, either person can take their money back, which ends the bet and returns both stakes (`BET_STOP` in `src/app.js`). It is never listed on Discover. Anyone the maker gives the link or code to can say yes or no, and the first person to say yes is in. For more than two people, make a league.
+"Challenge your friend" is always private, for two people, and never listed on Discover. Anyone the maker gives the link or code to can say yes or no, and the first person to say yes is in. If both are equal on everything, it's a draw. For more than two people, make a league.
 
-## The play-money wallet
+## Play money (switched off)
 
-- Everyone starts with ₦10,000 of play money and can add more for free. Nothing is real, and no bank details are asked for.
-- Creating or joining a league with an amount takes the stake from the wallet. Leaving until 30 minutes before the first match gives it back.
-- When every match is over, the winners are paid within a minute or so, once per league. With "Write my own" rules the site can't tell who won, so everyone gets their stake back.
-- Leagues made before the wallet existed don't use it.
-- Every movement is a line in the `wallet` table, and lines are never edited. The code is in `src/wallet.js`.
+`MONEY` in `public/words.js` is `false`: there is no wallet, every league is free and nothing on the site mentions money. The records are still in the database, and stakes in games that were not over went back to their owners. Setting it to `true` brings everything below back.
+
+- Every league rule except "Free to play" shows what each person puts in. **It is play money.** Keep the "play money" line in `pay` in `public/words.js` until real payments work.
+- Everyone starts with ₦10,000 of play money and can add more for free. Joining with an amount takes the stake from the wallet, and leaving until 30 minutes before the first match gives it back.
+- When every match is over, the winners are paid once. Players who tie share what their places get or pay. With "Write my own" rules everyone gets their stake back.
+- A one-on-one is then a bet: the winner takes both stakes, and a draw gives them back.
+- Every movement is a line in the `wallet` table, and lines are never edited. The code is in `src/wallet.js`, and the highest amount is `MAX_AMOUNT` in `src/app.js`.
 
 ## Reminders
 
