@@ -1556,8 +1556,6 @@ function drawMatch(m, table, key, watching = false) {
       ${rest > 0 ? `<button type="button" class="plain see-more" data-more-picks="${safe(key)}" aria-expanded="${opened.has(key)}">${moreText(key, rest)}</button>` : ''}</div>` : ''}</article>`;
 }
 
-const openTo = (isPublic) => `This league is ${isPublic ? 'public' : 'private'}`;
-
 // The big score at the top of a one-on-one.
 function versus(data) {
   const you = data.table.find((p) => p.you), them = data.table.find((p) => !p.you);
@@ -1650,23 +1648,26 @@ async function league(id, view) {
     const proof = hasResults && data.over ? '<button class="ghost" id="proof">Copy result link</button>' : '';
     const buttons = both.length ? `<div class="row">${(won ? both.reverse() : both).join('')}${proof}</div>` : '';
     page.innerHTML = hero(safe(data.name), [data.over && !duel && `<strong class="ended">Ended. ${finalLine(data)}</strong>`, data.about && safe(data.about), price(data), data.renamed && `New name. It was “${safe(data.renamed.old)}” until ${safe(data.renamed.username)} changed it on ${when(data.renamed.time)}.`, open ? `You have ${plural(open, 'match')} left to predict.` : ''].filter(Boolean).join('<br>'), (duel ? versus(data) : '') + buttons)
-      + `<div class="wide"><div class="wrap split league${open || (duel && !data.over) ? ' matches-first' : ''}">
+      + `<div class="wide"><div class="wrap split league${data.over ? '' : ' matches-first'}">
         ${hasResults && !duel ? myPlace({ list: data.table, you: data.table.find((p) => p.you), players: data.table.length, live: data.live, over: data.over,
           buttons: `<a class="button" href="${here}/table">${icon('grow')} Full table</a>${champion(data) ? `<a class="button quiet" href="${here}/champion">Champion</a>` : ''}` }) : ''}
-        ${data.owner && canInvite && !duel ? `<section class="card stack join-rule" id="who" role="radiogroup" aria-labelledby="who-title"><h2 id="who-title">${openTo(data.public)}</h2>
-          <div class="choices">${whoCanJoin(data.public)}</div>
-          <p class="soft">You can switch until ${when(data.lockedFrom)}. Anyone already in stays in.</p></section>
-          <form class="card stack join-rule" id="limit"><h2>${full ? 'Your league is full' : `${data.table.length} of ${data.most} players are in`}</h2>${limitBox(data.most)}<div><button class="quiet">Save the number</button></div></form>` : ''}
-        <aside class="stack">${MONEY ? treats(data) + money(data) : dareCard(data)}${duel && !hasResults ? '' : `<section class="card"><h2>${title}</h2>
+        ${canInvite && !full ? `<section class="invite"><div><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2><output>${safe(data.code)}</output></div>
+          ${!duel && data.table.length < 2 ? fanSays('doubt', 'raising one eyebrow', 'Na only you dey here? Call your people!') : ''}
+          <div class="row"><a class="button" href="https://wa.me/?text=${encodeURIComponent(message)}" target="_blank" rel="noopener">Share on WhatsApp</a>
+            <button class="ghost" id="copy">Copy link</button></div></section>` : ''}
+        <section class="stack"><h2>${open ? 'Predict your scores' : 'Matches'}</h2>
+          <form id="predict"><div class="stack">${data.matches.map((m) => drawMatch(m, data.table, `${data.id}/${m.id}`)).join('')}</div>
+          ${open || data.matches.some(canEdit) ? `<div class="bar row between"><span class="soft">Secret until kick-off</span><button>${open ? 'Save scores' : 'Save changes'}</button></div>` : ''}</form>
+          ${canPlay ? '<div class="card stack"><p class="soft">These are made-up matches. When everyone has predicted, give them random results to see the points.</p><button class="quiet" id="play">Play sample matches</button></div>' : ''}
+        </section>
+        <aside class="stack">${MONEY ? treats(data) + money(data) : data.over ? dareCard(data) : ''}${duel && !hasResults ? '' : `<section class="card"><h2>${title}</h2>
           ${grid(data.table, medalsIn(data.format))}
           ${keyFor(columns(data.table))}${offNote(data.table)}
           ${levelNote(data.table, data.over)}
           ${data.live ? LIVE_NOTE : ''}
           <p class="soft">${MONEY ? ties(duel ? 'duel' : data.amounts ? data.format : '', data.closest) : 'Same points? Open “If there’s a tie” below.'}</p></section>`}
-          ${canInvite && full ? `<section class="card"><h2>This league is full</h2><p>All ${data.most} places are taken, so nobody else can join.${data.owner ? ' To invite more people, choose a higher number of players.' : ''}</p></section>` : ''}
-          ${canInvite && !full ? `<section class="invite"><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2>${!duel && data.table.length < 2 ? fanSays('doubt', 'raising one eyebrow', 'Na only you dey here? Call your people!') : ''}<output>${safe(data.code)}</output>
-            <div class="row"><a class="button" href="https://wa.me/?text=${encodeURIComponent(message)}" target="_blank" rel="noopener">Share on WhatsApp</a>
-            <button class="ghost" id="copy">Copy link</button></div></section>` : ''}
+          ${MONEY || data.over ? '' : dareCard(data)}
+          ${canInvite && full ? `<section class="card"><h2>This league is full</h2><p>All ${data.most} places are taken, so nobody else can join.${data.owner ? ' To invite more people, choose a higher number in League settings below.' : ''}</p></section>` : ''}
           ${late.length ? `<section class="card stack"><h2>Still to predict</h2><ul class="lines late">${late.slice(0, LATE_SHOWN).map(lateRow).join('')}</ul>
             ${late.length > LATE_SHOWN ? `<details><summary>See ${late.length - LATE_SHOWN} more</summary><ul class="lines late">${late.slice(LATE_SHOWN).map(lateRow).join('')}</ul></details>` : ''}
             ${late.length > 1 ? `<a class="button quiet" href="${remindLink(late.map((p) => p.username).join(', '), data.name, data.code)}" target="_blank" rel="noopener">Remind everyone on WhatsApp</a>` : ''}</section>` : ''}
@@ -1675,6 +1676,10 @@ async function league(id, view) {
           ${!duel && !data.over ? lockRule(data.lockedFrom, data.staked, data.table.length) : ''}
           <details class="card"><summary>How points work</summary>${points}</details>
           ${tieCard({ duel, closest: data.closest })}
+          ${data.owner && canInvite && !duel ? `<section class="card stack settings"><h2>League settings</h2>
+            <div id="who" role="radiogroup" aria-label="Who can join"><div class="toggle">${[['private', 'lock', 'Private'], ['public', 'world', 'Public']].map(([value, picture, name]) => `<label><input type="radio" name="who" value="${value}"${(value === 'public') === !!data.public ? ' checked' : ''}><span>${icon(picture)}${name}</span></label>`).join('')}</div>
+              <p class="soft">${data.public ? 'Anyone can find it on Discover and join.' : 'Only people with your link or code can join.'} You can switch until ${when(data.lockedFrom)}.</p></div>
+            <form class="stack" id="limit">${limitBox(data.most)}<div><button class="quiet">Save the number</button></div></form></section>` : ''}
           <details class="card manage"><summary>${data.owner ? 'Manage league' : 'Report or leave'}</summary><ul>
             ${data.table.filter((p) => !p.you).map((p) => `<li><span class="with-face">${face(p.username)}<span>${safe(p.username)}</span></span><span class="row">
               ${data.owner && others.includes(p) ? `<button class="quiet small" data-remove="${safe(p.username)}">Remove</button>` : ''}
@@ -1684,12 +1689,7 @@ async function league(id, view) {
               ${bet || locked ? '' : `<button class="quiet small" id="leave">Leave</button>`}</div>`}
             ${data.owner && !locked && !data.renamed ? `<div class="row"><button class="quiet small" id="rename">Change the name</button></div><p class="soft">You can do this once, until ${when(data.lockedFrom)}.</p>` : ''}
             ${canDelete ? `<div class="row"><button class="quiet small" id="delete">Delete this ${duel ? 'challenge' : 'league'}</button></div><p class="soft">You can delete it until ${when(data.lockedFrom)}, 30 minutes before the first match.</p>`
-              : data.owner && !bet && !data.over ? '<p class="soft">It can’t be deleted any more, because it’s less than 30 minutes to the first match or it has started.</p>' : ''}</details></aside>
-        <section class="stack"><h2>Matches</h2>
-          <form id="predict"><div class="stack">${data.matches.map((m) => drawMatch(m, data.table, `${data.id}/${m.id}`)).join('')}</div>
-          ${open || data.matches.some(canEdit) ? `<div class="bar row between"><span class="soft">Secret until kick-off</span><button>${open ? 'Save scores' : 'Save changes'}</button></div>` : ''}</form>
-          ${canPlay ? '<div class="card stack"><p class="soft">These are made-up matches. When everyone has predicted, give them random results to see the points.</p><button class="quiet" id="play">Play sample matches</button></div>' : ''}
-        </section></div></div>`;
+              : data.owner && !bet && !data.over ? '<p class="soft">It can’t be deleted any more, because it’s less than 30 minutes to the first match or it has started.</p>' : ''}</details></aside></div></div>`;
 
     const click = (selector, action) => document.querySelectorAll(selector).forEach((b) => { b.onclick = () => attempt(b, () => action(b)); });
     click('#rules', async () => {
@@ -1771,22 +1771,20 @@ async function league(id, view) {
     if (canInvite && !full) $('#copy').onclick = () => copy(link, 'Link copied.');
     if ($('#who')) $('#who').onchange = async (e) => {
       const box = $('#who'), want = e.target.value === 'public';
-      if (want && data.dare && !await ask('Make it public?', 'Dares are only for private leagues, so this one will be removed.', 'Make it public')) {
-        box.querySelector('[value=private]').checked = true;
-        return;
-      }
-      box.disabled = true; // one change at a time
+      const lock = (on) => box.querySelectorAll('input').forEach((x) => { x.disabled = on; });
+      const back = () => { box.querySelector(`[value=${want ? 'private' : 'public'}]`).checked = true; };
+      if (want && data.dare && !await ask('Make it public?', 'Dares are only for private leagues, so this one will be removed.', 'Make it public')) return back();
+      lock(true); // one change at a time
       try {
         await api(`/leagues/${data.id}/public`, { public: want });
-        box.querySelector('h2').textContent = openTo(want);
-        if (!MONEY) await show(); // a dare is only for private leagues
+        await show();
         notice(want ? 'It’s public now. Anyone can find it on Discover.' : 'It’s private now, and off the Discover page.');
       } catch (error) {
-        box.querySelector(`[value=${want ? 'private' : 'public'}]`).checked = true;
+        back();
         notice(error.message);
       }
-      box.disabled = false;
-      box.querySelector(':checked').focus({ preventScroll: true });
+      lock(false);
+      $('#who :checked')?.focus({ preventScroll: true });
     };
     if (canPlay) $('#play').onclick = (e) => attempt(e.target, async () => {
       if (!await ask('Play the sample matches?', 'They will all finish with random scores, and nobody can predict them after that.', 'Play them')) return;

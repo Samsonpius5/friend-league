@@ -108,15 +108,15 @@ header { background: var(--top); color: #fff; display: flex; justify-content: sp
 .wide { padding: 0 max(16px, 4vw) 64px; margin-top: -36px; position: relative; }
 .wide > .wrap > h2:first-child { padding-top: 60px; }
 .blocks { display: grid; gap: 56px; }
-.blocks > .block:first-child, .matches-first:not(:has(.join-rule, .my-place)) > .stack > h2:first-child { padding-top: 64px; }
-@media (min-width: 1000px) { .league:not(:has(.my-place)) > .stack > h2:first-child { padding-top: 64px; } }
+.blocks > .block:first-child, .matches-first:not(:has(.invite, .my-place)) > .stack > h2:first-child { padding-top: 64px; }
+@media (min-width: 1000px) { .league:not(:has(.my-place, .invite)) > .stack > h2:first-child { padding-top: 64px; } }
 .block { display: grid; gap: 20px; }
 .split { display: grid; gap: 20px; }
 @media (min-width: 820px) { .split { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Narrower than this, the league table has no room for names beside the matches, so it goes in one column. */
 @media (max-width: 999px) { .split.league { grid-template-columns: minmax(0, 1fr); } }
 @media (min-width: 1000px) { .league { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 32px; } .league aside { order: 2; } }
-.matches-first aside { order: 2; }
+@media (max-width: 999px) { .league:not(.matches-first) aside { order: -1; } } /* finished: the result comes before the matches */
 .stack { display: grid; gap: 16px; align-content: start; }
 .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .between { justify-content: space-between; }
@@ -163,7 +163,13 @@ dialog .rules { max-height: 50vh; overflow-y: auto; padding: 2px; }
 .who .soft { font-weight: 400; }
 .who .why { display: block; margin-top: 4px; font-size: 15px; }
 .choices { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
-.join-rule { grid-column: 1 / -1; order: -1; min-width: 0; }
+/* Private on the left, Public on the right, and a white tab that slides between them. */
+.toggle { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 16px; background: var(--page); border: 1.500px solid var(--line); }
+.toggle::before { content: ""; position: absolute; inset: 4px 50% 4px 4px; border-radius: 12px; background: var(--blue); transition: transform .22s ease-out; }
+.toggle:has(label + label :checked)::before { transform: translateX(100%); }
+.toggle label { position: relative; display: block; cursor: pointer; } .toggle input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.toggle span { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; color: var(--soft); transition: color .22s; } .toggle :checked + span { color: #fff; }
+.toggle :focus-visible + span { outline: 3px solid var(--yellow); outline-offset: 1px; border-radius: 12px; } #who p { margin-top: 10px; }
 .pill { min-height: 44px; border-radius: 99px; background: var(--card); color: var(--ink); padding-inline: 18px; }
 .pill[aria-pressed=true] { background: var(--yellow); color: var(--night); }
 .purse { color: var(--ink); text-decoration: none; font-weight: 700; } .purse .soft { display: block; } a.purse { flex-wrap: nowrap; } .purse .todo { flex: none; } .purse strong { font-size: 24px; }
@@ -308,6 +314,9 @@ a.game:hover { transform: translateY(-3px); }
 .ticket { font-size: clamp(20px, 6vw, 25px); font-weight: 700; letter-spacing: .04em; text-align: center; background: var(--tint); border: 2px dashed var(--blue); border-radius: 15px; padding: 18px 8px; }
 
 .invite { background: var(--night); color: #fff; border-radius: 22px; padding: 22px; display: grid; gap: 14px; }
+.league > .invite { grid-column: 1 / -1; box-shadow: inset 0 0 0 1.500px #ffffff26; }
+@media (max-width: 560px) { .league > .invite > .row { gap: 8px; } .league > .invite .button { flex: 1 0 auto; } .league > .invite :is(.button, button) { padding-inline: 12px; font-size: 15px; } } .invite > div:first-child { display: grid; gap: 14px; }
+@media (min-width: 820px) { .league > .invite { grid-template-columns: auto 1fr auto; align-items: center; column-gap: 32px; } .league > .invite > .row { grid-column: 3; } }
 .invite output { font-size: 40px; font-weight: 700; letter-spacing: .12em; line-height: 1; color: var(--yellow); }
 @media (prefers-color-scheme: dark) { .invite { background: #0012b5; } }
 /* The league table: only the points are bold */
@@ -610,7 +619,6 @@ header { view-transition-name: top; } #tabs { view-transition-name: menu; } .ope
 
   /* A league: matches in pairs, with the table beside them. */
   .tabbed .league { grid-template-columns: minmax(0, 1fr) 400px; }
-  .tabbed .join-rule { grid-column: auto; }
 
   /* Creating a league: who can join stays in view while you choose the rules and matches. */
   #new:has(#choose) { grid-template-columns: minmax(0, 1fr) 380px; column-gap: 32px; }
