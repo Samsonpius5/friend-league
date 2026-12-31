@@ -3,7 +3,7 @@ import { champion, drawCard } from './card.js';
 import { passwordKey } from './password.js';
 import { gameBox, playing, startGame } from './game.js';
 import { cheer, dress, menuGoal, play, setSound, soundOn, startPlay, wrong } from './play.js';
-import { about, footer, headline, intro, points, rules, sharesOf, shareOut, payersIn, payouts, pay, ties, edge, keyFor, MONEY, dares, dareRule } from './words.js';
+import { about, footer, headline, intro, points, rules, sharesOf, shareOut, payersIn, payouts, pay, ties, edge, keyFor, MONEY, dares, dareRule, tieGuide } from './words.js';
 
 const $ = (selector) => document.querySelector(selector);
 const page = $('#page');
@@ -517,7 +517,7 @@ async function notifications() {
 
 const hero = (title, text, extra = '', side = '') => `<section class="hero${side ? ' tall' : ''}"><div class="wrap"><div>
   <h1>${title}</h1>${text ? `<p>${text}</p>` : ''}${extra}</div>${side}</div></section>`;
-const scoring = `<section class="block"><h2>How points work</h2>${points}</section>`;
+const scoring = `<section class="block"><h2>How points work</h2>${points}${tieGuide()}</section>`;
 const isDuel = (l) => l.kind === 'duel';
 
 // An example of a finished match, to show what the game looks like.
@@ -893,9 +893,9 @@ async function look(code) {
           <section class="card stack"><h2>${duel ? `Who you’re ${MONEY ? 'betting with' : 'playing'}` : 'Players'}</h2>${duel ? '' : places(l)}<p class="names">${l.players.map((p) => (me ? playerLink(p) : `<span class="with-face">${face(p.username)}${safe(p.username)}</span>`)).join('')}</p></section>
           ${MONEY ? money({ ...l, table: duel ? [...l.players, {}] : l.players, over: false, staked: false }) : ''}
           ${l.dare ? `<section class="card stack treats"><h2>The dare</h2><p>${dareFor(duel)}:</p><p class="dare">${safe(l.dare)}</p><p>${dareRule(duel)}</p></section>` : ''}
-          ${duel ? `<section class="card"><p>You both predict the score, and more points wins. ${!MONEY ? ties('duel') : Date.now() < l.cancelUntil ? 'You can take your money back until 30 minutes before the first match.' : 'The first match starts in less than 30 minutes, so you can’t take your money back after this.'}</p></section>` : ''}
+          ${duel ? `<section class="card"><p>You both predict the score, and more points wins. ${!MONEY ? '' : Date.now() < l.cancelUntil ? 'You can take your money back until 30 minutes before the first match.' : 'The first match starts in less than 30 minutes, so you can’t take your money back after this.'}</p></section>` : ''}
           ${!duel && !l.closed ? lockRule(time.first - 30 * 60_000, !!amount) : ''}
-          <details class="card"><summary>How points work</summary>${points}</details></aside>
+          <details class="card"><summary>How points work</summary>${points}${tieGuide({ duel })}</details></aside>
         <section class="stack"><h2>${plural(l.matches, 'match')}</h2>
           <div class="card fixtures">${[...days].map(([day, list]) => `<h3>${day}</h3><ul>${list.map((m) => `<li><span class="time">${clock(m)}</span>
             <span><strong>${safe(m.home)} ${middle(m)} ${safe(m.away)}</strong><span class="soft">${safe(m.competition)}</span></span></li>`).join('')}</ul>`).join('')}</div></section></div>
@@ -1082,7 +1082,7 @@ async function national(view) {
             <li><b>Best 3 of 4</b><span>A season is 4 weekends. Your best 3 count, so you can miss one.</span></li>
             <li><b>Secret scores</b><span>Nobody here can see or copy yours.</span></li>
             <li><b>Top 3 win</b><span>They keep a trophy for good, once 10 people play a season.</span></li></ul></section>
-          <details class="card"><summary>How points work</summary>${points}<p class="soft">Same points? More exact scores wins, then more right goal differences, then more right winners.</p></details></aside>
+          <details class="card"><summary>How points work</summary>${points}${tieGuide({ closest: false })}</details></aside>
         <section class="stack"><h2>${data.ready || !matches.length ? 'This weekend' : 'Last weekend'}</h2>
           ${matches.length ? `<form id="predict"><div class="stack">${matches.map((m) => drawMatch(me ? m : { ...m, open: false }, [], m.id, !me)).join('')}</div>
             ${me && (open || matches.some(canEdit)) ? `<div class="bar row between"><span class="soft">Only you can see these scores</span><button>${open ? 'Save scores' : 'Save changes'}</button></div>` : ''}</form>`
@@ -1556,7 +1556,7 @@ async function league(id, view) {
           ${keyFor(columns(data.table))}
           ${levelNote(data.table, data.over)}
           ${data.live ? LIVE_NOTE : ''}
-          <p class="soft">${ties(duel ? 'duel' : data.amounts ? data.format : '', data.closest)}</p></section>`}
+          <p class="soft">${MONEY ? ties(duel ? 'duel' : data.amounts ? data.format : '', data.closest) : 'Same points? “How points work” below shows who goes first.'}</p></section>`}
           ${canInvite && full ? `<section class="card"><h2>This league is full</h2><p>All ${data.most} places are taken, so nobody else can join.${data.owner ? ' To invite more people, choose a higher number of players.' : ''}</p></section>` : ''}
           ${canInvite && !full ? `<section class="invite"><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2><output>${safe(data.code)}</output>
             <div class="row"><a class="button" href="https://wa.me/?text=${encodeURIComponent(message)}" target="_blank" rel="noopener">Share on WhatsApp</a>
@@ -1567,7 +1567,7 @@ async function league(id, view) {
           ${!MONEY && data.owner && !started && (duel || !data.public) ? `<button class="quiet" id="edit-dare">${data.dare ? 'Change the dare' : 'Add a dare'}</button>` : ''}
           ${MONEY && data.owner && !started && !((duel || data.amounts) && data.table.length > 1) ? `<button class="quiet" id="rules">Change the ${duel ? 'bet' : 'rules'}</button>` : ''}
           ${!duel && !data.over ? lockRule(data.lockedFrom, data.staked, data.table.length) : ''}
-          <details class="card"><summary>How points work</summary>${points}</details>
+          <details class="card"><summary>How points work</summary>${points}${tieGuide({ duel, closest: data.closest })}</details>
           <details class="card manage"><summary>${data.owner ? 'Manage league' : 'Report or leave'}</summary><ul>
             ${data.table.filter((p) => !p.you).map((p) => `<li><span class="with-face">${face(p.username)}<span>${safe(p.username)}</span></span><span class="row">
               ${data.owner && others.includes(p) ? `<button class="quiet small" data-remove="${safe(p.username)}">Remove</button>` : ''}

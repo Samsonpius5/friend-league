@@ -111,13 +111,23 @@ export const keyFor = ({ off, wrong }) => `<dl class="key">
   <dt>DIF</dt><dd>Right winner and goal difference, 3 points each</dd>
   <dt>WIN</dt><dd>Right winner only, 1 point each</dd>
   ${wrong ? '<dt class="wrg">WRG</dt><dd class="wrg">Wrong or missed, no points</dd>' : ''}
-  ${off ? '<dt>OFF</dt><dd>Goals off: how far all your scores were from the real ones. It only settles a tie, and fewer is better. A missed match is 10 off</dd>' : ''}</dl>`;
+  ${off ? '<dt>OFF</dt><dd>Goals off, only used for ties. Fewer is better, and a missed match is 10 off</dd>' : ''}</dl>`;
 
 export const points = `<ul class="points">
   <li><b class="p5">5</b><div>Exact score (EXT)<span>You said 2-0, it ended 2-0</span></div></li>
   <li><b class="p3">3</b><div>Right winner and goal difference (DIF)<span>You said 3-1, it ended 2-0. A draw counts too: you said 1-1, it ended 2-2</span></div></li>
   <li><b class="p1">1</b><div>Right winner only (WIN)<span>You said 5-0, it ended 2-0</span></div></li>
-  <li><b class="p0">0</b><div>Wrong winner (WRG)<span>You said 1-3, it ended 2-0. The gap is right, but the other team won</span></div></li></ul>`;
+  <li><b class="p0">0</b><div>Wrong winner (WRG)<span>You said 1-3, it ended 2-0. The gap is right, but the other team won. A match you didn\u2019t predict is 0 too</span></div></li></ul>`;
+
+// What happens when players have the same points, step by step. The order itself is in src/scoring.js, and the 10 is MOST_OFF there.
+// closest: false for the National League and older leagues, which don't use goals off.
+export const tieGuide = ({ duel = false, closest = true } = {}) => `<div class="tie"><h3>Same points? Who goes first?</h3>
+  <p>We check these one by one, and stop when someone is ahead:</p>
+  <ol><li>More exact scores (EXT)</li><li>More right goal differences (DIF)</li><li>More right winners (WIN)</li>${closest ? '<li>Fewer goals off (OFF)</li>' : ''}</ol>
+  ${closest ? `<div class="off"><h4>What is \u201cgoals off\u201d?</h4><p>How far your score was from the real one.</p>
+    <p>You said <b>2-1</b>, it ended <b>0-2</b>.<br>2 goals off for one team, 1 for the other: <b>3 off</b>.</p>
+    <p>Didn\u2019t predict? You get 0 points and <b>10 off</b>.</p></div>` : ''}
+  <p>Still level after that? ${duel ? 'It\u2019s a draw.' : 'They share the place.'}</p></div>`;
 
 export const footer = `<div class="wrap"><p><strong>Comeboard</strong> is a free football prediction game for friends.
   ${MONEY ? 'Wallets hold play money only: no real money is taken or paid out.' : 'Every league is free, and nobody plays for money here.'}</p><p>Match data from football-data.org, and OpenLigaDB. Badges belong to their clubs. Scores can arrive a little late.</p><p><a href="/privacy">Your privacy</a></p></div>`;

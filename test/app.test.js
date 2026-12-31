@@ -8,12 +8,12 @@ import { allBadges, readMatch, syncMatches, syncOpenScores } from '../src/matche
 import { isPushAddress, sendReminders } from '../src/push.js';
 import { tick } from '../src/tick.js';
 import worker from '../src/worker.js';
-import { rank, score, SCORE_SQL } from '../src/scoring.js';
+import { MOST_OFF, near, rank, score, SCORE_SQL } from '../src/scoring.js';
 import { giveTrophies } from '../src/trophies.js';
 import { choose, fridayOf, runNational } from '../src/national.js';
 import { levelOf } from '../src/levels.js';
 import { createSignIn } from '../src/signin.js';
-import { aboutMoney, dares, MONEY, payouts, rules, ties } from '../public/words.js';
+import { aboutMoney, dares, MONEY, payouts, rules, tieGuide, ties } from '../public/words.js';
 import { payWinners, returnStakes } from '../src/wallet.js';
 
 const s = (a, b, c, d) => score({ home: a, away: b }, { home: c, away: d });
@@ -1097,6 +1097,14 @@ test('a league needs at least 5 matches, and a one-on-one only one', async () =>
   assert.match((await make(2)).data.error, /at least 5 matches/);
   assert.equal((await ada('POST', '/leagues', { name: 'Twice', matches: [ids[0], ids[0], ids[0], ids[0], ids[0]] })).status, 400, 'the same match does not count twice');
   assert.equal((await make(1, { kind: 'duel', amounts: [500] })).status, 200);
+});
+
+test('the tie guide says what the scoring really does', () => {
+  assert.equal(MOST_OFF, 10);
+  assert.match(tieGuide(), new RegExp(`<b>${MOST_OFF} off</b>`));
+  assert.equal(MOST_OFF - near({ home: 2, away: 1 }, { home: 0, away: 2 }), 3, 'the example in the guide');
+  assert.ok(!/off/i.test(tieGuide({ closest: false })), 'older leagues and the National League have no goals off');
+  assert.match(tieGuide({ duel: true }), /a draw/);
 });
 
 test('with money switched off, everything is free and nothing about money is sent', async () => {
