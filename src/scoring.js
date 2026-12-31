@@ -23,13 +23,23 @@ export const counts = (m) => ['FINISHED', ...LIVE].includes(m.status) && m.home_
 export const COUNTS_NOW = "m.status IN ('FINISHED','IN_PLAY','PAUSED') AND m.home_score IS NOT NULL AND m.away_score IS NOT NULL";
 export const dayOf = (time) => Math.floor(time / 86_400_000);
 
+// CLOSEST SCORES settle what is still equal. A guess of 2-0 when it ends 3-1 is 2 goals off: 1 for each team.
+// One match is never more than MOST_OFF goals off, and a match nobody guessed is exactly that, so skipping one never helps.
+// near counts the other way round, how much closer than MOST_OFF someone was, so that more is better and a missed match adds nothing.
+export const MOST_OFF = 10;
+export const near = (prediction, result) => MOST_OFF - Math.min(MOST_OFF, Math.abs(prediction.home - result.home) + Math.abs(prediction.away - result.away));
+// Only leagues made since this rule began use it (closest_leagues), so nobody's rules changed halfway. league is where the league's ID is.
+export const nearSql = (league) => `CASE WHEN EXISTS (SELECT 1 FROM closest_leagues WHERE league_id = ${league})
+  THEN COALESCE(SUM(${MOST_OFF} - MIN(${MOST_OFF}, ABS(p.home - m.home_score) + ABS(p.away - m.away_score))), 0) ELSE 0 END near`;
+
 // How many of each kind a player got. The four numbers in POINTS must stay different from each other.
 export const COUNTS_SQL = ['exact', 'difference', 'winner'].map((kind) => `COALESCE(SUM(${SCORE_SQL} = ${POINTS[kind]}), 0) ${kind}`).join(', ');
 
-// Who is higher: most points, then most exact scores, then most right goal differences, then most right winners.
+// Who is higher: most points, then most exact scores, then most right goal differences, then most right winners,
+// then the closest scores.
 // spot is the number in the tables: always 1, 2, 3, 4, 5, never the same twice. Players who are equal on everything stand A to Z.
 // position is the place they earned. Players who are equal on everything share it, so money and trophies stay fair.
-const ORDER = ['points', 'exact', 'difference', 'winner'];
+const ORDER = ['points', 'exact', 'difference', 'winner', 'near'];
 const compare = (a, b) => ORDER.map((key) => (b[key] ?? 0) - (a[key] ?? 0)).find(Boolean) ?? 0;
 export function rank(players) {
   const sorted = [...players].sort((a, b) => compare(a, b) || (a.username.toLowerCase() < b.username.toLowerCase() ? -1 : 1));

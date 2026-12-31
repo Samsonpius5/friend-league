@@ -1,7 +1,7 @@
 // The play-money wallet. No real money goes in or out.
 // Every movement is a new line in the wallet table, and lines are never changed or deleted.
 // A player's balance is START plus all their lines.
-import { COUNTS_SQL, rank, SCORE_SQL } from './scoring.js';
+import { COUNTS_SQL, nearSql, rank, SCORE_SQL } from './scoring.js';
 import { wasDeleted } from './news.js';
 import { payouts, sharesOf } from '../public/words.js';
 
@@ -96,7 +96,7 @@ export async function payWinners(db, now = Date.now()) {
   for (const l of leagues) {
     // The same table as the league page, including people who never predicted.
     const table = rank(await db.all(`SELECT u.id, u.username, COALESCE(SUM(CASE WHEN m.id IS NOT NULL THEN ${SCORE_SQL} END), 0) points,
-        ${COUNTS_SQL}
+        ${COUNTS_SQL}, ${nearSql('x.league_id')}
       FROM members x JOIN users u ON u.id = x.user_id
         LEFT JOIN predictions p ON p.league_id = x.league_id AND p.user_id = x.user_id
         LEFT JOIN matches m ON m.id = p.match_id AND m.status = 'FINISHED' AND m.home_score IS NOT NULL AND m.away_score IS NOT NULL

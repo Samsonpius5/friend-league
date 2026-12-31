@@ -40,17 +40,20 @@ test('ranking uses exact scores to split ties, and shares full ties', () => {
   assert.deepEqual(spots(['d', 'c', 'b', 'a'].map((x) => p(x, 0, 0))), ['a1', 'b2', 'c3', 'd4'], 'even before anyone has a point');
 });
 
-test('same points: the page, the wallet and the trophies all follow exact scores, then goal differences', async () => {
+test('same points: the page, the wallet and the trophies all follow exact scores, goal differences, then the closest scores', async () => {
   // Six matches that all end 2-0. x: exact, d: goal difference, w: winner only, o: wrong, -: missed.
   const say = { x: [2, 0], d: [3, 1], w: [5, 0], o: [0, 1] };
-  for (const [kind, ada, tobi, money] of [['duel', 'xooooo', 'dwwooo', [12000, 8000]], ['duel', 'ddoooo', 'dwwwoo', [12000, 8000]],
-    ['duel', 'dwwwoo', 'ddoooo', [8000, 12000]], ['duel', 'xdoooo', 'dxo---', [10000, 10000]], ['league', 'xooooo', 'dwwooo', [12000, 8000]]]) {
+  // The last value: a league from before the closest scores counted.
+  for (const [kind, ada, tobi, money, old] of [['duel', 'xooooo', 'dwwooo', [12000, 8000]], ['duel', 'ddoooo', 'dwwwoo', [12000, 8000]],
+    ['duel', 'dwwwoo', 'ddoooo', [8000, 12000]], ['duel', 'xdoooo', 'dxo---', [12000, 8000]], ['duel', 'xdoooo', 'dxo---', [10000, 10000], true],
+    ['duel', 'xdoooo', 'dxoooo', [10000, 10000]], ['league', 'dxo---', 'xdoooo', [8000, 12000]], ['league', 'dxo---', 'xdoooo', [10000, 10000], true], ['league', 'xooooo', 'dwwooo', [12000, 8000]]]) {
     const web = site(), a = web.player(), t = web.player();
     await a('POST', '/signup', { username: 'Ada', key: 'a'.repeat(64) });
     await t('POST', '/signup', { username: 'Tobi', key: 'b'.repeat(64) });
     const matches = (await a('GET', '/matches')).data.slice(0, 6).map((m) => m.id);
     assert.equal(matches.length, 6);
     const { id } = (await a('POST', '/leagues', { kind, name: 'Tie', format: 'winner', amounts: [2000], matches })).data;
+    if (old) await web.db.run('DELETE FROM closest_leagues WHERE league_id = ?', id);
     await t('POST', '/join', { code: (await a('GET', '/leagues/' + id)).data.code, amount: 2000 });
     for (const [who, picks] of [[a, ada], [t, tobi]]) {
       const predictions = matches.map((match, i) => ({ match, pick: say[picks[i]] })).filter((p) => p.pick).map((p) => ({ match: p.match, home: p.pick[0], away: p.pick[1] }));
@@ -58,7 +61,11 @@ test('same points: the page, the wallet and the trophies all follow exact scores
     }
     await web.db.run("UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0");
     await payWinners(web.db);
-    const { table } = (await a('GET', '/leagues/' + id)).data, label = `${kind} ${ada} ${tobi}`;
+    const { table } = (await a('GET', '/leagues/' + id)).data, label = `${kind} ${ada} ${tobi} ${old}`;
+    const off = (picks) => [...picks].reduce((n, x) => n + { x: 0, d: 2, w: 3, o: 3, '-': 10 }[x], 0);
+    for (const p of table) assert.equal(p.off, old ? undefined : off(p.username === 'Ada' ? ada : tobi), label);
+    const past = (await a('GET', '/history')).data[0];
+    assert.equal(past.level, money[0] === money[1] ? 2 : 1, 'My Record agrees: ' + label);
     assert.equal(table[0].points, table[1].points, label);
     for (const p of table) {
       const count = (c) => [...(p.username === 'Ada' ? ada : tobi)].filter((x) => c.includes(x)).length;
@@ -77,7 +84,7 @@ test('same points: the page, the wallet and the trophies all follow exact scores
 function site(options = {}) {
   const db = openDatabase(':memory:');
   let now = Date.UTC(2027, 0, 1);
-  const app = createApp({ db, clock: () => now, ...options });
+  const app = createApp({ db, clock: () => now, fewest: 1, ...options }); // most tests need only a match or two
   const player = () => {
     const jar = {};
     return async (method, path, body, type = 'application/json') => {
@@ -1064,7 +1071,7 @@ test('every rule pays exactly what the league page shows, with ties and people w
 });
 
 test('a one-on-one bet pays the winner both stakes, and gives them back on a draw or when nobody accepts', async () => {
-  for (const [ada, tobi, expected] of [[[2, 1], [0, 1], [12000, 8000]], [[0, 0], [1, 0], [8000, 12000]], [[2, 0], [3, 1], [10000, 10000]], [[2, 1], null, [12000, 8000]], [[2, 1], 'nobody', [10000, 10000]]]) {
+  for (const [ada, tobi, expected] of [[[2, 1], [0, 1], [12000, 8000]], [[0, 0], [1, 0], [8000, 12000]], [[2, 0], [3, 1], [12000, 8000]], [[2, 1], [2, 1], [10000, 10000]], [[2, 1], null, [12000, 8000]], [[2, 1], 'nobody', [10000, 10000]]]) {
     const web = site(), a = web.player(), t = web.player();
     await a('POST', '/signup', { username: 'Ada', key: 'a'.repeat(64) });
     await t('POST', '/signup', { username: 'Tobi', key: 'b'.repeat(64) });
@@ -1078,6 +1085,17 @@ test('a one-on-one bet pays the winner both stakes, and gives them back on a dra
     await payWinners(web.db);
     assert.deepEqual([(await a('GET', '/wallet')).data.balance, (await t('GET', '/wallet')).data.balance], expected, JSON.stringify([ada, tobi]));
   }
+});
+
+test('a league needs at least 5 matches, and a one-on-one only one', async () => {
+  const web = site({ fewest: undefined }), ada = web.player();
+  await ada('POST', '/signup', { username: 'Ada', key: 'a'.repeat(64) });
+  const ids = (await ada('GET', '/matches')).data.map((m) => m.id);
+  const make = (n, more) => ada('POST', '/leagues', { name: 'Small', matches: ids.slice(0, n), ...more });
+  assert.deepEqual([(await make(0)).status, (await make(4)).status, (await make(5)).status], [400, 400, 200]);
+  assert.match((await make(2)).data.error, /at least 5 matches/);
+  assert.equal((await ada('POST', '/leagues', { name: 'Twice', matches: [ids[0], ids[0], ids[0], ids[0], ids[0]] })).status, 400, 'the same match does not count twice');
+  assert.equal((await make(1, { kind: 'duel', amounts: [500] })).status, 200);
 });
 
 test('a bet link shared with a group goes to the first person who says yes', async () => {

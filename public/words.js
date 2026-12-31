@@ -14,7 +14,7 @@ export const about = `<section class="block"><h2>Choose Your Challenge</h2>
   </div></section>
 <section class="block"><h2>How it works</h2>
   <ol class="steps">
-    <li><h3>Pick the matches</h3><p>Choose a country, then real games from the top leagues, even months ahead.</p></li>
+    <li><h3>Pick the matches</h3><p>Choose the dates, then at least 5 real games from the top leagues, up to the end of the season.</p></li>
     <li><h3>Send the link</h3><p>Share it on WhatsApp, or make it public so anyone can join.</p></li>
     <li><h3>Predict the scores</h3><p>You can change a score until 30 minutes before kick-off. Nobody sees your scores until the match starts, so nobody can copy.</p></li>
   </ol></section>`;
@@ -42,13 +42,14 @@ export const sharesOf = (format) => rules.league.find((r) => r.format === format
 export const payersIn = (format, players) => ({ lastfirst: 1, pairs: players >= 4 ? 2 : 1 }[format] ?? 0);
 
 // Who is ahead when two people have the same points. The order itself is in src/scoring.js.
-const TIE = 'Same points? More exact scores wins, then more right goal differences, then more right winners.';
-export const ties = (format) => `${TIE}${format === 'duel' ? ' If all of that is equal, you both get your money back.'
+// closest: false for leagues made before the closest scores counted.
+export const TIE = 'Same points? More exact scores wins, then more right goal differences, then more right winners';
+export const ties = (format, closest = true) => `${TIE}${closest ? ', then the closest scores (fewest goals off)' : ''}.${format === 'duel' ? ' If all of that is equal, you both get your money back.'
   : sharesOf(format) ? ' If all of that is equal, they share the money equally.'
     : payersIn(format, 4) ? ' If all of that is equal, they share it: people tied for last split what last pays, and people tied for first split what first gets.' : ''}`;
 // What put a above b, for the result of a one-on-one.
 export const edge = (a, b) => (a.points !== b.points ? '' : a.exact !== b.exact ? 'more exact scores'
-  : a.difference !== b.difference ? 'more right goal differences' : 'more right winners');
+  : a.difference !== b.difference ? 'more right goal differences' : a.winner !== b.winner ? 'more right winners' : 'closer scores');
 
 // What people read wherever there is an amount. The wallet only holds play money, so keep the demo line
 // until real payments work: without it people would think they had paid, or were owed money.
@@ -86,13 +87,14 @@ export function payouts(format, table, amount) {
   });
 }
 
-// What the short names at the top of the league table mean.
-export const key = `<dl class="key">
+// What the short names at the top of the league table mean. off and wrong: whether the table has those columns.
+export const keyFor = ({ off, wrong }) => `<dl class="key">
   <dt>PTS</dt><dd>Total points</dd>
   <dt>EXT</dt><dd>Exact scores, 5 points each</dd>
   <dt>DIF</dt><dd>Right winner and goal difference, 3 points each</dd>
   <dt>WIN</dt><dd>Right winner only, 1 point each</dd>
-  <dt>WRG</dt><dd>Wrong or missed, no points</dd></dl>`;
+  ${wrong ? '<dt class="wrg">WRG</dt><dd class="wrg">Wrong or missed, no points</dd>' : ''}
+  ${off ? '<dt>OFF</dt><dd>Goals off: how far all your scores were from the real ones. It only settles a tie, and fewer is better. A missed match is 10 off</dd>' : ''}</dl>`;
 
 export const points = `<ul class="points">
   <li><b class="p5">5</b><div>Exact score (EXT)<span>You said 2-0, it ended 2-0</span></div></li>

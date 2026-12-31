@@ -3,13 +3,14 @@ import { checkKey, hashKey, hashToken, newCode, newToken } from './auth.js';
 import { addSamples, allBadges, COMPETITIONS, placeOf, randomGoals } from './matches.js';
 import { isPushAddress, pushKey, sendPush } from './push.js';
 import { LOCK, isGone, newName, newsFor, someoneJoined, someoneLeft, someonePredicted } from './news.js';
-import { COUNTS_SQL, POINTS, rank, score, SCORE_SQL, counts, dayOf, LIVE } from './scoring.js';
+import { COUNTS_SQL, MOST_OFF, near, nearSql, POINTS, rank, score, SCORE_SQL, counts, dayOf, LIVE } from './scoring.js';
 import { careerOf } from './levels.js';
 import { savePicks, showNational, standing } from './national.js';
 import { createSignIn } from './signin.js';
 import { balanceOf, callOff, deleteLeague, giveBack, isShort, MAX_BALANCE, payWinners, restoreLeague, stake, stateOf, withdraw } from './wallet.js';
 
 const MAX_MATCHES = 30;
+const MIN_MATCHES = 5; // in a league. A one-on-one can be a single match
 const MAX_MEMBERS = 100; // the highest limit someone can choose for a league. Also change MOST_PLAYERS in public/app.js
 const SESSION_LENGTH = 30 * 86_400_000;
 const SIGN_IN_TIME = 15 * 60_000; // to finish signing in with Google or Facebook
@@ -72,7 +73,7 @@ function readPredictions(body) {
   return list;
 }
 
-export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn(), siteOwner = '', get = fetch, mail = null, background = (work) => work }) {
+export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn(), siteOwner = '', get = fetch, mail = null, background = (work) => work, fewest = MIN_MATCHES }) {
   const runsSite = (user) => !!user && !!siteOwner && user.username.toLowerCase() === siteOwner.trim().toLowerCase();
   // 'owner' for the one person named in SITE_OWNER, 'admin' for people the owner chose, or null.
   const roleOf = async (user) => (runsSite(user) ? 'owner' : user && await db.get('SELECT 1 FROM admins WHERE user_id = ?', user.id) ? 'admin' : null);
@@ -563,7 +564,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       const level = all.table.filter((p) => p.position === 1);
       const winners = level.length === all.table.length || !level[0].points ? [] : level.slice(0, 3).map((p) => p.username);
       return { data: { name: all.name, kind: all.kind, winners, level: level.length,
-        table: all.table.map(({ username, position, spot, points, exact, difference, winner, wrong }) => ({ username, position, spot, points, exact, difference, winner, wrong })),
+        table: all.table.map(({ username, position, spot, points, exact, difference, winner, wrong, off }) => ({ username, position, spot, points, exact, difference, winner, wrong, off })),
         matches: all.matches.map(({ competition, home, away, kickoff, status, homeScore, awayScore, others }) => ({ competition, home, away, kickoff, status, homeScore, awayScore,
           picks: others.filter((p) => winners.includes(p.username)).map((p) => ({ username: p.username, home: p.home, away: p.away, points: p.points })) })) } };
     },
@@ -579,7 +580,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
           JOIN league_matches x ON x.league_id = l.id JOIN matches m ON m.id = x.match_id
         WHERE me.user_id = ? GROUP BY l.id HAVING SUM(m.status NOT IN ('FINISHED','CANCELLED','AWARDED')) = 0
         ORDER BY ended DESC, l.id DESC LIMIT ? OFFSET ?`, user.id, HISTORY_PAGE, skip);
-      const players = await db.all(`SELECT x.league_id league, u.id, u.username, COALESCE(SUM(CASE WHEN m.id IS NOT NULL THEN ${SCORE_SQL} END), 0) points, ${COUNTS_SQL}
+      const players = await db.all(`SELECT x.league_id league, u.id, u.username, COALESCE(SUM(CASE WHEN m.id IS NOT NULL THEN ${SCORE_SQL} END), 0) points, ${COUNTS_SQL}, ${nearSql('x.league_id')}
         FROM members x JOIN users u ON u.id = x.user_id
           LEFT JOIN predictions p ON p.league_id = x.league_id AND p.user_id = x.user_id
           LEFT JOIN matches m ON m.id = p.match_id AND m.status = 'FINISHED' AND m.home_score IS NOT NULL AND m.away_score IS NOT NULL
@@ -613,6 +614,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         throw new Problem('The same players are added for you, and there are more of them than that. Choose a higher number of players.');
       }
       if (!ids.length) throw new Problem('Pick at least one match.');
+      if (!duel && ids.length < fewest) throw new Problem(`Pick at least ${fewest} matches for a league. With fewer, too many players end up level.`);
       if (ids.length > MAX_MATCHES) throw new Problem(`Pick at most ${MAX_MATCHES} matches.`);
       const found = await db.all(`SELECT * FROM matches WHERE id IN (${ids.map(() => '?')})`, ...ids);
       if (found.length !== ids.length || found.some((m) => !isOpen(m, clock()))) {
@@ -624,6 +626,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         ['INSERT INTO leagues (name, code, owner_id, created) VALUES (?, ?, ?, ?)', name, code, user.id, clock()],
         [`INSERT INTO members SELECT id, owner_id, created FROM leagues WHERE code = ?`, code],
         ['INSERT INTO league_info SELECT id, ?, ?, ? FROM leagues WHERE code = ?', kind, !duel && body.public === true ? 1 : 0, about, code],
+        ['INSERT INTO closest_leagues SELECT id FROM leagues WHERE code = ?', code],
         ...(most ? [['INSERT INTO league_limits SELECT id, ? FROM leagues WHERE code = ?', most, code]] : []),
         ...(format ? [['INSERT INTO league_rules SELECT id, ? FROM leagues WHERE code = ?', format, code]] : []),
         ...(amounts ? [['INSERT INTO league_amounts SELECT id, ?, ? FROM leagues WHERE code = ?', ...amounts, code], stake(user.id, code, amounts[0], clock())] : []),
@@ -1062,32 +1065,39 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         AND t.time > ? AND t.source NOT LIKE 'duel:%') trophies FROM members x JOIN users u ON u.id = x.user_id
       WHERE x.league_id = ?`, now - BADGE_TIME, league.id);
     const predictions = await db.all('SELECT * FROM predictions WHERE league_id = ?', league.id);
+    const closest = !!await db.get('SELECT 1 FROM closest_leagues WHERE league_id = ?', league.id);
 
     const players = new Map(members.map((m) => [m.id,
-      { username: m.username, trophies: m.trophies, you: m.id === user.id, points: 0, exact: 0, difference: 0, winner: 0, wrong: 0, predicted: 0,
+      { username: m.username, trophies: m.trophies, you: m.id === user.id, points: 0, exact: 0, difference: 0, winner: 0, wrong: 0, near: 0, predicted: 0,
         missing: matches.filter((x) => isOpen(x, now)).length }]));
     const byMatch = new Map(matches.map((m) => [m.id, { ...m, picks: [] }]));
     for (const p of predictions) {
       const match = byMatch.get(p.match_id);
       const player = players.get(p.user_id);
       if (!player) continue; // left or was removed
-      const points = counts(match) ? score(p, { home: match.home_score, away: match.away_score }) : null;
+      const result = counts(match) && { home: match.home_score, away: match.away_score };
+      const points = result ? score(p, result) : null, close = result && closest ? near(p, result) : 0;
       player.predicted++;
       if (isOpen(match, now)) player.missing--;
       player.points += points ?? 0;
+      player.near += close;
       if (points) player[Object.keys(POINTS).find((kind) => POINTS[kind] === points)]++;
-      match.picks.push({ username: player.username, you: player.you, home: p.home, away: p.away, points });
+      match.picks.push({ username: player.username, you: player.you, home: p.home, away: p.away, points, close });
     }
     // A missed match counts as wrong, so skipping one never looks better than trying.
     const counted = matches.filter(counts);
-    for (const p of players.values()) p.wrong = counted.length - p.exact - p.difference - p.winner;
+    for (const p of players.values()) {
+      p.wrong = counted.length - p.exact - p.difference - p.winner;
+      if (closest) p.off = counted.length * MOST_OFF - p.near; // how many goals off in all, for the table
+    }
     const table = rank([...players.values()]);
     // Who moved up or down since the newest day of matches began. Nothing to compare with on the first day.
     const today = dayOf(Math.max(...counted.map((m) => m.kickoff))), earlier = counted.filter((m) => dayOf(m.kickoff) < today);
     const old = new Map(!earlier.length ? [] : rank(table.map(({ username }) => {
-      const p = { username, points: 0, exact: 0, difference: 0, winner: 0 };
+      const p = { username, points: 0, exact: 0, difference: 0, winner: 0, near: 0 };
       for (const m of earlier) {
-        const points = byMatch.get(m.id).picks.find((x) => x.username === username)?.points;
+        const { points, close = 0 } = byMatch.get(m.id).picks.find((x) => x.username === username) ?? {};
+        p.near += close;
         if (points) { p.points += points; p[Object.keys(POINTS).find((kind) => POINTS[kind] === points)]++; }
       }
       return p;
@@ -1095,7 +1105,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     for (const p of table) p.moved = old.has(p.username) ? old.get(p.username) - p.spot : null;
     return {
       id: league.id, name: league.name, code: league.code, owner: league.owner_id === user.id,
-      kind: league.kind, public: !!league.public, about: league.about, most: league.most, format: league.format, amounts: JSON.parse(league.amounts),
+      kind: league.kind, closest, public: !!league.public, about: league.about, most: league.most, format: league.format, amounts: JSON.parse(league.amounts),
       lockedFrom: matches[0].kickoff - BET_STOP,
       renamed: await db.get(`SELECT r.old, r.time, u.username, (SELECT COUNT(*) FROM renames WHERE league_id = r.league_id) times
         FROM renames r JOIN users u ON u.id = r.user_id WHERE r.league_id = ? ORDER BY r.id DESC LIMIT 1`, league.id) ?? null,

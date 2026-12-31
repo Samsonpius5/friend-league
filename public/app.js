@@ -3,7 +3,7 @@ import { champion, drawCard } from './card.js';
 import { passwordKey } from './password.js';
 import { gameBox, playing, startGame } from './game.js';
 import { cheer, dress, menuGoal, play, setSound, soundOn, startPlay, wrong } from './play.js';
-import { about, footer, headline, intro, points, rules, sharesOf, shareOut, payersIn, payouts, pay, ties, edge, key } from './words.js';
+import { about, footer, headline, intro, points, rules, sharesOf, shareOut, payersIn, payouts, pay, ties, edge, keyFor } from './words.js';
 
 const $ = (selector) => document.querySelector(selector);
 const page = $('#page');
@@ -296,10 +296,12 @@ const rowClass = (p) => [p.you && 'you', leads(p) && 'lead'].filter(Boolean).joi
 const crown = (p) => (leads(p) ? `<span class="crown" title="First place">${icon('crown')}</span>` : '');
 const medalsIn = (format) => ({ top3: 3, pairs: 2, split2: 2, split3: 3 }[format] ?? 1);
 const who = (p) => (me ? playerLink(p) : `<span class="with-face">${face(p.username)}<span>${safe(p.username)}</span></span>`);
+// OFF, the goals off, only exists in leagues where the closest scores settle a tie. A small table then leaves WRG out, to keep names readable.
+const columns = (table, big) => { const off = table.some((p) => p.off !== undefined); return { off, wrong: table.some((p) => p.wrong !== undefined) && (big || !off) }; };
 const grid = (table, medals, big = false) => {
-  const wrong = table.some((p) => p.wrong !== undefined);
-  return `<div class="grid${big ? ' big' : ''}"><table><thead><tr><th>#</th><th>Player</th><th>PTS</th><th>EXT</th><th>DIF</th><th>WIN</th>${wrong ? '<th>WRG</th>' : ''}</tr></thead><tbody>
-    ${table.map((p) => `<tr class="${rowClass(p)}" data-row="${safe(p.username)}"><td><span class="place${p.points && p.spot <= medals ? ` m${p.spot}` : ''}">${p.spot}</span></td><td><span class="name">${who(p)}${crown(p)}${moveTag(p.moved)}</span></td><td>${p.points}</td><td>${p.exact}</td><td>${p.difference}</td><td>${p.winner}</td>${wrong ? `<td>${p.wrong}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
+  const { off, wrong } = columns(table, big), hide = off ? ' class="wrg"' : '';
+  return `<div class="grid${big ? ' big' : ''}"><table><thead><tr><th>#</th><th>Player</th><th>PTS</th><th>EXT</th><th>DIF</th><th>WIN</th>${wrong ? `<th${hide}>WRG</th>` : ''}${off ? '<th>OFF</th>' : ''}</tr></thead><tbody>
+    ${table.map((p) => `<tr class="${rowClass(p)}" data-row="${safe(p.username)}"><td><span class="place${p.points && p.spot <= medals ? ` m${p.spot}` : ''}">${p.spot}</span></td><td><span class="name">${who(p)}${crown(p)}${moveTag(p.moved)}</span></td><td>${p.points}</td><td>${p.exact}</td><td>${p.difference}</td><td>${p.winner}</td>${wrong ? `<td${hide}>${p.wrong}</td>` : ''}${off ? `<td>${p.off}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
 };
 
 // How far you are from first place, in words. list starts with the leader.
@@ -341,7 +343,7 @@ function fullTable({ title, note, back, list, you, players, live, over, medals, 
   const podium = list.length > 2 && list[2].points ? `<ol class="podium">${[list[1], list[0], list[2]].map((p) => `<li class="p${p.spot}">${crown(p)}${face(p.username)}<strong>${safe(p.username)}</strong><span>${plural(p.points, 'point')}</span><b>${th(p.spot)}</b></li>`).join('')}</ol>` : '';
   page.innerHTML = `<div class="stage board"><div class="wrap stack"><div class="row between"><a class="button ghost" href="${back}">${icon('close')} Close</a>${list.length ? '<button id="share-table">Share the table</button>' : ''}</div>
     <div class="board-top"><div><h1>${title}</h1><p>${note}</p></div>${pills}</div>${podium}
-    ${myPlace({ list, you, players, live, over })}<section class="card">${list.length ? grid(list, medals, true) + key + levelNote(list, over) : `<p>${empty}</p>`}</section></div></div>`;
+    ${myPlace({ list, you, players, live, over })}<section class="card">${list.length ? grid(list, medals, true) + keyFor(columns(list, true)) + levelNote(list, over) : `<p>${empty}</p>`}</section></div></div>`;
 }
 
 // The celebration. people: whoever came first.
@@ -384,7 +386,7 @@ function money(data) {
     return data.over && ['split2', 'split3'].includes(data.format) && players >= shares.length
       ? card('Who gets what', shareOut(shares, data.table).map((p) => line(p, `gets ${Number(p.percent.toFixed(1))}%`)), 'Ties share equally.') : '';
   }
-  const before = `${data.format === 'own' ? '' : `${ties(data.format)} `}${pay.how}`;
+  const before = `${data.format === 'own' ? '' : `${ties(data.format, data.closest)} `}${pay.how}`;
   const after = !data.staked ? 'This league started before wallets, so no play money moved.'
     : data.paid ? 'Paid into their wallets.' : 'Going into their wallets in the next few minutes.';
   if (isDuel(data)) {
@@ -392,7 +394,7 @@ function money(data) {
     const pot = `<p>2 × ${naira(amount)} = <strong>${naira(amount * 2)}</strong></p>`;
     return `<section class="card stack treats"><div class="row between"><h2>The bet</h2><span class="demo">Play money</span></div>${pot}
       ${data.over && !winner ? '' : `<ul>${line(winner || 'The winner', `gets ${naira(amount * 2)}`)}</ul>`}
-      <p>${!data.over ? `${ties('duel')}${players < 2 ? ' If nobody accepts, yours comes back after the last match.' : ''}`
+      <p>${!data.over ? `${ties('duel', data.closest)}${players < 2 ? ' If nobody accepts, yours comes back after the last match.' : ''}`
         : winner ? after : `${players < 2 ? 'Nobody accepted, so the money goes back.' : 'It’s a draw, so you both get your money back.'} ${after}`}</p><p>${pay.demo}</p>
       ${!data.staked || data.over || data.paid ? '' : Date.now() < data.cancelUntil ? `<p>Changed your mind? You have until ${when(data.cancelUntil)}.</p><button class="dark" id="cancel">Take my money back</button>`
         : '<p><strong>Locked in.</strong> It’s too late to take your money back.</p>'}</section>`;
@@ -1216,46 +1218,83 @@ function choose() {
     <article class="way way-duel"><h2>One-on-one</h2><p>A private bet between you and a friend you know. The winner takes both stakes.</p><a class="button dark" href="#/new/duel">Challenge your friend</a></article></div></div>`;
 }
 
-// Country first, then competition, then its matches. Picks are kept when you move between them.
+const FEWEST = 5, MOST_PICKS = 30; // matches in a league, the same numbers as in src/app.js
+// The dates people can filter by. A week starts on Monday. Days are written 2027-01-02, as the date boxes do.
+const dayText = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dayOfMatch = (m) => (noTime(m) ? new Date(m.kickoff).toISOString().slice(0, 10) : dayText(new Date(m.kickoff)));
+const fromDay = (text) => new Date(`${text}T12:00`);
+const sayDay = (text, more) => fromDay(text).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...more });
+const sayDays = (from, to) => (from === to ? sayDay(from) : `${from.slice(0, 7) === to.slice(0, 7) ? fromDay(from).getDate() : sayDay(from)} – ${sayDay(to)}`);
+function weeks() {
+  const today = new Date(), day = (n) => dayText(new Date(today.getFullYear(), today.getMonth(), today.getDate() + n)), sunday = (7 - today.getDay()) % 7;
+  return { week: [day(0), day(sunday)], next: [day(sunday + 1), day(sunday + 7)] };
+}
+
+// Dates and countries narrow the list down, in any order. Picks are kept when you move between them.
 const PICK_PAGE = 20;
 function matchPicker(box, matches, picked, changed) {
-  let country = '', competition = '', shown = PICK_PAGE;
+  let country = '', competition = '', shown = PICK_PAGE, dates = 'all', from = '', to = '';
+  const range = () => (dates === 'all' ? ['', ''] : dates === 'choose' ? [from, to] : weeks()[dates]);
   const ranked = [...matches].sort((a, b) => a.rank - b.rank); // the order in src/matches.js
   const countries = [...new Set(ranked.map((m) => m.country))];
   const inside = (c) => [...new Set(ranked.filter((m) => m.country === c).map((m) => m.competition))];
   const pill = (kind, value, text, on) => `<button type="button" class="pill" data-${kind}="${safe(value)}" aria-pressed="${on}">${safe(text)}</button>`;
   const draw = () => {
-    const mine = country === 'picked';
-    const list = matches.filter((m) => mine ? picked.has(m.id) : m.competition === competition);
-    box.innerHTML = `<div class="row filters" role="group" aria-label="Country">${countries.map((c) => pill('country', c, c, c === country)).join('')}
+    const mine = country === 'picked', every = country === 'all', [first, last] = range();
+    const list = matches.filter((m) => mine ? picked.has(m.id) : (every || m.competition === competition) && (!first || dayOfMatch(m) >= first) && (!last || dayOfMatch(m) <= last));
+    const page = list.slice(0, shown), days = [...new Set(page.map(dayOfMatch))], left = list.filter((m) => !picked.has(m.id)).length;
+    const all = !mine && list.length > 1 && (left ? picked.size + left <= MOST_PICKS : true);
+    const { week, next } = weeks(), date = (id, text, soft) => `<button type="button" class="pill" data-dates="${id}" aria-pressed="${dates === id}">${text}${soft ? ` <span>${soft}</span>` : ''}</button>`;
+    box.innerHTML = `${mine ? '' : `<h3>Which dates?</h3><div class="row filters" role="group" aria-label="Dates">${date('all', 'All dates')}${date('week', 'This week', sayDays(...week))}${date('next', 'Next week', sayDays(...next))}${date('choose', 'Choose dates')}</div>
+      ${dates === 'choose' ? `<div class="row dates"><label>From<input type="date" data-day="from" min="${week[0]}" value="${from}"></label><label>To<input type="date" data-day="to" min="${from || week[0]}" value="${to}"></label></div>` : ''}`}
+      <h3>Which country?</h3><div class="row filters" id="countries" role="group" aria-label="Country">${pill('country', 'all', 'All countries', every)}${countries.map((c) => pill('country', c, c, c === country)).join('')}
         ${picked.size || mine ? pill('country', 'picked', 'My picks', mine) : ''}</div>
-      ${!country ? '<p class="card empty">Choose a country to see its matches.</p>' : `
-      ${mine || competition === country ? '' : `<div class="row filters" role="group" aria-label="Competition">${inside(country).map((c) => pill('competition', c, c, c === competition)).join('')}</div>`}
-      <p class="soft">${mine ? 'The matches you picked' : plural(list.length, 'match') + ' to come'}</p>
-      <ul class="matches">${list.slice(0, shown).map((m) => `<li><label class="card pick">
+      ${!country ? '<p class="card empty">Choose dates or a country to see the matches.</p>' : `
+      ${mine || every || competition === country ? '' : `<div class="row filters" role="group" aria-label="Competition">${inside(country).map((c) => pill('competition', c, c, c === competition)).join('')}</div>`}
+      <div class="row between"><p class="soft">${mine ? 'The matches you picked' : !list.length ? 'No matches on these dates. Try other dates or another country.' : plural(list.length, 'match') + (first || last ? first && last ? `, ${sayDays(first, last)}` : first ? ` from ${sayDay(first)}` : ` until ${sayDay(last)}` : ' to come')}</p>
+        ${all ? `<button type="button" class="quiet" data-all>${left ? `Pick all ${list.length}` : 'Unpick all'}</button>` : ''}</div>
+      ${days.map((day) => `<h3 class="day">${sayDay(day, { weekday: 'long', month: 'long', ...(day.slice(0, 4) === week[0].slice(0, 4) ? {} : { year: 'numeric' }) })}</h3>
+      <ul class="matches">${page.filter((m) => dayOfMatch(m) === day).map((m) => `<li><label class="card pick">
         <input type="checkbox" value="${safe(m.id)}"${picked.has(m.id) ? ' checked' : ''}><span><span class="teams"><span>${badge(m.home)}${safe(m.home)}</span><span>${badge(m.away)}${safe(m.away)}</span></span>
-        <span class="soft">${mine ? safe(m.competition) + ', ' : ''}${starts(m)}</span></span></label></li>`).join('')}</ul>
+        <span class="soft">${mine || every ? safe(m.competition) + ', ' : ''}${starts(m)}</span></span></label></li>`).join('')}</ul>`).join('')}
       ${list.length > shown ? '<button type="button" class="quiet" data-more>Show more matches</button>' : ''}`}`;
   };
   box.onclick = (e) => {
     const button = e.target.closest('button');
     if (!button) return;
-    const { country: c, competition: k } = button.dataset, before = shown;
-    if (c) { country = c; competition = inside(c)[0]; shown = PICK_PAGE; }
+    const { country: c, competition: k, dates: d } = button.dataset, before = shown;
+    if (d) {
+      if (d === 'choose' && dates !== 'choose' && !from) [from, to] = weeks()[dates] ?? [weeks().week[0], weeks().next[1]];
+      dates = d; country ||= 'all'; shown = PICK_PAGE;
+    } else if ('all' in button.dataset) {
+      const [first, last] = range(), list = matches.filter((m) => (country === 'all' || m.competition === competition) && (!first || dayOfMatch(m) >= first) && (!last || dayOfMatch(m) <= last));
+      const add = list.some((m) => !picked.has(m.id));
+      for (const m of list) if (add) picked.add(m.id); else picked.delete(m.id);
+      changed();
+    } else if (c) { country = c; competition = inside(c)[0]; shown = PICK_PAGE; }
     else if (k) { competition = k; shown = PICK_PAGE; }
     else shown += PICK_PAGE;
     draw();
     // Drawing again loses the keyboard's place, so put it back.
+    if (d || 'all' in button.dataset) return box.querySelector(d ? `[data-dates=${d}]` : '[data-all]')?.focus({ preventScroll: true });
     (c || k ? [...box.querySelectorAll('.pill')].find((p) => c ? p.dataset.country === c : p.dataset.competition === k)
       : box.querySelectorAll('.matches input')[before])?.focus({ preventScroll: true });
   };
   box.onchange = (e) => {
-    const { value, checked } = e.target;
+    const { value, checked, dataset } = e.target;
+    if (dataset.day) {
+      if (dataset.day === 'from') { from = value; if (to && to < from) to = from; } else { to = value; if (from && to && from > to) from = to; }
+      shown = PICK_PAGE;
+      draw();
+      return box.querySelector(`[data-day=${dataset.day}]`).focus({ preventScroll: true });
+    }
     if (checked) picked.add(value); else picked.delete(value);
     changed();
     const tab = box.querySelector('[data-country=picked]');
-    if (!tab && picked.size) box.querySelector('.filters').insertAdjacentHTML('beforeend', pill('country', 'picked', 'My picks', false));
+    if (!tab && picked.size) box.querySelector('#countries').insertAdjacentHTML('beforeend', pill('country', 'picked', 'My picks', false));
     else if (tab && !picked.size && country !== 'picked') tab.remove();
+    const all = box.querySelector('[data-all]');
+    if (all) all.textContent = [...box.querySelectorAll('.matches input')].every((i) => i.checked) && !box.querySelector('[data-more]') ? 'Unpick all' : all.textContent.replace('Unpick all', `Pick all ${box.querySelectorAll('.matches input').length}`);
   };
   draw();
 }
@@ -1286,7 +1325,7 @@ async function create(kind, old) {
         <p class="soft">Choose one. You can change it later, until 30 minutes before the first match.</p>${whoCanJoin(null)}${limitBox(last?.most)}</fieldset>`}</div>
       <div class="row between"><h2>Pick the matches</h2>${samples ? '<span class="soft">Made-up sample matches</span>' : ''}</div>
       ${matches.length ? '<div id="picker" class="stack"></div>' : '<p class="card empty">No matches to pick yet. Check back soon.</p>'}
-      <div class="bar row between"><strong id="count">0 matches picked</strong><button>${last ? 'Start next round' : duel ? 'Create challenge' : 'Start a League'}</button></div>
+      <div class="bar row between"><strong id="count">${duel ? '0 matches picked' : `Pick at least ${FEWEST} matches`}</strong><button>${last ? 'Start next round' : duel ? 'Create challenge' : 'Start a League'}</button></div>
     </form></div>`;
     const picked = new Set();
     if (!duel) {
@@ -1304,10 +1343,15 @@ async function create(kind, old) {
         box.scrollIntoView();
       });
     }
-    if (matches.length) matchPicker($('#picker'), matches, picked, () => { $('#count').textContent = plural(picked.size, 'match') + ' picked'; });
+    if (matches.length) matchPicker($('#picker'), matches, picked, () => {
+      const short = duel ? 0 : FEWEST - picked.size;
+      $('#count').textContent = `${plural(picked.size, 'match')} picked${short > 0 ? `, ${short} more to go` : picked.size > MOST_PICKS ? `. The most is ${MOST_PICKS}` : ''}`;
+    });
     onSubmit('#new', async (form) => {
       const rule = readRule(kind);
-      if (!picked.size) throw new Error('Pick at least one match.');
+      if (!picked.size && duel) throw new Error('Pick at least one match.');
+      if (!duel && picked.size < FEWEST) throw new Error(`Pick at least ${FEWEST} matches. You have ${picked.size} so far.`);
+      if (picked.size > MOST_PICKS) throw new Error(`Pick at most ${MOST_PICKS} matches. You have ${picked.size}.`);
       if (!await afford(rule.amounts?.[0])) return;
       go('/league/' + (await api('/leagues', {
         kind, rematch: last?.id, name: form.name, ...rule, public: form.who === 'public', most: form.most, matches: [...picked] })).id);
@@ -1392,7 +1436,7 @@ function finalLine(data) {
 
 // What friends see when someone shares a result link. No account needed.
 async function result(code) {
-  const l = await api('/result/' + encodeURIComponent(code)), duel = isDuel(l), [first] = l.table;
+  const l = await api('/result/' + encodeURIComponent(code)), duel = isDuel(l), [first] = l.table, { off } = columns(l.table);
   const names = l.winners.map(safe).join(' and ');
   const line = !first.points ? 'Nobody got a point.' : !l.winners.length ? `It ended level, with ${plural(first.points, 'point')} each.`
     : l.level > l.winners.length ? `${l.level} players shared first place with ${plural(first.points, 'point')}.` : l.table.length < 2 ? `${names} got ${plural(first.points, 'point')}.`
@@ -1400,9 +1444,9 @@ async function result(code) {
   return () => {
     page.innerHTML = hero(safe(l.name), `<strong class="ended">${line}</strong><br>Final result, straight from Comeboard. Players can’t change it.`, `<div class="row"><a class="button" href="#/${me ? 'new' : 'signup'}">Think you can do better? Play</a></div>`)
       + `<div class="wide"><div class="wrap split league"><aside class="stack"><section class="card"><h2>Final table</h2>
-          <div class="grid"><table><thead><tr><th>#</th><th>Player</th><th>PTS</th><th>EXT</th><th>DIF</th><th>WIN</th><th>WRG</th></tr></thead><tbody>
-          ${l.table.map((p) => `<tr><td><span class="place${l.winners.includes(p.username) ? ' m1' : ''}">${p.spot}</span></td><td><span class="with-face">${face(p.username)}${safe(p.username)}</span></td><td>${p.points}</td><td>${p.exact}</td><td>${p.difference}</td><td>${p.winner}</td><td>${p.wrong}</td></tr>`).join('')}</tbody></table></div>
-          ${key}</section></aside>
+          <div class="grid"><table><thead><tr><th>#</th><th>Player</th><th>PTS</th><th>EXT</th><th>DIF</th><th>WIN</th><th>${off ? 'OFF' : 'WRG'}</th></tr></thead><tbody>
+          ${l.table.map((p) => `<tr><td><span class="place${l.winners.includes(p.username) ? ' m1' : ''}">${p.spot}</span></td><td><span class="with-face">${face(p.username)}${safe(p.username)}</span></td><td>${p.points}</td><td>${p.exact}</td><td>${p.difference}</td><td>${p.winner}</td><td>${off ? p.off : p.wrong}</td></tr>`).join('')}</tbody></table></div>
+          ${keyFor({ off, wrong: !off })}</section></aside>
         <section class="stack"><h2>${l.winners.length ? `What ${names} predicted` : 'Matches'}</h2>
           ${l.matches.map((m, i) => drawMatch({ ...m, id: '', open: false, mine: null, others: m.picks }, l.table, `${code}/${i}`, true)).join('')}</section></div></div>`;
   };
@@ -1475,10 +1519,10 @@ async function league(id, view) {
           <form class="card stack join-rule" id="limit"><h2>${full ? 'Your league is full' : `${data.table.length} of ${data.most} players are in`}</h2>${limitBox(data.most)}<div><button class="quiet">Save the number</button></div></form>` : ''}
         <aside class="stack">${treats(data)}${money(data)}${duel && !hasResults ? '' : `<section class="card"><h2>${title}</h2>
           ${grid(data.table, medalsIn(data.format))}
-          ${key}
+          ${keyFor(columns(data.table))}
           ${levelNote(data.table, data.over)}
           ${data.live ? LIVE_NOTE : ''}
-          <p class="soft">${ties(duel ? 'duel' : data.amounts ? data.format : '')}</p></section>`}
+          <p class="soft">${ties(duel ? 'duel' : data.amounts ? data.format : '', data.closest)}</p></section>`}
           ${canInvite && full ? `<section class="card"><h2>This league is full</h2><p>All ${data.most} places are taken, so nobody else can join.${data.owner ? ' To invite more people, choose a higher number of players.' : ''}</p></section>` : ''}
           ${canInvite && !full ? `<section class="invite"><h2>${duel ? 'Send the challenge' : 'Invite your friends'}</h2><output>${safe(data.code)}</output>
             <div class="row"><a class="button" href="https://wa.me/?text=${encodeURIComponent(message)}" target="_blank" rel="noopener">Share on WhatsApp</a>

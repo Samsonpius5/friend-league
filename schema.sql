@@ -163,6 +163,9 @@ CREATE TABLE IF NOT EXISTS league_rules (
   format TEXT NOT NULL
 );
 
+-- Leagues and one-on-ones where the closest scores settle a tie. Older ones have no row and keep the rules they started with.
+CREATE TABLE IF NOT EXISTS closest_leagues (league_id INTEGER PRIMARY KEY REFERENCES leagues(id));
+
 -- Phones and computers that asked for reminders. The address comes from Google, Apple, Mozilla or Microsoft.
 CREATE TABLE IF NOT EXISTS devices (
   endpoint TEXT PRIMARY KEY,

@@ -11,7 +11,7 @@ Free to play: no money is involved.
 | Right winner only | 1 | 5-0 |
 | Wrong result | 0 | 0-1 |
 
-A draw with the wrong score (1-1 when it ends 2-2) earns 3. If players have the same points, the most exact scores goes first, then the most right goal differences, then the most right winners. The numbers in a table are always 1, 2, 3, 4, 5: players who are equal on everything stand A to Z, but still share the place, the money and the trophy (`rank` in `src/scoring.js`). A table says “Ongoing table” until its last match ends, then “Final table”. A missed match counts as wrong.
+A draw with the wrong score (1-1 when it ends 2-2) earns 3. If players have the same points, the most exact scores goes first, then the most right goal differences, then the most right winners. If those are equal too, the closest scores win: the fewest goals off over all the matches, where a missed match is 10 off (`MOST_OFF`). Leagues made before that rule keep the old one (`closest_leagues`). The numbers in a table are always 1, 2, 3, 4, 5: players who are equal on everything stand A to Z, but still share the place, the money and the trophy (`rank` in `src/scoring.js`). A table says “Ongoing table” until its last match ends, then “Final table”. A missed match counts as wrong.
 Players can add a score until kick-off, and change a saved one until 30 minutes before it (`EDIT_STOP` in `src/app.js`). Cup games count the 90-minute score.
 
 ## Start it
@@ -48,7 +48,8 @@ Save the file, restart the site and refresh the page. After changing rules, type
 
 Never share the `.env` file. Git is set to leave it out.
 
-People pick matches by country, then competition. The list is `COMPETITIONS` at the top of `src/matches.js`.
+A league needs 5 to 30 matches (`MIN_MATCHES` and `MAX_MATCHES` in `src/app.js`, `FEWEST` and `MOST_PICKS` in `public/app.js`). A one-on-one can be a single match.
+People pick matches by date, country and competition. The list is `COMPETITIONS` at the top of `src/matches.js`.
 All 12 competitions of football-data.org's free plan are in it. OpenLigaDB adds the lower German leagues, German cups and women's league, the Europa League, Conference League and Nations League.
 Badges come with the matches. `src/teams.js` holds the names and badges for OpenLigaDB's teams.
 The FA Cup, Carabao Cup, Spanish, Italian and French cups, and the Turkish league, need a paid plan or another provider.
