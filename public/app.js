@@ -652,8 +652,8 @@ const fanSays = (picture, alt, words) => `<div class="fan-says"><img src="/oziba
 
 // The signature line with Ozibaba beside it. Someone who is logged in hears their own name first. Long names get smaller letters, so they never reach his hand.
 // M and W are wide letters, so they count for more.
-const nameSize = (name) => { const long = name.length + (name.match(/[mw]/gi) ?? []).length * .6; return long > 24 ? ' mini' : long > 13 ? ' tiny' : long > 9 ? ' small' : ''; };
-const front = (details, name = '') => `<section class="hero front${name ? ' mine' : ''}"><div class="wrap"><h1>${name ? `<span class="name${nameSize(name)}">${safe(name)},</span> ` : ''}${safe(name ? headline[0].toLowerCase() + headline.slice(1) : headline).split(/(?<=sure|,) /).map((line) => `<span>${line}</span>`).join(' ')}</h1>${host}
+const nameSize = (name) => { const long = name.length + (name.match(/[mw]/gi) ?? []).length * .6; return long > 24 ? ' long-3' : long > 13 ? ' long-2' : long > 9 ? ' long-1' : ''; };
+const front = (details, name = '') => `<section class="hero front${name ? ' mine' : ''}"><div class="wrap"><h1>${name ? `<span class="called${nameSize(name)}"><b>${safe(name)}<i>,</i></b></span> ` : ''}${safe(name ? headline[0].toLowerCase() + headline.slice(1) : headline).split(/(?<=sure|,) /).map((line) => `<span>${line}</span>`).join(' ')}</h1>${host}
       <div class="details">${details}</div></div></section>`;
 
 async function landing() {

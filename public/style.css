@@ -89,7 +89,12 @@ header { background: var(--top); color: #fff; display: flex; justify-content: sp
   .details .row { margin-top: 22px; }
 }
 @media (max-width: 350px) { .details .row { flex-wrap: nowrap; gap: 10px; } .details .button { flex: 1; padding-inline: 8px; font-size: 15px; white-space: nowrap; } }
-.front .name.small { font-size: .74em; line-height: 1.1; } .front .name.tiny { font-size: .46em; line-height: 1.3; } .front .name.mini { font-size: .34em; line-height: 1.5; }
+/* The name of whoever is logged in, on a leaning tag like the back of a shirt. The comma is only for screen readers. */
+.front .called { margin-bottom: .16em; }
+.called b { display: inline-block; position: relative; margin-left: .11em; isolation: isolate; padding: .1em .26em .1em .2em; font-size: .92em; line-height: 1; color: var(--night); }
+.called b::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #fff; border-radius: .12em; transform: skewX(-10deg); }
+.called i { position: absolute; opacity: 0; }
+.called.long-1 b { font-size: .7em; } .called.long-2 b { font-size: .45em; } .called.long-3 b { font-size: .33em; }
 .mine .details { padding-block: 18px 40px; } .mine .lead a { color: var(--yellow); white-space: nowrap; }
 @media (max-width: 720px) { .mine .details { padding-block: 18px 28px; } .mine .details .row { margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .mine .details .button { padding-inline: 8px; white-space: nowrap; } .mine .details .button:first-child { grid-column: 1 / -1; } .mine .host { margin-top: 16px; } }
 /* Ozibaba leaning in at the top of Start a League. Only his upper half shows, above the form. */
