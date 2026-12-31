@@ -650,13 +650,17 @@ const host = `<picture class="host"><source media="(max-width: 720px)" type="ima
 // Ozibaba saying one short line. Never next to prediction boxes or tables.
 const fanSays = (picture, alt, words) => `<div class="fan-says"><img src="/ozibaba-${picture}.webp" alt="Ozibaba, ${alt}" width="96" height="96"><p class="shout">${words}</p></div>`;
 
+// The signature line with Ozibaba beside it. Someone who is logged in hears their own name first. Long names get smaller letters, so they never reach his hand.
+// M and W are wide letters, so they count for more.
+const nameSize = (name) => { const long = name.length + (name.match(/[mw]/gi) ?? []).length * .6; return long > 24 ? ' mini' : long > 13 ? ' tiny' : long > 9 ? ' small' : ''; };
+const front = (details, name = '') => `<section class="hero front${name ? ' mine' : ''}"><div class="wrap"><h1>${name ? `<span class="name${nameSize(name)}">${safe(name)},</span> ` : ''}${safe(name ? headline[0].toLowerCase() + headline.slice(1) : headline).split(/(?<=sure|,) /).map((line) => `<span>${line}</span>`).join(' ')}</h1>${host}
+      <div class="details">${details}</div></div></section>`;
+
 async function landing() {
   const [all, champions] = await Promise.all([api('/explore'), api('/champions').catch(() => [])]), open = all.slice(0, 3);
   return () => {
-    const lines = safe(headline).split(/(?<=sure|,) /).map((line) => `<span>${line}</span>`).join(' ');
-    page.innerHTML = `<section class="hero front"><div class="wrap"><h1>${lines}</h1>${host}
-      <div class="details"><p class="lead">${safe(shout)}</p><p>${safe(intro)}</p><div class="row"><a class="button" href="#/new/league">Start a League</a>
-      <a class="button light" href="#/join">Join a League</a></div></div></div></section>`
+    page.innerHTML = front(`<p class="lead">${safe(shout)}</p><p>${safe(intro)}</p><div class="row"><a class="button" href="#/new/league">Start a League</a>
+      <a class="button light" href="#/join">Join a League</a></div>`)
       + `<div class="wide"><div class="wrap blocks">${about}${runTheBoard(champions)}${scoring.replace(points, `<div class="split scored">${points}${example}</div>`)}
         ${open.length ? `<section class="block"><div class="row between"><h2>Open to everyone</h2><a href="#/explore">See all</a></div>
           <ul class="cards">${open.map(openCard).join('')}</ul></section>` : ''}</div></div>`;
@@ -1086,16 +1090,16 @@ async function home() {
     // Every list keeps the order they arrive in: the one you entered last comes first.
     const playing = games.filter(started), coming = games.filter((g) => !started(g));
     const list = (some, empty) => `<section class="block">${some.length ? `<ul class="cards">${some.map(row).join('')}</ul>` : `<div class="card empty"><p>${empty}</p><a class="button quiet" href="#/explore">Find a league</a></div>`}</section>`;
-    page.innerHTML = hero(`How far, ${safe(me[0].toUpperCase() + me.slice(1))}?`, todo ? `You have ${plural(todo, 'match')} left to predict.` : all.length ? 'All your scores are in. You don ready to show yourself?' : DUELS ? 'Start a league, or challenge your friend.' : 'Start a league, or join one.',
-        `<div class="row"><a class="button" href="#/new/league">Start a League</a>${DUELS ? '<a class="button ghost" href="#/new/duel">Challenge your friend</a>' : '<a class="button ghost" href="#/explore">Find a league</a>'}</div>`)
+    page.innerHTML = front(`<p class="lead">${todo ? `You have ${plural(todo, 'match')} left to predict. <a href="#/league/${unfinished[0].id}">Finish now</a>` : all.length ? 'All your scores are in. You don ready to show yourself?' : DUELS ? 'Start a league, or challenge your friend.' : 'Start a league, or join one.'}</p>
+        <div class="row"><a class="button" href="#/new/league">Start a League</a><a class="button light" href="#/join">Join a League</a><a class="button ghost" href="#/explore">Discover Leagues</a>${DUELS ? '<a class="button ghost" href="#/new/duel">Challenge your friend</a>' : ''}</div>`, me[0].toUpperCase() + me.slice(1))
       + `<div class="wide"><div class="wrap blocks" id="home">
+        <div class="stack" id="games"></div>
         ${unfinished.length ? `<section class="card unfinished" role="status"><h2>You haven’t finished your predictions</h2><ul>${unfinished.slice(0, 3).map((g) => `<li><span><strong>${safe(g.name)}</strong>
           <span>${plural(g.todo, 'match')} left${g.time.next ? `, next kick-off in ${until(g.time.next)}` : ''}</span></span><a class="button" href="#/league/${g.id}">Finish now</a></li>`).join('')}</ul>
           ${unfinished.length > 3 ? `<p>And ${unfinished.length - 3} more below, marked in red.</p>` : ''}</section>` : ''}
         ${latest.slice(0, 1).map((n) => `<section class="card row between side"><p><strong>${safe(n.title)}</strong> ${safe(n.text)} ${latest.length > 1 ? `<a href="#/notifications">See all ${latest.length}</a>` : n.league ? `<a href="#/league/${n.league}">Open</a>` : ''}</p><span class="row">${remindButton(n)}<button class="quiet small" data-news="${n.id}">OK</button></span></section>`).join('')}
         ${MONEY ? `<a class="card row between purse side" href="#/wallet"><span class="with-face"><span class="coin">${icon('wallet')}</span><span>Your wallet<span class="soft">Play money</span></span></span><strong data-count="${own.balance}">${naira(own.balance)}</strong></a>` : titlesCard(own)}
         ${nation ? nationalCard(nation) : ''}
-        <div class="stack" id="games"></div>
         ${codeForm(' side')}
         ${admin ? `<a class="card row between purse side" href="#/admin"><span>${ROLES[admin.role]}<span class="soft">Look after the site</span></span><strong>${admin.reports.length ? plural(admin.reports.length, 'report') : 'No reports'}</strong></a>` : ''}
         ${mail && !hasEmail ? '<section class="card row between side"><p><strong>Add your email.</strong> You’ll log in with it, and it’s how you get back in if you forget your password.</p><a class="button" href="#/account">Add my email</a></section>' : ''}

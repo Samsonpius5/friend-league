@@ -89,6 +89,9 @@ header { background: var(--top); color: #fff; display: flex; justify-content: sp
   .details .row { margin-top: 22px; }
 }
 @media (max-width: 350px) { .details .row { flex-wrap: nowrap; gap: 10px; } .details .button { flex: 1; padding-inline: 8px; font-size: 15px; white-space: nowrap; } }
+.front .name.small { font-size: .74em; line-height: 1.1; } .front .name.tiny { font-size: .46em; line-height: 1.3; } .front .name.mini { font-size: .34em; line-height: 1.5; }
+.mine .details { padding-block: 18px 40px; } .mine .lead a { color: var(--yellow); white-space: nowrap; }
+@media (max-width: 720px) { .mine .details { padding-block: 18px 28px; } .mine .details .row { margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .mine .details .button { padding-inline: 8px; white-space: nowrap; } .mine .details .button:first-child { grid-column: 1 / -1; } .mine .host { margin-top: 16px; } }
 /* Ozibaba leaning in at the top of Start a League. Only his upper half shows, above the form. */
 .hosted .wrap { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .cheerer { flex: none; align-self: end; width: 112px; aspect-ratio: 1; overflow: hidden; margin-block: -20px calc(36px - clamp(60px, 8vw, 84px)); }
@@ -570,8 +573,10 @@ header { view-transition-name: top; } #tabs { view-transition-name: menu; } .ope
   .tabbed .hero { padding: 32px 40px; }
   .tabbed .hero h1 { font-size: 48px; }
   .tabbed .hero p { margin-top: 8px; font-size: 17px; max-width: 64ch; }
-  .tabbed .hero .wrap > div:has(> .row):not(:has(> .versus)) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 32px; align-content: center; }
-  .tabbed .hero .wrap > div:not(:has(> .versus)) > .row { grid-area: 1 / 2 / span 2; margin: 0; align-self: center; }
+  .tabbed .hero.front { padding-block: 0; }
+  .tabbed .front h1 { font-size: clamp(48px, 5vw, 62px); margin-top: 32px; } .tabbed .front .wrap { grid-template-columns: minmax(0, 1fr) 270px; } .tabbed .front .host { margin-top: 20px; }
+  .tabbed .hero .wrap > div:has(> .row):not(:has(> .versus), .details) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 32px; align-content: center; }
+  .tabbed .hero .wrap > div:not(:has(> .versus), .details) > .row { grid-area: 1 / 2 / span 2; margin: 0; align-self: center; }
   .tabbed :is(.wrap, .bar.wrap) { max-width: 1240px; }
   .tabbed .wide { padding: 32px 40px 64px; margin-top: 0; }
   .tabbed footer { padding-inline: 40px; }

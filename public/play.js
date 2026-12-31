@@ -174,7 +174,7 @@ function roll() {
 function grass(box) {
   const edge = box.getBoundingClientRect(), words = document.createRange();
   let from = 0, to = edge.width;
-  box.querySelectorAll('h1, p, .row, .versus, .timing, .kind, .example').forEach((x) => {
+  box.querySelectorAll('h1, p, .row, .versus, .timing, .kind, .example, .host, .cheerer').forEach((x) => {
     words.selectNodeContents(x);
     const r = (x.matches('h1, p') ? words : x).getBoundingClientRect();
     if (!r.width) return;
