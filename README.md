@@ -11,7 +11,7 @@ Free to play: no money is involved.
 | Right winner only | 1 | 5-0 |
 | Wrong result | 0 | 0-1 |
 
-A draw with the wrong score (1-1 when it ends 2-2) earns 3. If players have the same points, the most exact scores goes first, then the most right goal differences, then the most right winners. If those are equal too, the closest scores win: the fewest goals off over all the matches, where a missed match is 10 off (`MOST_OFF`). Leagues made before that rule keep the old one (`closest_leagues`). The numbers in a table are always 1, 2, 3, 4, 5: players who are equal on everything stand A to Z, but still share the place, the money and the trophy (`rank` in `src/scoring.js`). A table says “Ongoing table” until its last match ends, then “Final table”. A missed match counts as wrong.
+A draw with the wrong score (1-1 when it ends 2-2) earns 3. If players have the same points, the most exact scores goes first, then the most right goal differences, then the most right winners. If those are equal too, the closest scores win: the fewest goals off over all the matches, where a missed match is 10 off and one match never counts for more than that (`MOST_OFF`), so skipping a match never helps. Leagues made before that rule keep the old one (`closest_leagues`). The numbers in a table are always 1, 2, 3, 4, 5: players who are equal on everything stand A to Z, but still share the place, the money and the trophy (`rank` in `src/scoring.js`). A table says “Ongoing table” until its last match ends, then “Final table”. A missed match counts as wrong.
 Players can add a score until kick-off, and change a saved one until 30 minutes before it (`EDIT_STOP` in `src/app.js`). Cup games count the 90-minute score.
 
 ## Start it

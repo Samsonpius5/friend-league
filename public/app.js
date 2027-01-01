@@ -180,7 +180,7 @@ async function shareCard(data) {
     sizes.forEach((x, n) => { x.canvas.hidden = n !== i; picker.querySelector(`[data-size="${n}"]`).setAttribute('aria-pressed', n === i); });
   }; });
   const canShare = !!navigator.canShare?.({ files: [file] });
-  if (!await ask(winner?.you ? 'You won. Show them.' : data.over ? 'Share the result' : 'Share the table', canShare ? `Send it to WhatsApp or anywhere else.${proof ? ' It goes with a link that shows the final table and the winner’s predictions, so friends can see it’s real. It never shows money.' : ''}` : 'Save the picture, then add it to your WhatsApp chat or Status.',
+  if (!await ask(winner?.you ? 'You won. Show them.' : data.over ? 'Share the result' : 'Share the table', canShare ? `Send it to WhatsApp or anywhere else.${proof ? ' It goes with a link that shows the final table and the winner’s predictions, so friends can see it’s real.' + (MONEY ? ' It never shows money.' : '') : ''}` : 'Save the picture, then add it to your WhatsApp chat or Status.',
     canShare ? 'Share' : 'Save picture', picker)) return;
   if (canShare) {
     try { await navigator.share({ files: [file], text: words }); return; }
@@ -692,10 +692,8 @@ async function drawSample() {
   box.replaceChildren(canvas);
 }
 
-// Ozibaba, the host of the front page. The browser takes only the size it needs: always the small one on phones, to save data.
-const host = `<picture class="host"><source media="(max-width: 720px)" type="image/webp" srcset="/ozibaba-hero-small.webp">
-  <source type="image/webp" srcset="/ozibaba-hero-small.webp 543w, /ozibaba-hero.webp 1086w" sizes="(max-width: 1234px) 44vw, 543px">
-  <img src="/ozibaba-hero.png" width="1086" height="1448" alt="Ozibaba smiles and points at you in his blue Comeboard jersey." fetchpriority="high" decoding="async"></picture>`;
+// Ozibaba, the host of the front page. The browser takes only the size it needs.
+const host = `<picture class="host"><source type="image/webp" srcset="/ozibaba-hero-360.webp 360w, /ozibaba-hero-small.webp 543w, /ozibaba-hero-760.webp 760w, /ozibaba-hero.webp 1086w" sizes="(max-width: 720px) 48vw, (max-width: 1234px) 44vw, 543px"><img src="/ozibaba-hero.png" width="1086" height="1448" alt="Ozibaba smiles and points at you in his blue Comeboard jersey." fetchpriority="high" decoding="async"></picture>`;
 // Ozibaba saying one short line. Never next to prediction boxes or tables.
 const fanSays = (picture, alt, words) => `<div class="fan-says"><img src="/ozibaba-${picture}.webp" alt="Ozibaba, ${alt}" width="96" height="96"><p class="shout">${words}</p></div>`;
 
@@ -705,15 +703,22 @@ const nameSize = (name) => { const long = name.length + (name.match(/[mw]/gi) ??
 const front = (details, name = '') => `<section class="hero front${name ? ' mine' : ''}"><div class="wrap"><h1>${name ? `<span class="called${nameSize(name)}">${safe(name)},</span> ` : ''}${safe(name ? headline[0].toLowerCase() + headline.slice(1) : headline).split(/(?<=sure|,) /).map((line) => `<span>${line}</span>`).join(' ')}</h1>${host}
       <div class="details">${details}</div></div></section>`;
 
+// Someone new already sees the top of this page (start.js puts it there), so only the rest is added below it.
+const landingNews = () => Promise.all([api('/explore'), api('/champions').catch(() => [])]);
+let early;
 async function landing() {
-  const [all, champions] = await Promise.all([api('/explore'), api('/champions').catch(() => [])]), open = all.slice(0, 3);
+  const [all, champions] = await (early ?? landingNews()), open = all.slice(0, 3);
+  early = null;
   return () => {
-    page.innerHTML = front(`<p class="lead">${safe(shout)}</p><p>${safe(intro)}</p><div class="row"><a class="button" href="#/new/league">Start a League</a>
-      <a class="button light" href="#/join">Join a League</a></div>`)
-      + `<div class="wide"><div class="wrap blocks">${about}${runTheBoard(champions)}${scoring.replace(points, `<div class="split scored">${points}${example}</div>`)}
+    const first = page.querySelector('.first'), top = first ? '' : front(`<p class="lead">${safe(shout)}</p><p>${safe(intro)}</p><div class="row"><a class="button" href="#/new/league">Start a League</a>
+      <a class="button light" href="#/join">Join a League</a></div>`);
+    const rest = `<div class="wide"><div class="wrap blocks">${about}${runTheBoard(champions)}${scoring.replace(points, `<div class="split scored">${points}${example}</div>`)}
         ${open.length ? `<section class="block"><div class="row between"><h2>Open to everyone</h2><a href="#/explore">See all</a></div>
           <ul class="cards">${open.map(openCard).join('')}</ul></section>` : ''}</div></div>`;
-    drawSample();
+    if (first) { first.classList.remove('first'); first.insertAdjacentHTML('afterend', rest); } else page.innerHTML = top + rest;
+    // The example card takes work to draw, so it waits until someone is close to it. Its space is already kept.
+    const near = new IntersectionObserver(([x]) => { if (x.isIntersecting) { near.disconnect(); drawSample(); } }, { rootMargin: '500px' });
+    near.observe($('#sample'));
   };
 }
 
@@ -1036,6 +1041,7 @@ const lockRule = (time, stake, count) => `<section class="card"><p>${Date.now() 
 async function look(code) {
   const l = await api('/invite/' + encodeURIComponent(code)), duel = isDuel(l), amount = l.amounts?.[0];
   if (l.joined && me) return () => location.replace('#/league/' + l.id); // so Back doesn’t bounce here again
+  if (duel && !DUELS && !l.joined) return chooseLeague;
   if (!l.fixtures.length || (duel && l.closed)) throw new Error(l.closed);
   const upcoming = l.fixtures.filter((m) => m.kickoff > Date.now());
   const time = { first: l.fixtures[0].kickoff, end: l.fixtures.at(-1).kickoff, next: upcoming[0]?.kickoff, loose: l.fixtures.find((m) => m.status === 'SCHEDULED')?.kickoff };
@@ -1324,6 +1330,14 @@ async function player(name) {
 }
 
 // Only opens for the person named as SITE_OWNER in .env.
+// Where old one-on-one links and invites lead now. It is drawn in place, so Back still works.
+function chooseLeague() {
+  saveInvite(''); saveNext('');
+  page.innerHTML = hero('Choose Your League', 'Comeboard now runs free leagues. Start one with friends or join a league.') + `<div class="wide"><div class="wrap ways">
+    <article class="way way-league"><h2>Start a League</h2><p>Pick the matches, share one link and let everyone predict.</p><a class="button light" href="#/new/league">Start a League</a></article>
+    <article class="way way-duel"><h2>Join a League</h2><p>Use the code your friend sent you, or find a public league.</p><a class="button dark" href="#/join">Join a League</a></article></div></div>`;
+}
+
 function choose() {
   page.innerHTML = hero('What are you starting?', '') + `<div class="wide"><div class="wrap ways">
     <article class="way way-league"><h2>League</h2><p>For a group. Up to 100 players and one table.</p><a class="button light" href="#/new/league">Start a League</a></article>
@@ -1872,7 +1886,8 @@ async function show(moved = false) {
   const mine = ++visit, opening = !ready;
   const [, name = '', id, extra] = location.hash.split('/');
   const now = depth();
-  let how = opening ? 'fade' : !moved ? '' : now > lastDepth ? 'in' : now < lastDepth ? 'out' : 'fade';
+  const first = opening && !!page.querySelector('.first');
+  let how = first ? '' : opening ? 'fade' : !moved ? '' : now > lastDepth ? 'in' : now < lastDepth ? 'out' : 'fade';
   lastDepth = now;
   drawNav();
   const slow = how && setTimeout(() => {
@@ -1882,6 +1897,7 @@ async function show(moved = false) {
     how = 'fade';
   }, opening ? 700 : 300);
   try {
+    if (first) { early = landingNews(); early.catch(() => {}); }
     if (opening) { await begin(); drawNav(); }
     countVisit(name, id);
     checkBell();
@@ -1892,6 +1908,7 @@ async function show(moved = false) {
     } else if (name === 'join') draw = joinPage;
     else if (name === 'result' && id) draw = await result(decodeURIComponent(id));
     else if (name === 'explore') { if (!me) saveNext(''); draw = await explore(); }
+    else if (name === 'new' && id === 'duel' && !DUELS) draw = chooseLeague; // old links, before anyone is asked to log in
     else if (name === 'top') { if (!me) saveNext('/top'); draw = await national(id); }
     else if (name === 'dashboard' || name === 'admin' || name === 'reports') {
       if (name !== 'dashboard') return location.replace('#/dashboard/reports');

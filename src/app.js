@@ -504,7 +504,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       if (!league) throw new Problem('No league has that code. Check it with your friend.', 404);
       const { id: number, ended, banned, deleted, ...shown } = league, duel = league.kind === 'duel', taken = duel && league.members > 1;
       const matches = await matchesOf(number), started = matches[0].kickoff <= clock();
-      const closed = league.joined ? null : deleted ? 'This one was deleted.' : ended ? (duel ? `This ${bet} was called off or is over.` : 'This league is over.')
+      const closed = league.joined ? null : duel && !duels ? 'One-on-one is off for now. Start or join a league instead.' : deleted ? 'This one was deleted.' : ended ? (duel ? `This ${bet} was called off or is over.` : 'This league is over.')
         : banned ? 'The owner removed you, so you can\u2019t join this one.'
           : taken ? `Someone has already accepted this ${bet}. Ask your friend to start a new one with you.`
             : isOver(matches) ? 'This league is over.'
@@ -766,6 +766,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         throw new Problem('The owner removed you, so you can\u2019t join this one.', 403);
       }
       const duel = league.kind === 'duel';
+      if (duel && !duels) throw new Problem('One-on-one is off for now. Start or join a league instead.');
       if (duel && await db.get(`SELECT 1 FROM league_matches x JOIN matches m ON m.id = x.match_id
         WHERE x.league_id = ? AND m.kickoff <= ?`, league.id, clock())) {
         throw new Problem('This challenge has already started, so nobody can accept it now.');

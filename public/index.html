@@ -23,15 +23,25 @@
 <link rel="preload" href="/fonts/barlow-condensed-bold-italic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/dm-sans-regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/dm-sans-bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/start.js" as="script">
 <link rel="stylesheet" href="/style.css">
+<link rel="modulepreload" href="/words.js">
+<link rel="modulepreload" href="/play.js">
+<link rel="modulepreload" href="/game.js">
+<link rel="modulepreload" href="/card.js">
+<link rel="modulepreload" href="/password.js">
 <script src="/app.js" type="module"></script>
 </head>
 <body>
 <header>
-  <a class="brand" href="#/"><img class="logo-wide" src="/logo-wide.svg" alt="Comeboard" width="203" height="26"><img class="logo-tall" src="/logo.svg" alt="Comeboard" width="160" height="80"><img class="logo-small" src="/logo-symbol.svg" alt="Comeboard" width="78" height="40"></a>
+  <a class="brand" href="#/"><img class="logo-wide" src="/logo-wide.svg" alt="Comeboard" width="203" height="26"><img class="logo-tall" src="/logo.svg" alt="Comeboard" width="160" height="80"><img class="logo-small" src="/logo-word.svg" alt="Comeboard" width="482" height="64"></a>
   <nav id="nav" aria-label="Main"></nav>
 </header>
 <main id="page" tabindex="-1"><div class="opening"><img src="/logo.svg" alt="Comeboard" width="256" height="128"><noscript>Please turn on JavaScript to use Comeboard.</noscript></div></main>
+<template id="first-page"><section class="hero front first"><div class="wrap"><h1><span>If e sure</span> <span>for you,</span> <span>come board!</span></h1><picture class="host"><source type="image/webp" srcset="/ozibaba-hero-360.webp 360w, /ozibaba-hero-small.webp 543w, /ozibaba-hero-760.webp 760w, /ozibaba-hero.webp 1086w" sizes="(max-width: 720px) 48vw, (max-width: 1234px) 44vw, 543px"><img src="/ozibaba-hero.png" width="1086" height="1448" alt="Ozibaba smiles and points at you in his blue Comeboard jersey." fetchpriority="high" decoding="async"></picture>
+  <div class="details"><p class="lead">Everybody sabi ball for group chat. Make we see who sabi am pass.</p><p>Turn your football group chat into a league. Predict scores, climb the table and let everybody know who sabi ball pass. Completely free.</p><div class="row"><a class="button" href="#/new/league">Start a League</a>
+    <a class="button light" href="#/join">Join a League</a></div></div></div></section></template>
+<script src="/start.js"></script>
 <footer id="footer"></footer>
 <nav id="tabs" aria-label="Quick menu"></nav>
 <div id="notice" role="status" aria-live="polite"></div>

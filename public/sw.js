@@ -2,8 +2,8 @@
 
 // The site's own files, with a fingerprint of each one. scripts/stamp.js writes the fingerprints. Nothing about a player is kept here.
 const FILES = {
-  '/': 'f4ce91ac0fb0327f', '/style.css': 'f76894dd3f67b3fc', '/app.js': '8931c2c1f8f80098', '/words.js': 'c0338addba3fdad9', '/game.js': 'd015bd631143fcef', '/play.js': '6e76eec8caa3164a', '/card.js': '445f0d8afe9df0cc', '/password.js': '79500b3dd30eee5b',
-  '/manifest.json': '663de207c6b98caf', '/logo-wide.svg': '1607bda248bb68cf', '/logo-symbol.svg': 'ccf97f50ca3f0e3d', '/fonts/barlow-condensed-bold.woff2': '785c420c896bdf91', '/fonts/barlow-condensed-bold-italic.woff2': '2c9331da16038635', '/fonts/dm-sans-regular.woff2': 'de6d7edb27175c67',
+  '/': 'db0d107ccf041fda', '/style.css': '2091511a284da0c8', '/app.js': 'b5fb0976a38ab464', '/words.js': '6966aac9984e6877', '/game.js': 'd015bd631143fcef', '/play.js': '6e76eec8caa3164a', '/card.js': '445f0d8afe9df0cc', '/password.js': '79500b3dd30eee5b',
+  '/manifest.json': '663de207c6b98caf', '/logo-wide.svg': '1607bda248bb68cf', '/start.js': '03b2fdc5bd81ec5f', '/logo-word.svg': 'cb186513104a0100', '/logo-symbol.svg': 'ccf97f50ca3f0e3d', '/fonts/barlow-condensed-bold.woff2': '785c420c896bdf91', '/fonts/barlow-condensed-bold-italic.woff2': '2c9331da16038635', '/fonts/dm-sans-regular.woff2': 'de6d7edb27175c67',
   '/fonts/dm-sans-bold.woff2': '03cc6dcae019b442', '/fonts/dm-mono-regular.woff2': 'a6ae6eed82e693ae', '/logo.svg': '027189d3aec3a794', '/icon.svg': '783f05e925877577', '/pitch.svg': 'd4e7481c85f91f9c', '/icon-180.png': '45a1dea6a9563dc4', '/icon-512.png': 'df3673b032e07f2a',
 };
 const COPY = 'site-' + Object.values(FILES).join('');

@@ -42,14 +42,16 @@ h2 { font-size: 24px; font-weight: 700; }
 h3 { font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
 a { color: var(--link); }
 :focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; box-shadow: 0 0 0 2px var(--night); }
+/* The footer starts below the first screen, so it never jumps while a page loads. */
+#page { min-height: calc(100vh - 64px); }
 #page:focus { outline: 0; box-shadow: none; }
 
 /* Top bar and phone menu */
 header { background: var(--top); color: #fff; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px max(16px, 4vw); position: sticky; top: 0; z-index: 4; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; letter-spacing: -.02em; text-decoration: none; min-height: 44px; color: #fff; white-space: nowrap; }
-/* The wide logo wherever it fits, and only the score marks beside Log in and Sign up on a small phone. */
+/* The wide logo wherever it fits (200px and the space around it), and the name alone beside Log in and Sign up on a small phone. */
 .logo-tall, .logo-small { display: none; }
-@media (max-width: 439px) { body:not(.tabbed) #nav:not(:empty) { flex: none; } body:not(.tabbed):has(#nav a) .logo-wide { display: none; } body:not(.tabbed):has(#nav a) .logo-small { display: block; } }
+@media (max-width: 411px) { body:not(.tabbed) #nav:not(:empty) { flex: none; } body:not(.tabbed) .logo-wide { display: none; } body:not(.tabbed) .logo-small { display: block; width: clamp(112px, calc(100vw - 205px), 150px); height: auto; flex: none; } }
 #nav { white-space: nowrap; display: flex; align-items: center; gap: 4px; }
 #nav a:not(.button) { color: #d5defb; text-decoration: none; font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 12px; }
 #nav a:not(.button):hover, #nav a[aria-current] { background: #ffffff1c; color: #fff; }

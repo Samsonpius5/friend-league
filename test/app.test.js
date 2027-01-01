@@ -13,7 +13,7 @@ import { giveTrophies } from '../src/trophies.js';
 import { choose, fridayOf, runNational } from '../src/national.js';
 import { levelOf } from '../src/levels.js';
 import { createSignIn } from '../src/signin.js';
-import { aboutMoney, about, dares, DUELS, intro, MONEY, payouts, rules, tieGuide, ties } from '../public/words.js';
+import { aboutMoney, about, dares, DUELS, headline, intro, shout, MONEY, payouts, rules, tieGuide, ties } from '../public/words.js';
 import { payWinners, returnStakes } from '../src/wallet.js';
 
 const s = (a, b, c, d) => score({ home: a, away: b }, { home: c, away: d });
@@ -84,7 +84,8 @@ test('same points: the page, the wallet and the trophies all follow exact scores
 function site(options = {}) {
   const db = openDatabase(':memory:');
   let now = Date.UTC(2027, 0, 1);
-  const app = createApp({ db, clock: () => now, fewest: 1, money: true, duels: true, deskLogin: false, ...options }); // most tests need only a match or two, and many check the play money and one-on-ones that are hidden now
+  const open = (more) => createApp({ db, clock: () => now, fewest: 1, money: true, duels: true, deskLogin: false, ...options, ...more });
+  let app = open(); // most tests need only a match or two, and many check the play money and one-on-ones that are hidden now
   const player = () => {
     const jar = {};
     return async (method, path, body, type = 'application/json') => {
@@ -100,7 +101,7 @@ function site(options = {}) {
       return { status: r.status, ...(await r.json().then((data) => ({ data }))) };
     };
   };
-  return { db, player, forward: (ms) => { now += ms; } };
+  return { db, player, forward: (ms) => { now += ms; }, switchDuelsOff: () => { app = open({ duels: false }); } };
 }
 
 async function twoPlayers() {
@@ -1107,6 +1108,35 @@ test('with one-on-one switched off, only leagues can be made', async () => {
   const matches = [(await ada('GET', '/matches')).data[0].id];
   assert.match((await ada('POST', '/leagues', { kind: 'duel', name: 'Old page', amounts: [500], matches })).data.error, /off for now/);
   assert.equal((await ada('POST', '/leagues', { name: 'League', matches })).status, 200);
+
+  // An invite from before it was switched off can't be accepted any more, but whoever is in it keeps it.
+  const old = site({ duels: true, money: undefined }), host = old.player(), friend = old.player();
+  await host('POST', '/signup', { username: 'Host', key: 'a'.repeat(64) });
+  await friend('POST', '/signup', { username: 'Friend', key: 'a'.repeat(64) });
+  const { id } = (await host('POST', '/leagues', { kind: 'duel', name: 'Old one', matches: [(await host('GET', '/matches')).data[0].id] })).data;
+  const { code } = (await host('GET', `/leagues/${id}`)).data;
+  old.switchDuelsOff();
+  assert.match((await friend('GET', '/invite/' + code)).data.closed, /off for now/);
+  assert.deepEqual((await friend('GET', '/invite/' + code)).data.players, [], 'and it shows nobody');
+  assert.match((await friend('POST', '/join', { code })).data.error, /off for now/);
+  assert.equal((await host('GET', `/leagues/${id}`)).status, 200, 'the record stays');
+});
+
+test('the front page in index.html says the same as the rest of the site', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8'), app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const first = html.slice(html.indexOf('<template id="first-page">'), html.indexOf('</template>')), plain = first.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  for (const words of [headline, shout, intro, 'Start a League Join a League']) assert.ok(plain.includes(words), words);
+  const picture = /<picture class="host">.*?<\/picture>/s;
+  assert.equal(first.match(picture)[0], app.match(picture)[0], 'the same picture, so it is downloaded once');
+});
+
+test('one match is never more than 10 off, so skipping one never helps', () => {
+  assert.equal(MOST_OFF - near({ home: 6, away: 0 }, { home: 0, away: 6 }), 10, 'not 12: see README');
+  assert.equal(MOST_OFF - near({ home: 0, away: 0 }, { home: 0, away: 0 }), 0);
+  for (let a = 0; a <= 12; a++) for (let b = 0; b <= 12; b++) for (let c = 0; c <= 12; c++) {
+    assert.ok(near({ home: a, away: b }, { home: c, away: 0 }) >= 0 && score({ home: a, away: b }, { home: c, away: 0 }) >= 0);
+  }
 });
 
 test('the tie guide says what the scoring really does', () => {

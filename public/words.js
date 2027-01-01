@@ -9,8 +9,9 @@ export const DUELS = false;
 // The site's own address, for pictures and links that people share.
 export const ADDRESS = 'comeboardng.com';
 export const headline = 'If e sure for you, come board!'; // the signature line. It never changes
+// The front page also stands in index.html, so it shows at once. Change these three lines there too; npm test checks it.
 export const shout = 'Everybody sabi ball for group chat. Make we see who sabi am pass.';
-export const intro = 'Predict football scores with your friends, climb the league table and earn bragging rights. It’s free.';
+export const intro = 'Turn your football group chat into a league. Predict scores, climb the table and let everybody know who sabi ball pass. Completely free.';
 export const afterSignup = 'Once you’re in, you can start or join a league, predict scores and climb the table. It’s free.';
 
 export const about = `<section class="block"><h2>Choose Your ${DUELS ? 'Challenge' : 'League'}</h2>
