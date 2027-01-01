@@ -127,7 +127,8 @@ Players can report a league or another player. Three reports from different peop
 
 Until this is done, the site never asks for an email. Once it is on, people can add one when they sign up or on their Account page.
 It is always optional. They prove it with a six-digit code, and a wrong one is never saved. Everyone logs in with their username.
-Players with an email get a reminder about 3 hours before kick-off if they still have matches to predict, at most one a day,
+Players with an email get one only if they still have matches to predict: for their own leagues 3 hours before kick-off, at most once a week,
+and for the National League, if they play it, at 7 in the evening the day before and again 3 hours before kick-off. They also get one when a league ends,
 and up to 200 a day for the whole site. They can stop them from any reminder or on their Account page.
 
 1. Make a free account at https://www.brevo.com (300 emails a day).

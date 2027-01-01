@@ -1,7 +1,7 @@
 // The job that runs every minute: fetch scores, send reminders, pay winners in play money, give out trophies and run the National League.
 import { matchesOn, syncLater, syncMatches, syncOpenScores, syncRound } from './matches.js';
 import { countPoints, runNational } from './national.js';
-import { sendMailReminders } from './mail-reminders.js';
+import { sendMailReminders, sendResults } from './mail-reminders.js';
 import { sendNews } from './news.js';
 import { sendReminders } from './push.js';
 import { giveTrophies } from './trophies.js';
@@ -23,6 +23,7 @@ export async function tick(db, key, minute, now = Date.now(), get = fetch, { mai
   const buzzed = await sendReminders(db, now, get);
   // Emails wait for a minute without phone reminders, to stay inside Cloudflare's free limits.
   if (!buzzed) try { await sendMailReminders(db, mail, address, now); } catch (error) { console.error('Could not send reminder emails:', error.message); }
+  if (minute % 5 === 1) try { await sendResults(db, mail, address, now); } catch (error) { console.error('Could not send the league results:', error.message); }
   try { await sendNews(db, now, get); } catch (error) { console.error('Could not send the notices:', error.message); }
   try { await payWinners(db, now); if (!MONEY) await returnStakes(db, now); } catch (error) { console.error('Could not pay the winners:', error.message); }
   if (minute % 5 === 0) {

@@ -872,7 +872,7 @@ function emailCode(ask, recovery) {
     await api('/email/confirm', { ...ask, code });
     saveAsk(null);
     await enter();
-    notice('Your email is saved. We’ll remind you before kick-off.');
+    notice('Your email is saved.');
   }, other: () => emailAgain(ask.email, recovery), skip });
 }
 function emailAgain(email, recovery) {
@@ -986,13 +986,13 @@ function forgot(email = '') {
   });
 }
 
-// From the link at the bottom of a reminder email. It needs a tap, because some inboxes open every link by themselves.
+// From the link at the bottom of an email. It needs a tap, because some inboxes open every link by themselves.
 function stopEmails(token) {
-  page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>Stop reminder emails?</h1><p>We’ll stop emailing you before kick-off. Your account and your leagues stay the same.</p>
+  page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>Stop these emails?</h1><p>We’ll stop the match reminders and league results. Your account and your leagues stay the same.</p>
     <button id="stop">Stop the emails</button><a href="#/">Keep them</a></section></div>`;
   $('#stop').onclick = (e) => attempt(e.target, async () => {
     await api('/stop', { token });
-    page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>Reminder emails are off</h1><p>Changed your mind? Turn them on again on your Account page.</p><a class="button" href="#/">Go to Comeboard</a></section></div>`;
+    page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>Emails are off</h1><p>Changed your mind? Turn them on again on your Account page.</p><a class="button" href="#/">Go to Comeboard</a></section></div>`;
   });
 }
 
@@ -1061,7 +1061,7 @@ async function myAccount() {
           : canRemind ? '<button id="remind-on">Turn on reminders</button>' : ''}</section>
       ${data.email || mail ? `<section class="card stack"><h2>Email and password</h2>
         <p>${data.email ? `Your email is <strong>${safe(data.email)}</strong>. Only you can see it. You log in with your username, ${safe(me)}.` : EMAIL_WHY}</p>
-        ${data.email && mail ? `<p>${data.mailed ? 'Reminder emails are on. You get one about 3 hours before kick-off, only when you still have matches to predict.' : 'Reminder emails are off.'}</p><button class="quiet" id="mail-reminders">${data.mailed ? 'Turn off reminder emails' : 'Turn on reminder emails'}</button>` : ''}
+        ${data.email && mail ? `<p>${data.mailed ? 'Emails are on. We write only when you still have matches to predict: once a week at most for your leagues, and the evening before and again 3 hours before the National League if you play it. We also tell you when a league ends.' : 'Emails about matches and leagues are off. A code you ask for still comes.'}</p><button class="quiet" id="mail-reminders">${data.mailed ? 'Turn off these emails' : 'Turn on emails'}</button>` : ''}
         ${mail ? `<details${data.email ? '' : ' open'}><summary>${data.email ? 'Change my email' : 'Add my email'}</summary><form id="add-email" class="stack">
           <label>${data.email ? 'New email' : 'Email'}<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
           ${data.hasPassword ? `<label>Your password${secret('name="password" autocomplete="current-password" required', 'Your password')}</label>` : ''}<button>Email me a code</button></form></details>
@@ -1093,7 +1093,7 @@ async function myAccount() {
     if ($('#password')) $('#password').onclick = () => { forgot(data.email); window.scrollTo(0, 0); };
     if ($('#recovery')) onSubmit('#recovery', async (form) => showCode((await api('/recovery', data.hasPassword ? { key: await passwordKey(me, form.password) } : {})).recovery));
     const press = (selector, action) => { if ($(selector)) $(selector).onclick = (e) => attempt(e.target, action); };
-    press('#mail-reminders', async () => { await api('/mail-reminders', { on: !data.mailed }); await show(); notice(data.mailed ? 'Reminder emails are off.' : 'Reminder emails are on.'); });
+    press('#mail-reminders', async () => { await api('/mail-reminders', { on: !data.mailed }); await show(); notice(data.mailed ? 'Emails are off.' : 'Emails are on.'); });
     press('#remind-on', async () => { await remindersOn(); await show(); });
     press('#remind-off', async () => { await remindersOff(); await show(); notice('Reminders are off.'); });
     press('#remind-test', async () => { await api('/push/test', { endpoint: reminding.endpoint }); notice('Sent. It should appear in a few seconds.'); });

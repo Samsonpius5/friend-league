@@ -390,3 +390,6 @@ CREATE TABLE IF NOT EXISTS staff (
 CREATE TABLE IF NOT EXISTS desk_keys (user_id INTEGER PRIMARY KEY REFERENCES users(id), password TEXT NOT NULL);
 -- Who gets reminder emails. token is in the link that stops them; last is when the newest one was sent.
 CREATE TABLE IF NOT EXISTS mail_on (user_id INTEGER PRIMARY KEY REFERENCES users(id), token TEXT NOT NULL UNIQUE, last INTEGER NOT NULL);
+-- The emails each player got, and when. kind: 'leagues' (their own), 'eve' (the evening before the National League), 'national' (the same day),
+-- 'ended:ID' for a league that is over, and 'results' for the last day such an email went.
+CREATE TABLE IF NOT EXISTS mail_told (user_id INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL, time INTEGER NOT NULL, PRIMARY KEY (user_id, kind)) WITHOUT ROWID;

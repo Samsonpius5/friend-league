@@ -276,7 +276,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
   async function closeAccount(user) {
     const email = await emailOf(user.id);
     await db.batch([
-      ...['sessions', 'identities', 'emails', 'recovery', 'devices', 'reminded', 'admins', 'desks', 'staff', 'desk_keys', 'mail_on'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]),
+      ...['sessions', 'identities', 'emails', 'recovery', 'devices', 'reminded', 'admins', 'desks', 'staff', 'desk_keys', 'mail_on', 'mail_told'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]),
       ...['front_names', 'national_points', 'national_scores', 'national_picks', 'national_finishes', 'national_before'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]), // a public list, so they leave it
       ['DELETE FROM email_codes WHERE email = ?', email],
       ['DELETE FROM email_sends WHERE email = ?', email],

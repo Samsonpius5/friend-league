@@ -6,7 +6,7 @@ import { openDatabase } from '../src/db.js';
 import { LOCK, sendNews } from '../src/news.js';
 import { allBadges, readMatch, syncMatches, syncOpenScores } from '../src/matches.js';
 import { createMail } from '../src/email.js';
-import { sendMailReminders } from '../src/mail-reminders.js';
+import { sendMailReminders, sendResults } from '../src/mail-reminders.js';
 import { isPushAddress, sendReminders } from '../src/push.js';
 import { tick } from '../src/tick.js';
 import worker from '../src/worker.js';
@@ -559,20 +559,23 @@ test('reminder emails go once, only to players with something left, and stop fro
   assert.equal(await sendMailReminders(web.db, null, 'https://site', soon), 0, 'off until there is an email service');
   assert.equal(await send(soon), 1, 'not Tobi, who finished, or Kemi, who gave no email');
   assert.equal(letters[0].to, 'ada@mail.com');
-  assert.match(letters[0].subject, /^You have \d match(es)? to predict$/);
+  assert.match(letters[0].subject, /^Ada, you still have \d match(es)? to predict$/);
   assert.equal(letters[0].button.url, `https://site/#/league/${id}/finish`);
-  assert.ok(letters[0].lines.some((line) => line.startsWith('Lagos <Boys>: ')));
+  assert.ok(letters[0].facts.some((line) => line.startsWith('Lagos <Boys>: ')));
   assert.equal(await send(soon + 60_000), 0, 'only once');
 
   const token = letters[0].stop.split('/').at(-1);
+  const again = async () => { await web.db.run('UPDATE mail_on SET last = 0'); await web.db.run('DELETE FROM mail_told'); };
   await web.db.run('UPDATE mail_on SET last = 0');
+  assert.equal(await send(soon), 0, 'one a week for their own leagues');
+  await again();
   assert.equal(await send(soon, async () => { throw new Error('offline'); }), 0);
   assert.equal(await send(soon + 60_000), 0, 'a failed one is not sent again and again');
   await web.player()('POST', '/stop', { token: 'wrong' });
   assert.equal((await a('GET', '/account')).data.mailed, true);
   await web.player()('POST', '/stop', { token });
   assert.equal((await a('GET', '/account')).data.mailed, false, 'stops without logging in');
-  await web.db.run('UPDATE mail_on SET last = 0');
+  await again();
   assert.equal(await send(soon), 0);
   await a('POST', '/mail-reminders', { on: true });
   await web.db.run("INSERT INTO email_sends SELECT '', 'reminder', ? FROM (WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200) SELECT i FROM n)", soon);
@@ -586,6 +589,116 @@ test('reminder emails go once, only to players with something left, and stop fro
   assert.ok(sent.htmlContent.includes('Lagos &lt;Boys&gt;') && !sent.htmlContent.includes('<Boys>'), 'a league name cannot put code in an email');
   assert.ok(sent.textContent.includes('Stop these emails: https://site/#/stop/' + token));
   assert.equal(sent.headers['List-Unsubscribe'], `<https://site/#/stop/${token}>`);
+});
+
+test('National League emails: the evening before, 3 hours before, and none once it is done', async () => {
+  const web = mailSite(), H = 3_600_000, D = 24 * H, friday = Date.UTC(2027, 0, 8), ids = {};
+  for (const [n, k] of [['Ada', A], ['Tobi', B], ['Kemi', C], ['Bola', A], ['Dayo', B]]) {
+    web.forward(60_000);
+    await web.join(n.toLowerCase() + '@mail.com', n, k);
+    ids[n] = (await web.db.get('SELECT id FROM users WHERE username = ?', n)).id;
+  }
+  const add = (id, kick) => web.db.run("INSERT INTO matches VALUES (?, 'Premier League', ?, ?, ?, 'TIMED', NULL, NULL, 0)", id, 'H' + id, 'A' + id, kick);
+  const pick = async (n, ...list) => { for (const m of list) await web.db.run('INSERT INTO national_picks VALUES (?, ?, 1, 0, 1) ON CONFLICT DO NOTHING', ids[n], m); };
+  await web.db.run('DELETE FROM matches');
+  for (let i = 0; i < 5; i++) await add('old' + i, friday - 7 * D + (15 + i) * H);
+  for (let i = 0; i < 5; i++) await add('w' + i, friday + D + (11 + i * 2) * H + H / 2); // Saturday, from 12:30 in Nigeria
+  await runNational(web.db, friday - 8 * D);
+  await runNational(web.db, friday - D);
+  assert.equal((await web.db.get('SELECT COUNT(*) n FROM national_matches')).n, 10);
+  for (const n of ['Ada', 'Tobi', 'Kemi', 'Dayo']) await pick(n, 'old0'); // Bola never played it, so it stays up to Bola
+  await pick('Kemi', 'w0', 'w1', 'w2', 'w3', 'w4');
+  await pick('Ada', 'w0');
+  const letters = [], at = async (time) => { letters.length = 0; await sendMailReminders(web.db, async (x) => { letters.push(x); }, 'https://site', time); return letters.map((x) => x.to.split('@')[0]).sort(); };
+  const evening = friday + 18 * H; // Friday 19:00 in Nigeria
+  assert.deepEqual(await at(evening - 60_000), [], 'not before 7 in the evening');
+  assert.deepEqual(await at(evening - D), [], 'not two days before');
+  assert.deepEqual(await at(evening), ['ada', 'dayo', 'tobi'], 'Kemi finished and Bola does not play it');
+  const first = Object.fromEntries(letters.map((x) => [x.to, x]));
+  assert.equal(first['ada@mail.com'].subject, 'Ada, National League is tomorrow: 4 matches left');
+  assert.equal(first['tobi@mail.com'].subject, 'Tobi, National League is tomorrow: 5 matches left');
+  assert.deepEqual(first['tobi@mail.com'].facts, ['First kick-off: 12:30 tomorrow, Nigerian time', 'National League: 5 matches left']);
+  assert.equal(first['tobi@mail.com'].button.url, 'https://site/#/top/finish');
+  assert.equal(first['tobi@mail.com'].lines[0], 'How far, Tobi? You never predict National League o, you dey dull o!');
+  assert.equal(first['ada@mail.com'].lines[0], 'How far, Ada? You never finish your National League o!', 'Ada did some');
+  assert.deepEqual(await at(evening + 60_000), [], 'only once');
+  await pick('Dayo', 'w0', 'w1', 'w2', 'w3', 'w4');
+  const morning = friday + D + 8.5 * H; // 3 hours before the first one
+  assert.deepEqual(await at(morning - 60_000), []);
+  assert.deepEqual(await at(morning), ['tobi'], 'Dayo finished after the first email, and Ada has the first match');
+  assert.equal(letters[0].subject, 'Tobi, you still have 5 National League matches to predict');
+  assert.deepEqual(await at(friday + D + 10.5 * H), ['ada'], '3 hours before the first match Ada is missing');
+  for (let t = morning + 60_000; t < friday + 3 * D; t += H) assert.deepEqual((await at(t)).filter((n) => n === 'tobi'), [], 'never a third one');
+});
+
+test('the National League and their own leagues make one email when both are close', async () => {
+  const web = mailSite(), H = 3_600_000, D = 24 * H, friday = Date.UTC(2027, 0, 8), a = await web.join('ada@mail.com', 'Ada', A);
+  const id = (await web.db.get("SELECT id FROM users WHERE username = 'Ada'")).id;
+  await web.db.run('DELETE FROM matches');
+  const add = (m, kick) => web.db.run("INSERT INTO matches VALUES (?, 'Premier League', ?, ?, ?, 'TIMED', NULL, NULL, 0)", m, 'H' + m, 'A' + m, kick);
+  for (let i = 0; i < 5; i++) await add('old' + i, friday - 7 * D + (15 + i) * H);
+  for (let i = 0; i < 5; i++) await add('w' + i, friday + D + (12 + i) * H);
+  await runNational(web.db, friday - 8 * D);
+  await runNational(web.db, friday - D);
+  await web.db.run("INSERT INTO national_picks VALUES (?, 'old0', 1, 0, 1)", id);
+  await add('own1', friday + D + 13 * H);
+  await add('own2', friday + 4 * D);
+  await web.db.run("INSERT INTO leagues (id, name, code, owner_id, created) VALUES (70, 'Lagos Boys', 'ABCDEF', ?, 1)", id);
+  for (const m of ['own1', 'own2']) await web.db.run('INSERT INTO league_matches (league_id, match_id) VALUES (70, ?)', m);
+  await web.db.run('INSERT INTO members (league_id, user_id, joined) VALUES (70, ?, 1)', id);
+  const letters = [];
+  for (let t = friday - D; t < friday + 5 * D; t += H / 2) await sendMailReminders(web.db, async (x) => { letters.push([t, x]); }, 'https://site', t);
+  assert.deepEqual(letters.map(([t]) => (t - friday) / H), [18, 33], 'the evening before and 3 hours before, and no separate one for the league');
+  assert.deepEqual(letters[0][1].facts.slice(1), ['National League: 5 matches left', 'Lagos Boys: 2 matches left']);
+  assert.equal(letters[1][1].subject, 'Ada, you still have 7 matches to predict');
+  assert.equal((await a('GET', '/account')).data.mailed, true);
+});
+
+test('one email when a league has ended, in the daytime, with the right place and winner', async () => {
+  const web = mailSite(), H = 3_600_000, D = 24 * H, day = Date.UTC(2027, 0, 11), ids = {};
+  const a = await web.join('ada@mail.com', 'Ada', A);
+  web.forward(60_000);
+  await web.join('tobi@mail.com', 'Tobi', B);
+  await web.player()('POST', '/signup', { username: 'Kemi', key: C });
+  for (const u of await web.db.all('SELECT id, username FROM users')) ids[u.username] = u.id;
+  await web.db.run('DELETE FROM matches');
+  for (const m of ['x1', 'x2', 'y1', 'z1']) await web.db.run("INSERT INTO matches VALUES (?, 'Premier League', ?, ?, ?, 'TIMED', NULL, NULL, 0)", m, 'H' + m, 'A' + m, day + 18 * H);
+  const league = async (id, name, matches, people) => {
+    await web.db.run('INSERT INTO leagues (id, name, code, owner_id, created) VALUES (?, ?, ?, ?, 1)', id, name, 'CODE' + id, ids.Ada);
+    await web.db.run('INSERT INTO closest_leagues VALUES (?)', id);
+    for (const m of matches) await web.db.run('INSERT INTO league_matches (league_id, match_id) VALUES (?, ?)', id, m);
+    for (const p of people) await web.db.run('INSERT INTO members (league_id, user_id, joined) VALUES (?, ?, 1)', id, ids[p]);
+  };
+  await league(80, 'Lagos Boys', ['x1', 'x2'], ['Ada', 'Tobi', 'Kemi']);
+  await league(81, 'Just me', ['z1'], ['Ada']);
+  const say = (l, n, m, h, w) => web.db.run('INSERT INTO predictions (league_id, user_id, match_id, home, away, created) VALUES (?, ?, ?, ?, ?, 1)', l, ids[n], m, h, w);
+  await say(80, 'Ada', 'x1', 2, 0); await say(80, 'Ada', 'x2', 1, 0); await say(80, 'Kemi', 'x1', 1, 0); // Tobi never predicted
+  const over = (...list) => web.db.run(`UPDATE matches SET status = 'FINISHED', home_score = 2, away_score = 0 WHERE id IN (${list.map((m) => `'${m}'`)})`);
+  const letters = [], at = async (time) => { letters.length = 0; await sendResults(web.db, async (x) => { letters.push(x); }, 'https://site', time); return Object.fromEntries(letters.map((x) => [x.to.split('@')[0], x])); };
+  await over('x1', 'z1');
+  assert.deepEqual(await at(day + 20 * H), {}, 'one match is still to come');
+  await over('x2');
+  assert.deepEqual(await at(day + 22 * H), {}, 'never at night');
+  const sent = await at(day + D + 7 * H); // 8 in the morning in Nigeria
+  assert.deepEqual(Object.keys(sent).sort(), ['ada', 'tobi'], 'Kemi has no email');
+
+  assert.deepEqual((await a('GET', '/leagues/80')).data.table.map((p) => [p.username, p.points]), [['Ada', 6], ['Kemi', 1], ['Tobi', 0]], 'the same as the league table');
+  assert.equal(sent.ada.subject, 'Ada, you won “Lagos Boys”!');
+  assert.deepEqual(sent.ada.facts, ['You came 1st out of 3, with 6 points']);
+  assert.equal(sent.tobi.subject, '“Lagos Boys” has ended: you came 3rd');
+  assert.deepEqual(sent.tobi.facts, ['You came 3rd out of 3, with 0 points', 'Winner: Ada, with 6 points']);
+  assert.equal(sent.tobi.button.url, 'https://site/#/league/80/table');
+  assert.deepEqual(await at(day + D + 7 * H + 60_000), {}, 'only once');
+
+  await league(82, 'One', ['y1'], ['Ada', 'Tobi']);
+  await league(83, 'Two', ['y1'], ['Ada', 'Tobi']);
+  await say(82, 'Tobi', 'y1', 2, 0); await say(83, 'Ada', 'y1', 3, 1); await say(83, 'Tobi', 'y1', 3, 1);
+  await over('y1');
+  assert.deepEqual(await at(day + D + 10 * H), {}, 'no second one on the same day');
+  const both = await at(day + 2 * D + 7 * H);
+  assert.equal(both.tobi.subject, 'Tobi, 2 of your leagues have ended');
+  assert.deepEqual(both.tobi.facts, ['One: you won!', 'Two: you shared 1st place out of 2. Winners: Ada and Tobi']);
+  assert.deepEqual(await at(day + 9 * D), {});
 });
 
 test('Google, Facebook and Apple with emails', async () => {
