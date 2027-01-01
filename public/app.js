@@ -1085,17 +1085,24 @@ function ending(l) {
 }
 const dateOf = (time) => new Date(time).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 const oldName = (l) => (l.oldName ? `<p class="soft">New name. It was “${safe(l.oldName)}”.</p>` : '');
-const endedCard = (l) => `<li><a class="card game" href="#/league/${l.id}"><div class="game-top"><span class="by">${isDuel(l) ? 'One-on-one' : 'League'}</span><span class="soft">Ended ${dateOf(l.ended)}</span></div>
-  <div><h3>${safe(l.name)}</h3>${oldName(l)}</div><p class="ending">${ending(l)}</p>
-  ${stats([['Players', l.players], ['Matches', l.matches], ...(!MONEY ? [['Points', l.points], ['Exact', l.exact]] : l.money ? [['Play money', `<span class="${l.money > 0 ? 'credit' : 'debit'}">${l.money > 0 ? '+' : '−'}${naira(Math.abs(l.money))}</span>`]] : [])])}
-  <span class="see">See scores and table</span></a></li>`;
+// Where they finished, as a medal. Nobody gets one for playing alone, or when nobody got a point.
+function medal(l) {
+  if (l.players < 2 || !l.winners[0].points) return '';
+  if (l.level === l.players) return '<span class="medal even"><b>Level</b></span>';
+  return `<span class="medal${l.spot < 4 ? ` m${l.spot}` : ''}">${l.spot === 1 ? icon('cup') : ''}<b>${nth(l.spot)}</b><span>place</span></span>`;
+}
+const endedCard = (l) => `<li><a class="card game ended-card" href="#/league/${l.id}"><div class="ended-top"><div><p class="ended-when">${isDuel(l) ? 'One-on-one' : 'League'}<span>Ended ${dateOf(l.ended)}</span></p>
+    <h3>${safe(l.name)}</h3>${oldName(l)}</div>${medal(l)}</div>
+  <div class="ended-body"><p class="ending">${ending(l)}</p>
+  <dl class="ended-nums">${[['Players', l.players], ['Matches', l.matches], ...(!MONEY ? [['Points', l.points], ['Exact', l.exact]] : l.money ? [['Play money', `<span class="${l.money > 0 ? 'credit' : 'debit'}">${l.money > 0 ? '+' : '−'}${naira(Math.abs(l.money))}</span>`]] : [])].map(([name, n]) => `<div><dt>${name}</dt><dd>${n}</dd></div>`).join('')}</dl>
+  <span class="see">See scores and table</span></div></a></li>`;
 
 // Every league and one-on-one that has ended.
 async function history() {
   const [first, mine] = await Promise.all([api('/history'), MONEY ? null : api('/titles?best=1')]);
   return () => {
-    page.innerHTML = hero('My Record', 'Everything you played that has ended. Tap one to see every score, prediction and the final table.')
-      + `<div class="wide"><div class="wrap stack">${mine && first.length ? `<section class="card"><ul class="tiles three">${[[mine.titles, 'Titles'], DUELS ? [mine.duels, 'One-on-one wins'] : [mine.played, 'Leagues played'], [mine.best, 'Best points total']].map(([n, text]) => `<li><b>${n}</b><span>${text}</span></li>`).join('')}</ul></section>` : ''}${first.length ? '<ul class="cards" id="ended"></ul><button class="quiet" id="older" hidden>Show older</button>'
+    page.innerHTML = hero('My Record', 'Everything you played that has ended. Tap one to see every score, prediction and the final table.', mine && first.length ? `<ul class="totals">${[[mine.titles, 'Titles'], DUELS ? [mine.duels, 'One-on-one wins'] : [mine.played, 'Leagues played'], [mine.best, 'Best points total']].map(([n, text]) => `<li><b>${n}</b><span>${text}</span></li>`).join('')}</ul>` : '')
+      + `<div class="wide"><div class="wrap stack">${first.length ? '<ul class="cards" id="ended"></ul><button class="quiet" id="older" hidden>Show older</button>'
         : '<div class="card empty"><h2>Nothing has ended yet</h2><p>When all the matches in a league are over, it moves here and stays here.</p><a class="button" href="#/">Go to my leagues</a></div>'}</div></div>`;
     if (!first.length) return;
     let shown = 0;

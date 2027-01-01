@@ -288,6 +288,22 @@ footer .sign { font: italic 700 28px/1 var(--loud); color: var(--yellow); margin
 .stats dt { font-size: 14px; color: var(--soft); } .stats dd { margin: 2px 0 0; font-weight: 700; font-size: 17px; } .stats dd span { font-size: inherit; }
 .game-end { display: flex; gap: 8px; align-items: center; } .game-end .button { flex: 1; }
 a.game { transition: transform .15s; }
+/* My Record: a pitch on top with the name and the medal, and the score numbers under it. */
+#ended { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }
+.ended-card { padding: 0; gap: 0; overflow: hidden; }
+.ended-top { position: relative; overflow: hidden; flex: 1 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 20px 20px 22px; background: var(--pitch); color: #fff; }
+.ended-top::before { content: ""; position: absolute; right: -34px; top: 50%; width: 170px; height: 170px; margin-top: -85px; border: 2px solid #ffffff24; border-radius: 50%; }
+.ended-top > * { position: relative; }
+.game .ended-when { font-size: 14px; font-weight: 700; } .ended-when span { display: block; font-weight: 400; color: #d5defb; }
+.ended-card h3 { margin-top: 10px; font: italic 700 34px/1 var(--loud); letter-spacing: 0; } .ended-top .soft { margin-top: 6px; color: #d5defb; }
+.medal { flex: none; display: grid; place-content: center; justify-items: center; width: 88px; height: 88px; border-radius: 50%; background: #ffffff; color: #00056f; box-shadow: 0 0 0 5px #ffffff3d; font-size: 13px; font-weight: 700; line-height: 1.1; }
+.medal b { font: 700 32px/1 var(--loud); } .medal .icon { width: 20px; height: 20px; } .medal.m1 { background: var(--yellow); } .medal.m2 { background: #cbd5e8; } .medal.m3 { background: #e9a06b; } .medal.even b { font-size: 26px; }
+.ended-body { display: grid; gap: 16px; padding: 18px 20px 20px; } .ended-body .see::after { content: " \2192"; }
+.ended-nums { margin: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; text-align: center; }
+.ended-nums > div { display: flex; flex-direction: column-reverse; gap: 2px; padding: 10px 2px; border-radius: 14px; background: var(--tint); } .ended-nums dt { font-size: 13px; color: var(--soft); } .ended-nums dd { color: var(--ink); margin: 0; font: 700 32px/1 var(--loud); }
+@media (max-width: 999px) { .hero:has(.totals) + .wide { margin-top: 20px; } .hero:has(.totals) { padding-bottom: 28px; } }
+.totals { list-style: none; margin: 20px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; max-width: 620px; }
+.totals li { display: grid; align-content: start; gap: 4px; padding: 14px 12px; border-radius: 18px; background: #ffffff1f; color: #fff; font-size: 14px; line-height: 1.25; } .totals b { font: 700 44px/1 var(--loud); } .totals li:first-child b { color: var(--yellow); }
 a.game:hover { transform: translateY(-3px); }
 .timing { display: flex; align-items: center; gap: 12px; }
 .timing .icon { flex: none; width: 24px; height: 24px; }
