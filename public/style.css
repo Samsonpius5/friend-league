@@ -558,6 +558,8 @@ header { view-transition-name: top; } #tabs { view-transition-name: menu; } .ope
 
 /* KICK-ABOUT, the little game */
 .game-card { width: 100%; max-width: 720px; margin-inline: auto; }
+.game-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.leave-game { flex: none; display: grid; place-items: center; width: 48px; height: 48px; min-height: 0; margin: -6px -6px -6px 0; padding: 0; border-radius: 50%; background: var(--tint); color: var(--ink); } .leave-game .icon { width: 24px; height: 24px; stroke-width: 2.5; }
 .kickabout { display: grid; gap: 10px; touch-action: none; user-select: none; -webkit-user-select: none; } .kickabout > p { text-align: center; }
 .tally { display: flex; justify-content: space-between; font-weight: 700; } .tally b { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; margin-left: 4px; }
 .pitch { position: relative; border-radius: 20px; overflow: clip; } .pitch canvas { display: block; width: 100%; height: clamp(250px, 42vh, 460px); -webkit-touch-callout: none; cursor: crosshair; }

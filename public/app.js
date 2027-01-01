@@ -1876,10 +1876,14 @@ window.addEventListener('online', () => {
   $('#retry').textContent = 'Leave the game';
   notice('You’re back online. Finish your game first if you like.');
 });
-function gamePage() {
-  page.innerHTML = `<div class="stage"><section class="card stack game-card"><h1>Kick-about</h1>${gameBox}</section></div>`;
+// The X goes back to the page the game was opened from. Someone who opened the game's own link goes to Home instead.
+function gamePage(moved) {
+  if (!window.history.state) window.history.replaceState({ back: moved }, '');
+  page.innerHTML = `<div class="stage"><section class="card stack game-card"><div class="game-head"><h1>Kick-about</h1><button type="button" class="leave-game" id="leave-game" aria-label="Close the game and go back">${icon('close')}</button></div>${gameBox}</section></div>`;
+  $('#leave-game').onclick = () => { if (window.history.state?.back) window.history.back(); else go('/'); };
   startGame(page);
 }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#confirm').open) $('#leave-game')?.click(); });
 
 async function begin() {
   [{ username: me, samples, signIn, role, mail, hasEmail }, badges] = await Promise.all([api('/me'), api('/badges').catch(() => ({}))]);
@@ -1920,7 +1924,7 @@ async function show(moved = false) {
     else if (name === 'dashboard' || name === 'admin' || name === 'reports') {
       if (name !== 'dashboard') return location.replace('#/dashboard/reports');
       draw = await dashboard(id);
-    } else if (name === 'play') draw = gamePage;
+    } else if (name === 'play') draw = () => gamePage(moved);
     else if (name === 'signin-failed') throw new Error(`Signing in didn’t finish. Try again, or use your ${mail ? 'email' : 'username'} and password.`);
     else if (name === 'signin-exists') throw new Error('You already have an account with that email. Log in to it first, then connect this one on your Account page.');
     else if (name === 'forgot') draw = mail && id !== 'code' ? () => forgot() : useRecoveryCode;
