@@ -60,7 +60,8 @@ export async function sendMailReminders(db, mail, address, now = Date.now()) {
   between(now, EVENING) ? 1 : 0, now - QUIET.eve, now - QUIET.national, tomorrow, after, room);
   if (!people.length) return 0;
   const ids = people.map((p) => p.id), list = ids.map(() => '?');
-  const missing = await db.all(`SELECT me.user_id id, l.id league, l.name, COUNT(*) n, MIN(m.kickoff) first
+  const missing = await db.all(`SELECT me.user_id id, l.id league, l.name, COUNT(*) n, MIN(m.kickoff) first,
+      (SELECT COUNT(*) FROM predictions p WHERE p.league_id = l.id AND p.user_id = me.user_id) done
     FROM members me JOIN leagues l ON l.id = me.league_id JOIN league_matches x ON x.league_id = l.id JOIN matches m ON m.id = x.match_id
     WHERE me.user_id IN (${list}) AND m.kickoff > ? AND m.kickoff <= ? AND m.status IN ('TIMED','SCHEDULED')
       AND NOT EXISTS (SELECT 1 FROM predictions p WHERE p.league_id = l.id AND p.user_id = me.user_id AND p.match_id = m.id)
@@ -77,7 +78,8 @@ export async function sendMailReminders(db, mail, address, now = Date.now()) {
     const big = p.national ? weekends.find((w) => w.id === p.id) : null, mine = p.leagues ? missing.filter((l) => l.id === p.id) : [];
     const all = [...(big ? [big] : []), ...mine]; // the National League stands first
     if (!all.length) continue; // they predicted in the meantime
-    const first = Math.min(...all.map((l) => l.first)), total = all.reduce((n, l) => n + l.n, 0);
+    const first = Math.min(...all.map((l) => l.first)), total = all.reduce((n, l) => n + l.n, 0), done = all.reduce((n, l) => n + l.done, 0);
+    const started = (n, ...what) => `${p.username}, you don predict ${count(n, ...what)}, but you never predict finish. Wetin dey sup?`;
     const eve = !!big && big.first >= tomorrow && big.first > now + BEFORE; // otherwise it is the last one before the National League
     notes.push(['UPDATE mail_on SET last = ? WHERE user_id = ?', now, p.id], written(now),
       ...(mine.length && p.fresh ? [told(p.id, 'leagues', now)] : []), ...(big ? [told(p.id, eve ? 'eve' : 'national', now)] : []));
@@ -87,10 +89,12 @@ export async function sendMailReminders(db, mail, address, now = Date.now()) {
       facts: [`First kick-off: ${clockOf(first)} ${first >= tomorrow ? 'tomorrow' : 'today'}, Nigerian time`,
         ...all.slice(0, 5).map((l) => `${l.name}: ${count(l.n)} left`),
         ...(all.length > 5 ? [`And ${count(all.length - 5, 'more league', 'more leagues')}`] : [])],
-      lines: eve ? [`How far, ${p.username}? ${big.done ? 'You never finish your National League o!' : 'You never predict National League o, you dey dull o!'}`,
-        `${big.first < after && first >= tomorrow ? 'Tomorrow na National League. ' : ''}Try predict, make you know your ground. Finish am tonight, and I won’t remind you again this weekend.`]
-        : mine.length ? [`How far, ${p.username}? Time dey go, and you never finish your predictions o!`, 'Oya, drop score before kick-off.']
-          : [`How far, ${p.username}? National League don reach, and you never ${big.done ? 'finish' : 'predict'} o!`, 'Oya, drop score before kick-off. Make we see who sabi ball pass!'],
+      lines: eve ? [big.done ? started(big.done, 'National League match', 'National League matches') : `How far, ${p.username}? You never predict National League o, you dey dull o!`,
+        `${big.first < after && first >= tomorrow ? 'Tomorrow na National League. ' : ''}Try ${big.done ? 'complete am' : 'predict'}, make you know your ground. Finish am tonight, and I won’t remind you again this weekend.`]
+        : mine.length ? [done ? started(done) : `${p.username}, you don accept to enter league, but to predict come dey tire you. Wetin dey sup? You dey dull o!`,
+          done ? 'Oya, complete your predictions before kick-off.' : 'Oya, drop score before kick-off.']
+          : [big.done ? started(big.done, 'National League match', 'National League matches') : `How far, ${p.username}? National League don reach, and you never predict o!`,
+            `Oya, ${big.done ? 'complete am' : 'drop score'} before kick-off. Make we see who sabi ball pass!`],
       button: { text: 'Predict now', url: !mine.length ? `${address}/#/top/finish` : all.length === 1 ? `${address}/#/league/${mine[0].league}/finish` : `${address}/#/` },
     }]);
   }

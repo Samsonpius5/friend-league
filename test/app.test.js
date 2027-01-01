@@ -562,6 +562,7 @@ test('reminder emails go once, only to players with something left, and stop fro
   assert.match(letters[0].subject, /^Ada, you still have \d match(es)? to predict$/);
   assert.equal(letters[0].button.url, `https://site/#/league/${id}/finish`);
   assert.ok(letters[0].facts.some((line) => line.startsWith('Lagos <Boys>: ')));
+  assert.match(letters[0].lines[0], /^Ada, you don accept to enter league, but to predict come dey tire you/);
   assert.equal(await send(soon + 60_000), 0, 'only once');
 
   const token = letters[0].stop.split('/').at(-1);
@@ -581,7 +582,9 @@ test('reminder emails go once, only to players with something left, and stop fro
   await web.db.run("INSERT INTO email_sends SELECT '', 'reminder', ? FROM (WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200) SELECT i FROM n)", soon);
   assert.equal(await send(soon), 0, 'codes always have room in the free daily amount');
   await web.db.run('DELETE FROM email_sends');
+  await pick(a, [matches[1]]);
   assert.equal(await send(soon), 1);
+  assert.equal(letters.at(-1).lines[0], 'Ada, you don predict 1 match, but you never predict finish. Wetin dey sup?');
   assert.equal((await c('POST', '/mail-reminders', { on: true })).status, 400, 'an email first');
 
   let sent;
@@ -620,7 +623,7 @@ test('National League emails: the evening before, 3 hours before, and none once 
   assert.deepEqual(first['tobi@mail.com'].facts, ['First kick-off: 12:30 tomorrow, Nigerian time', 'National League: 5 matches left']);
   assert.equal(first['tobi@mail.com'].button.url, 'https://site/#/top/finish');
   assert.equal(first['tobi@mail.com'].lines[0], 'How far, Tobi? You never predict National League o, you dey dull o!');
-  assert.equal(first['ada@mail.com'].lines[0], 'How far, Ada? You never finish your National League o!', 'Ada did some');
+  assert.equal(first['ada@mail.com'].lines[0], 'Ada, you don predict 1 National League match, but you never predict finish. Wetin dey sup?', 'Ada did some');
   assert.deepEqual(await at(evening + 60_000), [], 'only once');
   await pick('Dayo', 'w0', 'w1', 'w2', 'w3', 'w4');
   const morning = friday + D + 8.5 * H; // 3 hours before the first one
