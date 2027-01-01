@@ -3,7 +3,7 @@
 import { passwordKey } from './password.js';
 
 let kit = {}, who = null, days = 28, measure = '', sort = 'new'; // kit: the small helpers from app.js
-export const deskMenu = () => (who?.role && !who.fresh ? [['', 'chart', 'Overview', who.numbers], ['players', 'people', 'Players', who.numbers], ['leagues', 'cup', 'Leagues', who.role === 'owner'],
+export const deskMenu = () => (who?.role ? [['', 'chart', 'Overview', who.numbers], ['players', 'people', 'Players', who.numbers], ['leagues', 'cup', 'Leagues', who.role === 'owner'],
   ['reports', 'flag', 'Reports', true, who.reports], ['admins', 'person', 'Admins', who.role === 'owner']].filter((x) => x[3]) : []);
 
 const FROM = { direct: 'Typed the address', invite: 'League invite', result: 'Shared result', app: 'App on their phone', whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', x: 'X (Twitter)',
@@ -26,7 +26,6 @@ export async function desk(helpers, section = '') {
   kit = helpers;
   who = await kit.api('/desk');
   if (!who.role) return login;
-  if (who.fresh) return choosePassword;
   const menu = deskMenu().map((x) => x[0]);
   if (!menu.includes(section)) section = menu[0];
   return { '': overview, players, leagues, reports, admins }[section]();
@@ -41,24 +40,34 @@ function ready() {
 
 function login() {
   const { $, page, api, secret, onSubmit, show } = kit;
-  page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>Dashboard</h1><p>For the people who run Comeboard. It has its own login, even if you’re already logged in as a player.</p>
+  page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>Dashboard</h1><p>For the people who run Comeboard. Admins, use the password the owner gave you, not the one for your games.</p>
     <form id="desk-in" class="stack"><label>Email or username<input name="username" autocomplete="username" autocapitalize="none" maxlength="254" required></label>
       <label>Password${secret('name="password" autocomplete="current-password" required')}</label><button>Log in</button></form>
-    <p class="row between"><a href="#/">Back to the site</a><a href="#/forgot">Forgot password?</a></p></section></div>`;
+    <p class="row between"><a href="#/">Back to the site</a></p><details><summary>Forgot your password?</summary><p class="soft">Admins, ask the owner for a new one. If you’re the owner, <a href="#/forgot">reset your usual password</a>.</p></details></section></div>`;
   onSubmit('#desk-in', async ({ username, password }) => {
     await api('/desk', { username, key: await passwordKey(username, password) });
     if (location.hash.split('/')[2]) location.hash = '#/dashboard'; else await show();
   });
 }
-function choosePassword() {
-  const { page, api, secret, onSubmit, show, notice, safe } = kit;
-  page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>Choose your password</h1><p>Welcome, <strong>${safe(who.username)}</strong>. Pick a password only you know. The one you were given stops working after this.</p>
-    <form id="desk-new" class="stack"><label>New password${secret('name="password" autocomplete="new-password" minlength="8" required', 'New password')}<span class="soft">At least 8 characters</span></label><button>Save and open</button></form></section></div>`;
-  onSubmit('#desk-new', async ({ password }) => {
-    await api('/desk', { choose: true, key: await passwordKey(who.username, password) });
-    await show();
-    notice('Password saved. You’re in.');
-  });
+// Assigning an admin. Any player can be one, and they get a separate password that only opens the dashboard.
+const NUMBERS = '<label class="pick"><input type="checkbox" name="numbers" checked><span><strong>Can see visitors and players</strong><span class="soft">Leave it off if they only help with reports.</span></span></label>';
+async function givePassword(username, numbers) {
+  const password = newPassword();
+  const { username: name } = await kit.api('/admins', { username, on: true, numbers, key: await passwordKey(username, password) });
+  await kit.show();
+  // Shown once, because only the scrambled password is saved.
+  const text = `Your Comeboard dashboard login\n\nOpen: ${location.origin}/#/dashboard\nUsername: ${name}\nAdmin password: ${password}\n\nThis password only opens the dashboard. Keep using your own password for your games.`;
+  const box = document.createElement('div');
+  box.className = 'stack';
+  box.innerHTML = `<dl class="figures"><div><dt>Username</dt><dd>${kit.safe(name)}</dd></div><div><dt>Admin password</dt><dd class="code">${kit.safe(password)}</dd></div></dl><button type="button" class="quiet">Copy the login</button>`;
+  box.querySelector('button').onclick = () => kit.copy(text, 'Login copied. Send it only to them.');
+  await kit.ask(`${name}’s admin password`, 'Send it to them privately. It only opens the dashboard. You won’t see it again, but you can make a new one any time they forget.', 'I’ve sent it', box, 'Close');
+}
+async function assign(username) {
+  const box = document.createElement('div');
+  box.className = 'assign';
+  box.innerHTML = NUMBERS;
+  if (await kit.ask(`Make ${username} an admin?`, 'They can answer reports and lock or unlock players. We’ll make a separate password for you to give them.', 'Make admin', box)) await givePassword(username, box.querySelector('input').checked);
 }
 
 // Columns for days, weeks or hours. Move over one, tap it, or use the arrow keys to read it. The table below the chart has every number.
@@ -159,9 +168,10 @@ async function players() {
       document.querySelectorAll('[data-sort]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.sort === sort));
       const list = people.filter(SORTS[sort][1]).sort(SORTS[sort][2]);
       $('#roster').innerHTML = list.map((p) => `<li><span class="with-face">${face(p.username)}<span><strong>${safe(p.username)}</strong><span class="soft">Joined ${new Date(p.created).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span></span></span>
-        <span class="did">${p.leagues || p.scores ? `${some(p.leagues, 'league')}, ${some(p.scores, 'score')}<span class="soft">Last played ${ago(p.last)}</span>` : 'Hasn’t played yet'}</span></li>`).join('') || '<li class="soft">Nobody here.</li>';
+        <span class="did">${p.leagues || p.scores ? `${some(p.leagues, 'league')}, ${some(p.scores, 'score')}<span class="soft">Last played ${ago(p.last)}</span>` : 'Hasn’t played yet'}</span><button class="quiet small" data-copy="${safe(p.username)}" aria-label="Copy the username ${safe(p.username)}">Copy username</button></li>`).join('') || '<li class="soft">Nobody here.</li>';
     };
     document.querySelectorAll('[data-sort]').forEach((b) => { b.onclick = () => { sort = b.dataset.sort; draw(); }; });
+    $('#roster').onclick = (e) => { const b = e.target.closest('[data-copy]'); if (b) kit.copy(b.dataset.copy, `${b.dataset.copy} copied.`); };
     draw();
   };
 }
@@ -225,55 +235,37 @@ async function reports() {
 
 async function admins() {
   const list = await kit.api('/admins');
-  const { $, page, api, safe, face, ask, attempt, onSubmit, notice, show, copy, secret } = kit;
-  const NUMBERS = '<label class="pick"><input type="checkbox" name="numbers" checked><span><strong>Can see visitors and players</strong><span class="soft">Leave it off if they only help with reports.</span></span></label>';
-  // Shown once, because only the scrambled password is saved.
-  const handOver = async (username, password) => {
-    const text = `Your Comeboard dashboard login\n\nOpen: ${location.origin}/#/dashboard\nUsername: ${username}\nPassword: ${password}\n\nYou’ll choose your own password the first time.`;
-    const box = document.createElement('div');
-    box.className = 'stack';
-    box.innerHTML = `<dl class="figures"><div><dt>Username</dt><dd>${safe(username)}</dd></div><div><dt>Password</dt><dd class="code">${safe(password)}</dd></div></dl><button type="button" class="quiet">Copy the login</button>`;
-    box.querySelector('button').onclick = () => copy(text, 'Login copied. Send it only to them.');
-    await ask(`${username}’s login is ready`, 'Send it to them privately. You won’t see this password again, and they’ll choose their own the first time.', 'I’ve sent it', box, 'Close');
-  };
+  const { page, api, safe, face, ask, attempt, onSubmit, notice, show } = kit;
   return () => {
     page.innerHTML = top('Admins', 'People who help you run Comeboard. Only you can add or remove them.') + body(`<div class="desk-two">
-      <section class="card stack"><h2>Your admins</h2>${list.length ? `<ul class="roster">${list.map((a) => `<li><span class="with-face">${face(a.username)}<span><strong>${safe(a.username)}</strong><span class="soft">${a.numbers ? 'Sees visitors, players and reports' : 'Sees reports only'}</span><span class="soft">${a.fresh ? 'Hasn’t logged in yet' : a.last ? `Last here ${ago(a.last)}` : 'Uses their player login'}</span></span></span>
-        <span class="row"><button class="quiet small" data-see="${safe(a.username)}" data-on="${a.numbers ? '' : '1'}">${a.numbers ? 'Hide the numbers' : 'Show the numbers'}</button>${a.made ? `<button class="quiet small" data-reset="${safe(a.username)}">New password</button>` : ''}<button class="quiet small" data-remove="${safe(a.username)}" data-made="${a.made ? 1 : ''}">Remove</button></span></li>`).join('')}</ul>` : '<p class="soft">Nobody yet. It’s just you.</p>'}
+      <section class="card stack"><h2>Your admins</h2>${list.length ? `<ul class="roster">${list.map((a) => `<li><span class="with-face">${face(a.username)}<span><strong>${safe(a.username)}</strong><span class="soft">${a.numbers ? 'Sees visitors, players and reports' : 'Sees reports only'}</span><span class="soft">${!a.ready ? 'Needs an admin password' : a.last ? `Last here ${ago(a.last)}` : 'Hasn’t logged in yet'}</span></span></span>
+        <span class="row"><button class="quiet small" data-see="${safe(a.username)}" data-on="${a.numbers ? '' : '1'}">${a.numbers ? 'Hide the numbers' : 'Show the numbers'}</button><button class="quiet small" data-reset="${safe(a.username)}">New password</button><button class="quiet small" data-remove="${safe(a.username)}">Remove</button></span></li>`).join('')}</ul>` : '<p class="soft">Nobody yet. It’s just you.</p>'}
         <p class="soft">Admins can answer reports and lock or unlock players. They can’t lock you, see emails or passwords, delete leagues or add other admins.</p></section>
-      <form id="make" class="card stack"><h2>Create an admin login</h2><p>We make a password for you to give them. They choose their own when they first log in.</p>
-        <label>Username for them<input name="username" autocomplete="off" autocapitalize="none" maxlength="20" pattern="[A-Za-z0-9_]{3,20}" title="3 to 20 letters, numbers or underscores" required></label>${NUMBERS}<button>Create login</button>
-        <details id="existing"><summary>They already play on Comeboard</summary><p class="soft">Type their player username above, then tap this. They use the login they already have.</p><button type="button" class="quiet" id="promote">Make this player an admin</button></details></form></div>`);
+      <section class="card stack"><h2>Assign an admin</h2><p>They need to sign up on Comeboard first. Copy their username from <a href="#/dashboard/players">Players</a>, then search for it here.</p>
+        <form id="make" class="stack"><label>Their exact username<input name="username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="20" required></label><button class="quiet">Search</button></form>
+        <div id="person" class="stack" role="status"></div></section></div>`);
     ready();
-    const form = $('#make');
-    onSubmit('#make', async ({ username, numbers }) => {
-      const password = newPassword(), name = username.trim();
-      await api('/admins', { make: true, username: name, numbers: !!numbers, key: await passwordKey(name, password) });
-      await show();
-      await handOver(name, password);
-    });
-    $('#promote').onclick = (e) => attempt(e.target, async () => {
-      if (!form.reportValidity()) return;
-      const name = form.username.value.trim();
-      if (!await ask(`Make ${name} an admin?`, 'They can answer reports and lock players out. Choose someone you trust. You can remove them any time.', 'Make admin')) return;
-      const added = await api('/admins', { username: name, on: true, numbers: form.numbers.checked });
-      await show();
-      notice(`${added.username} is now an admin.`);
+    // Make admin only shows for the one person who was searched for, and goes away when the name changes.
+    const person = kit.$('#person');
+    kit.$('#make input').oninput = () => { person.innerHTML = ''; };
+    onSubmit('#make', async ({ username }) => {
+      const p = await api('/admins?find=' + encodeURIComponent(username));
+      if (!p) { person.innerHTML = '<p class="soft">Nobody has that username. Check every letter, or ask if they’ve signed up yet.</p>'; return; }
+      const why = p.role === 'owner' ? 'That’s you. You already run the site.' : p.role ? 'Already an admin.' : p.locked ? 'Locked out. Unlock them under Reports first.' : '';
+      person.innerHTML = `<div class="found"><span class="with-face">${face(p.username)}<span><strong>${safe(p.username)}</strong><span class="soft">Joined ${new Date(p.created).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, in ${some(p.leagues, 'league')}</span></span></span>${why ? `<p class="soft">${why}</p>` : '<button type="button">Make admin</button>'}</div>`;
+      const button = person.querySelector('button');
+      if (button) button.onclick = () => attempt(button, () => assign(p.username));
     });
     const each = (name, act) => document.querySelectorAll(`[data-${name}]`).forEach((b) => { b.onclick = () => attempt(b, () => act(b.dataset[name], b)); });
     each('see', async (username, b) => { await api('/admins', { username, on: true, numbers: !!b.dataset.on }); await show(); notice('Saved.'); });
     each('reset', async (username) => {
-      if (!await ask(`Make a new password for ${username}?`, 'Their old one stops working straight away.', 'Make a new one')) return;
-      const password = newPassword();
-      await api('/admins', { reset: true, username, key: await passwordKey(username, password) });
-      await show();
-      await handOver(username, password);
+      if (await ask(`Make a new admin password for ${username}?`, 'The old one stops working straight away. Their own password for playing stays the same.', 'Make a new one')) await givePassword(username);
     });
-    each('remove', async (username, b) => {
-      if (!await ask(`Remove ${username}?`, b.dataset.made ? 'Their login stops working straight away and can’t be brought back. You can always create a new one.' : 'They become an ordinary player again.', 'Remove')) return;
+    each('remove', async (username) => {
+      if (!await ask(`Remove ${username}?`, 'They can’t open the dashboard any more. They keep their account, and can still play.', 'Remove')) return;
       await api('/admins', { username, on: false });
       await show();
-      notice(`${username} was removed.`);
+      notice(`${username} is no longer an admin.`);
     });
   };
 }

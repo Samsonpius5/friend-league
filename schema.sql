@@ -381,8 +381,10 @@ CREATE TABLE IF NOT EXISTS desks (token_hash TEXT PRIMARY KEY, user_id INTEGER N
 -- More about each admin. An admin from before this table existed has no row: they can't see the numbers.
 CREATE TABLE IF NOT EXISTS staff (
   user_id INTEGER PRIMARY KEY REFERENCES users(id),
-  made INTEGER NOT NULL,             -- 1 = the owner made this login for them, 0 = they are a player who was made an admin
-  fresh INTEGER NOT NULL,            -- 1 = they still have to choose their own password
+  made INTEGER NOT NULL,             -- not used any more, always 0
+  fresh INTEGER NOT NULL,            -- not used any more, always 0
   numbers INTEGER NOT NULL,          -- 1 = they can see visitors and players
   last INTEGER                       -- when they last logged in to the dashboard
 );
+-- Each admin's password for the dashboard, scrambled. The owner gives it to them, and it is separate from their player password.
+CREATE TABLE IF NOT EXISTS desk_keys (user_id INTEGER PRIMARY KEY REFERENCES users(id), password TEXT NOT NULL);

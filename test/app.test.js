@@ -1504,7 +1504,7 @@ test('the site owner can choose admins, and admins have limits', async () => {
   const [boss, helper, second, rude] = await Promise.all(['Boss', 'Helper', 'Second', 'Rude'].map(async (username) => {
     const who = web.player(); await who('POST', '/signup', { username, key }); return who;
   }));
-  const make = (who, username, on = true) => who('POST', '/admins', { username, on });
+  const make = (who, username, on = true) => who('POST', '/admins', { username, on, key });
   assert.equal((await make(helper, 'Helper')).status, 404, 'nobody can promote themselves');
   assert.equal((await make(web.player(), 'Helper')).status, 404);
   assert.equal((await make(boss, 'Nobody')).status, 400);
@@ -1644,7 +1644,7 @@ test('the home page knows what is playing and what is coming up', async () => {
 test('a league can be deleted until 30 minutes before, then only by the site owner, who can bring it back', async () => {
   const web = site({ siteOwner: 'boss' }), key = 'a'.repeat(64), p = {}, { db } = web;
   for (const n of ['boss', 'Ada', 'Tobi', 'Helper']) { p[n] = web.player(); await p[n]('POST', '/signup', { username: n, key }); }
-  await p.boss('POST', '/admins', { username: 'Helper', on: true });
+  await p.boss('POST', '/admins', { username: 'Helper', on: true, key: 'a'.repeat(64) });
   const matches = (await p.Ada('GET', '/matches')).data.slice(0, 2), first = Math.min(...matches.map((m) => m.kickoff));
   const make = async (name) => {
     const { id } = (await p.Ada('POST', '/leagues', { name, public: true, format: 'winner', amounts: [1000], matches: matches.map((m) => m.id) })).data;
@@ -2072,41 +2072,55 @@ test('the dashboard has its own login, and the owner makes logins for admins', a
   assert.equal((await boss('POST', '/desk', { username: 'Boss', key })).status, 200);
   for (const path of closed) assert.equal((await boss('GET', path)).status, 200, path);
 
-  const make = { make: true, username: 'Helper', key: given, numbers: false };
+  // They sign up like everyone else first, and then the owner assigns them.
+  const make = { username: 'Helper', on: true, key: given, numbers: false };
+  assert.match((await boss('POST', '/admins', make)).data.error, /sign up on Comeboard first/);
+  await help('POST', '/signup', { username: 'Helper', key });
+  assert.equal((await help('GET', '/me')).data.role, null, 'no dashboard button for a player');
   assert.equal((await rude('POST', '/admins', make)).status, 401);
+  assert.equal((await rude('GET', '/admins?find=Helper')).status, 401);
+  assert.equal((await boss('GET', '/admins?find=Help')).data, null, 'only the whole name finds someone');
+  const found = (await boss('GET', '/admins?find=helper')).data;
+  assert.deepEqual([found.username, found.role, found.locked, 'password' in found], ['Helper', null, false, false]);
+  assert.equal((await boss('POST', '/admins', { ...make, key: undefined })).status, 400, 'an admin always gets a password');
   assert.equal((await boss('POST', '/admins', make)).status, 200);
-  assert.equal((await boss('POST', '/admins', make)).status, 400, 'the name is taken');
-  await help('POST', '/desk', { username: 'Helper', key: given });
-  assert.deepEqual((await help('GET', '/desk')).data, { username: 'Helper', role: 'admin', fresh: true, numbers: false, reports: 0 });
-  assert.equal((await help('GET', '/reports')).status, 403, 'they choose their own password first');
-  assert.equal((await help('POST', '/desk', { choose: true, key: given })).status, 400, 'a different one');
-  assert.equal((await help('POST', '/desk', { choose: true, key: own })).status, 200);
+  assert.equal((await help('GET', '/me')).data.role, 'admin', 'now they see the button');
+  assert.equal((await rude('GET', '/me')).data.role, null, 'and nobody else does');
+
+  // Two passwords: one to play, one for the dashboard. Neither opens the other.
+  assert.equal((await help('GET', '/reports')).status, 401, 'being logged in as a player is not enough');
+  assert.equal((await help('POST', '/desk', { username: 'Helper', key })).status, 401, 'their player password does not open the dashboard');
+  assert.equal((await web.player()('POST', '/login', { username: 'Helper', key: given })).status, 401, 'and the admin password does not open their account');
+  assert.equal((await help('POST', '/desk', { username: 'helper', key: given })).status, 200);
+  assert.deepEqual((await help('GET', '/desk')).data, { username: 'Helper', role: 'admin', numbers: false, reports: 0 });
   assert.equal((await help('GET', '/reports')).status, 200);
-  assert.equal((await web.player()('POST', '/desk', { username: 'Helper', key: given })).status, 401, 'the one they were given is gone');
   assert.equal((await help('GET', '/insights')).status, 404, 'no numbers unless the owner says so');
-  for (const [method, path, body] of [['GET', '/admins'], ['GET', '/all-leagues'], ['POST', '/admins', { ...make, username: 'Friend' }], ['POST', '/admins', { username: 'Helper', on: true, numbers: true }]]) {
+  for (const [method, path, body] of [['GET', '/admins'], ['GET', '/all-leagues'], ['POST', '/admins', { ...make, username: 'Rude' }], ['POST', '/admins', { username: 'Helper', on: true, numbers: true }]]) {
     assert.equal((await help(method, path, body)).status, 404, `an admin cannot ${method} ${path}`);
   }
   await boss('POST', '/admins', { username: 'Helper', on: true, numbers: true });
   const seen = (await help('GET', '/insights')).data;
-  assert.equal(seen.funnel.accounts, 2, 'a login made for helping is not a player');
+  assert.equal(seen.funnel.accounts, 3);
   assert.ok(!JSON.stringify(seen).includes('@') && !/password/.test(Object.keys(seen.people[0]).join()));
 
-  await boss('POST', '/admins', { reset: true, username: 'Helper', key: given });
-  assert.equal((await help('GET', '/reports')).status, 401, 'a new password logs them out');
-  await help('POST', '/desk', { username: 'Helper', key: given });
-  assert.equal((await help('GET', '/desk')).data.fresh, true);
+  // They forgot it, so the owner gives them another. What they can see stays the same, and so does their own password.
+  await boss('POST', '/admins', { username: 'Helper', on: true, key: own });
+  assert.equal((await help('GET', '/reports')).status, 401, 'a new password logs them out of the dashboard');
+  assert.equal((await help('GET', '/me')).data.username, 'Helper', 'but not out of their games');
+  assert.equal((await help('POST', '/desk', { username: 'Helper', key: given })).status, 401, 'the old one is gone');
+  assert.equal((await help('POST', '/desk', { username: 'Helper', key: own })).status, 200);
+  assert.equal((await help('GET', '/insights')).status, 200);
+  assert.equal((await web.player()('POST', '/login', { username: 'Helper', key })).status, 200);
+
   await boss('POST', '/admins', { username: 'Helper', on: false });
   assert.equal((await help('GET', '/desk')).data.role, null, 'removed at once');
-  assert.equal((await help('POST', '/desk', { username: 'Helper', key: given })).status, 401);
-  assert.equal((await help('POST', '/login', { username: 'Helper', key: given })).status, 401);
-
-  await boss('POST', '/admins', { username: 'Rude', on: true });
-  assert.equal((await boss('POST', '/admins', { reset: true, username: 'Rude', key: given })).status, 400, 'a player keeps their own password');
-  await rude('POST', '/desk', { username: 'Rude', key });
-  await boss('POST', '/admins', { username: 'Rude', on: false });
-  assert.equal((await rude('GET', '/reports')).status, 401);
-  assert.equal((await rude('GET', '/me')).data.username, 'Rude', 'still a player');
+  assert.equal((await help('GET', '/me')).data.role, null, 'the button goes away');
+  assert.equal((await help('POST', '/desk', { username: 'Helper', key: own })).status, 401);
+  assert.equal((await web.player()('POST', '/login', { username: 'Helper', key })).status, 200, 'still a player');
+  for (let i = 0; i < 2; i++) await boss('POST', '/admins', make);
+  for (let i = 0; i < 10; i++) await rude('POST', '/desk', { username: 'Helper', key: own });
+  assert.equal((await rude('POST', '/desk', { username: 'Helper', key: given })).status, 429, 'guessing is slowed down');
+  assert.equal((await web.player()('POST', '/login', { username: 'Helper', key })).status, 200, 'without stopping them from playing');
   web.forward(13 * 3_600_000);
   assert.equal((await boss('GET', '/insights')).status, 401, 'it asks for the password again after 12 hours');
   await boss('POST', '/desk', { username: 'Boss', key });

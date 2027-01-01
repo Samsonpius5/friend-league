@@ -121,7 +121,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
   // Whoever is logged in to the dashboard. It has its own cookie, and only works while they still run the site.
   async function deskUser(request) {
     const token = readCookie(request, 'desk');
-    const person = token && await db.get(`SELECT u.id, u.username, COALESCE(s.fresh, 0) fresh, COALESCE(s.numbers, 0) numbers FROM desks d JOIN users u ON u.id = d.user_id LEFT JOIN staff s ON s.user_id = u.id
+    const person = token && await db.get(`SELECT u.id, u.username, COALESCE(s.numbers, 0) numbers FROM desks d JOIN users u ON u.id = d.user_id LEFT JOIN staff s ON s.user_id = u.id
       WHERE d.token_hash = ? AND d.expires > ? AND NOT EXISTS (SELECT 1 FROM suspended WHERE user_id = u.id)`, await hashToken(token), clock());
     const role = person && await roleOf(person);
     return role ? { ...person, role } : null;
@@ -129,7 +129,6 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
   async function forDesk(request) {
     const person = await deskUser(request);
     if (!person) throw new Problem('Log in to the dashboard first.', 401);
-    if (person.fresh) throw new Problem('Choose your own password first.', 403);
     return person;
   }
 
@@ -249,15 +248,30 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     return user;
   }
 
+  // An admin gets in with their username and the separate password the owner gave them, never with their player password.
+  async function checkAdmin(admin, body) {
+    const name = `desk:${admin.username.toLowerCase()}`;
+    await db.run('DELETE FROM failures WHERE time < ?', clock() - 15 * 60_000);
+    if ((await db.get('SELECT COUNT(*) n FROM failures WHERE username = ?', name)).n >= 10) throw new Problem('Too many wrong tries. Wait 15 minutes, then try again.', 429);
+    const saved = await db.get('SELECT password FROM desk_keys WHERE user_id = ?', admin.id);
+    if (!saved || !isKey(body.key) || !await checkKey(body.key, saved.password)) {
+      await db.run('INSERT INTO failures VALUES (?, ?)', name, clock());
+      throw new Problem('Wrong username or password.', 401);
+    }
+    await db.run('DELETE FROM failures WHERE username = ?', name);
+    return admin;
+  }
+
   // Takes everything personal away. Their old tables still add up, under the name "deleted".
   async function closeAccount(user) {
     const email = await emailOf(user.id);
     await db.batch([
-      ...['sessions', 'identities', 'emails', 'recovery', 'devices', 'reminded', 'admins', 'desks', 'staff'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]),
+      ...['sessions', 'identities', 'emails', 'recovery', 'devices', 'reminded', 'admins', 'desks', 'staff', 'desk_keys'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]),
       ...['front_names', 'national_points', 'national_scores', 'national_picks', 'national_finishes', 'national_before'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]), // a public list, so they leave it
       ['DELETE FROM email_codes WHERE email = ?', email],
       ['DELETE FROM email_sends WHERE email = ?', email],
       ['DELETE FROM failures WHERE username IN (?, ?)', email, user.username.toLowerCase()],
+      ['DELETE FROM failures WHERE username = ?', `desk:${user.username.toLowerCase()}`],
       [`UPDATE users SET username = 'deleted-' || id, password = ? WHERE id = ?`, NO_PASSWORD, user.id],
     ]);
   }
@@ -277,12 +291,11 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       return { data: { username: user.username }, cookie: await startSession(request, user.id) };
     },
 
-    // The dashboard's own login. An admin whose login was made for them has to choose their own password first.
+    // The dashboard's own login. The owner uses their usual password, and an admin uses the one the owner gave them.
     'GET /api/desk': async ({ request }) => {
       const person = await deskUser(request);
-      const open = person && !person.fresh;
-      return { data: person ? { username: person.username, role: person.role, fresh: !!person.fresh, numbers: person.role === 'owner' || !!person.numbers,
-        reports: open ? (await db.get('SELECT COUNT(DISTINCT league_id || \'-\' || user_id) n FROM reports WHERE handled = 0')).n : 0 } : { role: null } };
+      return { data: person ? { username: person.username, role: person.role, numbers: person.role === 'owner' || !!person.numbers,
+        reports: (await db.get('SELECT COUNT(DISTINCT league_id || \'-\' || user_id) n FROM reports WHERE handled = 0')).n } : { role: null } };
     },
     'POST /api/desk': async ({ request, body }) => {
       if (body.leave === true) {
@@ -290,17 +303,9 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         if (token) await db.run('DELETE FROM desks WHERE token_hash = ?', await hashToken(token));
         return { data: {}, cookie: cookie(request, 'desk', '', 0) };
       }
-      if (body.choose === true) {
-        const person = await deskUser(request);
-        if (!person?.fresh) throw new Problem('Log in to the dashboard first.', 401);
-        if (!isKey(body.key)) throw new Problem('Refresh the page and try again.');
-        const { password } = await db.get('SELECT password FROM users WHERE id = ?', person.id);
-        if (await checkKey(body.key, password)) throw new Problem('Choose a different password from the one you were given.');
-        await db.batch([['UPDATE users SET password = ? WHERE id = ?', await hashKey(body.key), person.id], ['UPDATE staff SET fresh = 0 WHERE user_id = ?', person.id]]);
-        return { data: {} };
-      }
-      const user = await checkLogin(body);
-      if (!await roleOf(user)) throw new Problem('This login can\u2019t open the dashboard.', 403);
+      const admin = await db.get('SELECT u.id, u.username FROM admins a JOIN users u ON u.id = a.user_id WHERE u.username = ? AND NOT EXISTS (SELECT 1 FROM suspended WHERE user_id = u.id)', String(body.username ?? '').trim());
+      const user = admin && !runsSite(admin) ? await checkAdmin(admin, body) : await checkLogin(body);
+      if (!admin && !runsSite(user)) throw new Problem(await roleOf(user) ? 'Log in with your username and the admin password you were given.' : 'This login can\u2019t open the dashboard.', 403);
       const token = newToken();
       await db.batch([['DELETE FROM desks WHERE expires < ?', clock()], ['INSERT INTO desks VALUES (?, ?, ?)', await hashToken(token), user.id, clock() + DESK_TIME],
         ['UPDATE staff SET last = ? WHERE user_id = ?', clock(), user.id]]);
@@ -1135,7 +1140,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         if (body.act === true && player && await roleOf(await db.get('SELECT id, username FROM users WHERE id = ?', player))) throw new Problem('Only the site owner can lock an admin.', 403);
       }
       const action = body.act !== true ? []
-        : player ? [['INSERT INTO suspended VALUES (?) ON CONFLICT DO NOTHING', player], ['DELETE FROM sessions WHERE user_id = ?', player], ['DELETE FROM desks WHERE user_id = ?', player], ['DELETE FROM admins WHERE user_id = ?', player]]
+        : player ? [['INSERT INTO suspended VALUES (?) ON CONFLICT DO NOTHING', player], ['DELETE FROM sessions WHERE user_id = ?', player], ['DELETE FROM desks WHERE user_id = ?', player], ['DELETE FROM admins WHERE user_id = ?', player], ['DELETE FROM desk_keys WHERE user_id = ?', player]]
           : [['INSERT INTO hidden_leagues VALUES (?) ON CONFLICT DO NOTHING', league],
             ['UPDATE league_info SET public = 0 WHERE league_id = ?', league]];
       await db.batch([...action, ['UPDATE reports SET handled = 1 WHERE league_id = ? AND user_id = ?', league, player]]);
@@ -1149,39 +1154,38 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       return { data: {} };
     },
 
-    'GET /api/admins': async ({ user }) => {
+    // ?find=name looks for one player by their whole username, so the owner can't assign the wrong person by accident.
+    'GET /api/admins': async ({ user, request }) => {
       if (!runsSite(user)) throw new Problem('Not found.', 404);
-      return { data: (await db.all(`SELECT u.username, a.added, COALESCE(s.made, 0) made, COALESCE(s.fresh, 0) fresh, COALESCE(s.numbers, 0) numbers, s.last FROM admins a JOIN users u ON u.id = a.user_id
-        LEFT JOIN staff s ON s.user_id = u.id ORDER BY a.added`)).map((a) => ({ ...a, made: !!a.made, fresh: !!a.fresh, numbers: !!a.numbers })) };
+      const find = new URL(request.url).searchParams.get('find');
+      if (find !== null) {
+        const person = await db.get(`SELECT id, username, created, (SELECT COUNT(*) FROM members WHERE user_id = users.id) leagues,
+          EXISTS (SELECT 1 FROM suspended WHERE user_id = users.id) locked FROM users WHERE username = ? AND username NOT LIKE 'deleted-%'`, find.trim());
+        return { data: person ? { username: person.username, created: person.created, leagues: person.leagues, locked: !!person.locked, role: await roleOf(person) } : null };
+      }
+      return { data: (await db.all(`SELECT u.username, a.added, EXISTS (SELECT 1 FROM desk_keys WHERE user_id = u.id) ready, COALESCE(s.numbers, 0) numbers, s.last FROM admins a JOIN users u ON u.id = a.user_id
+        LEFT JOIN staff s ON s.user_id = u.id ORDER BY a.added`)).map((a) => ({ ...a, ready: !!a.ready, numbers: !!a.numbers })) };
     },
     // Only the site owner can add or remove admins, so an admin can never make more of them.
     'POST /api/admins': async ({ user, body }) => {
       if (!runsSite(user)) throw new Problem('Not found.', 404);
       const numbers = body.numbers === true ? 1 : 0;
-      // A new login just for helping: the owner hands over the password, and it has to be changed the first time.
-      if (body.make === true) {
-        const username = readUsername(body);
-        if (!isKey(body.key)) throw new Problem('Refresh the page and try again.');
-        const id = await addUser(username, await hashKey(body.key));
-        await db.batch([['INSERT INTO admins VALUES (?, ?)', id, clock()], ['INSERT INTO staff VALUES (?, 1, 1, ?, NULL)', id, numbers]]);
-        return { data: { username } };
-      }
-      const person = await db.get('SELECT u.id, u.username, s.made, a.added FROM users u LEFT JOIN staff s ON s.user_id = u.id LEFT JOIN admins a ON a.user_id = u.id WHERE u.username = ?', String(body.username ?? '').trim());
-      if (!person) throw new Problem('No player has that username.');
+      const person = await db.get('SELECT u.id, u.username, a.added FROM users u LEFT JOIN admins a ON a.user_id = u.id WHERE u.username = ?', String(body.username ?? '').trim());
+      if (!person) throw new Problem('No player has that username. They need to sign up on Comeboard first.');
       if (runsSite(person)) throw new Problem('You already run the site.');
-      if (body.reset === true) {
-        if (!person.made || !person.added) throw new Problem('They use their own player login, so only they can change that password.');
-        if (!isKey(body.key)) throw new Problem('Refresh the page and try again.');
-        await db.batch([['UPDATE users SET password = ? WHERE id = ?', await hashKey(body.key), person.id], ['UPDATE staff SET fresh = 1 WHERE user_id = ?', person.id],
-          ...['desks', 'sessions', 'emails'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, person.id]), ['DELETE FROM failures WHERE username = ?', person.username.toLowerCase()]]);
-      } else if (body.on !== true) {
-        if (person.made) await closeAccount(person);
-        else await db.batch(['admins', 'desks', 'staff'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, person.id]));
-      } else {
-        if (await db.get('SELECT 1 FROM suspended WHERE user_id = ?', person.id)) throw new Problem('That player is locked out. Unlock them first.');
-        await db.batch([['INSERT INTO admins VALUES (?, ?) ON CONFLICT DO NOTHING', person.id, clock()],
-          ['INSERT INTO staff VALUES (?, 0, 0, ?, NULL) ON CONFLICT DO UPDATE SET numbers = excluded.numbers', person.id, numbers]]);
+      if (body.on !== true) {
+        await db.batch(['admins', 'desks', 'staff', 'desk_keys'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, person.id]));
+        return { data: { username: person.username } };
       }
+      if (await db.get('SELECT 1 FROM suspended WHERE user_id = ?', person.id)) throw new Problem('That player is locked out. Unlock them first.');
+      // key is a password only for the dashboard. It is needed the first time, and given again when they forget it. Their player password is never touched.
+      const given = body.key !== undefined || !person.added;
+      if (given && !isKey(body.key)) throw new Problem('Refresh the page and try again.');
+      await db.batch([['INSERT INTO admins VALUES (?, ?) ON CONFLICT DO NOTHING', person.id, clock()],
+        ...(body.numbers === undefined ? [['INSERT INTO staff VALUES (?, 0, 0, 0, NULL) ON CONFLICT DO NOTHING', person.id]]
+          : [['INSERT INTO staff VALUES (?, 0, 0, ?, NULL) ON CONFLICT DO UPDATE SET numbers = excluded.numbers', person.id, numbers]]),
+        ...(given ? [['INSERT INTO desk_keys VALUES (?, ?) ON CONFLICT DO UPDATE SET password = excluded.password', person.id, await hashKey(body.key)],
+          ['DELETE FROM desks WHERE user_id = ?', person.id], ['DELETE FROM failures WHERE username = ?', `desk:${person.username.toLowerCase()}`]] : [])]);
       return { data: { username: person.username } };
     },
 

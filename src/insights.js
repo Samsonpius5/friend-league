@@ -40,7 +40,7 @@ export async function countVisit(db, request, body, now) {
 
 // Everything a player does that shows they are playing.
 const ACTS = `(SELECT user_id, created time FROM predictions UNION ALL SELECT user_id, created FROM national_picks UNION ALL SELECT user_id, joined FROM members)`;
-const REAL = `u.username NOT LIKE 'deleted-%' AND NOT EXISTS (SELECT 1 FROM staff WHERE user_id = u.id AND made = 1)`; // not people who deleted their account, or logins made only for admins
+const REAL = `u.username NOT LIKE 'deleted-%'`; // people who deleted their account are not counted
 const LEAGUES = `leagues l LEFT JOIN league_info i ON i.league_id = l.id WHERE COALESCE(i.kind, 'league') = 'league' AND EXISTS (SELECT 1 FROM members WHERE league_id = l.id)`;
 
 export async function insights(db, days, now) {
