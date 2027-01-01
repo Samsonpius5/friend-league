@@ -144,3 +144,22 @@ export const tieGuide = ({ duel = false, closest = true, season = false } = {}) 
 
 export const footer = `<div class="wrap"><p class="sign">${headline}</p><p><strong>Comeboard</strong> is a free football prediction game for friends.
   ${MONEY ? 'Wallets hold play money only: no real money is taken or paid out.' : 'Every league is free, and nobody plays for money here.'}</p><p>Match data from football-data.org, and OpenLigaDB. Badges belong to their clubs. Scores can arrive a little late.</p><p><a href="/privacy">Your privacy</a></p></div>`;
+
+// Spots a slip in the part after the @, such as gmial.com, and gives back the email they probably meant.
+const MAIL_NAMES = ['gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'icloud.com', 'live.com'];
+const ALSO_REAL = ['ymail.com', 'mail.com', 'email.com', 'gmx.com', 'aol.com', 'me.com', 'googlemail.com', 'rocketmail.com', 'zoho.com', 'proton.me', 'yahoo.co.uk', 'hotmail.co.uk', 'live.co.uk'];
+function slips(a, b) { // how many letters have to change
+  let row = [...Array(b.length + 1).keys()];
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] !== b[j - 1]));
+    row = next;
+  }
+  return row[b.length];
+}
+export function emailMeant(email) {
+  const [name, site = ''] = email.trim().toLowerCase().split('@');
+  if (!site || MAIL_NAMES.includes(site) || ALSO_REAL.includes(site)) return '';
+  const near = MAIL_NAMES.find((x) => slips(site, x) <= (x.length > 8 ? 2 : 1));
+  return near ? `${name}@${near}` : '';
+}

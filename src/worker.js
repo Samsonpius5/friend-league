@@ -30,6 +30,6 @@ export default {
   },
   // Cloudflare calls this every minute (see "crons" in wrangler.jsonc).
   async scheduled(event, env) {
-    await tick(openD1(env.DB), env.FOOTBALL_DATA_KEY, Math.floor(event.scheduledTime / 60_000));
+    await tick(openD1(env.DB), env.FOOTBALL_DATA_KEY, Math.floor(event.scheduledTime / 60_000), Date.now(), fetch, { mail: createMail(env), address: env.ADDRESS });
   },
 };

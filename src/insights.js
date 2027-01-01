@@ -63,7 +63,7 @@ export async function insights(db, days, now) {
       (SELECT COUNT(*) FROM members WHERE league_id = l.id) size, (SELECT MIN(m.kickoff) FROM league_matches x JOIN matches m ON m.id = x.match_id WHERE x.league_id = l.id) first FROM ${LEAGUES})`, now, now),
     db.all(`SELECT m.competition name, COUNT(*) count FROM league_matches x JOIN matches m ON m.id = x.match_id JOIN leagues l ON l.id = x.league_id
       WHERE l.created >= ? AND m.sample = 0 AND EXISTS (SELECT 1 FROM members WHERE league_id = l.id) GROUP BY 1 ORDER BY 2 DESC LIMIT 6`, start),
-    one(`SELECT COUNT(DISTINCT d.user_id) FROM devices d JOIN users u ON u.id = d.user_id WHERE ${REAL}`),
+    one(`SELECT COUNT(*) FROM (SELECT user_id FROM devices UNION SELECT user_id FROM mail_on) d JOIN users u ON u.id = d.user_id WHERE ${REAL}`),
     db.all(`SELECT u.username, u.created, (SELECT COUNT(*) FROM members WHERE user_id = u.id) leagues,
       (SELECT COUNT(*) FROM predictions WHERE user_id = u.id) + (SELECT COUNT(*) FROM national_picks WHERE user_id = u.id) scores,
       (SELECT MAX(time) FROM (SELECT created time FROM predictions WHERE user_id = u.id UNION ALL SELECT created FROM national_picks WHERE user_id = u.id UNION ALL SELECT joined FROM members WHERE user_id = u.id)) last

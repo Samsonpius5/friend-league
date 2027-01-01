@@ -123,10 +123,12 @@ Players can report a league or another player. Three reports from different peop
 3. On the site, open **Account > Open admin**. Only you and the admins you choose can see that page.
    You add admins there by username, and only you can add or remove them.
 
-## Turn on log in with email
+## Turn on emails
 
-Until this is done, people sign up and log in with a username. Once it is on, everyone new uses an email, proves it with
-a six-digit code, then picks a username. Players who joined earlier still get in with their username, and are asked to add an email.
+Until this is done, the site never asks for an email. Once it is on, people can add one when they sign up or on their Account page.
+It is always optional. They prove it with a six-digit code, and a wrong one is never saved. Everyone logs in with their username.
+Players with an email get a reminder about 3 hours before kick-off if they still have matches to predict, at most one a day,
+and up to 200 a day for the whole site. They can stop them from any reminder or on their Account page.
 
 1. Make a free account at https://www.brevo.com (300 emails a day).
 2. Under **Senders, Domains**, add your own domain and follow its steps. A Gmail address also works for trying it out,
@@ -134,8 +136,6 @@ a six-digit code, then picks a username. Players who joined earlier still get in
 3. Under **SMTP & API > API keys**, make a key.
 4. In `.env`, put the key after `BREVO_API_KEY=` and your sender address after `EMAIL_FROM=`. No such lines? Add them.
 5. Double-click `put-online.bat`.
-
-Turn it on for good: once people have joined with an email, those emails are how they log in.
 
 ## Turn on "Continue with Google"
 
@@ -173,7 +173,7 @@ the Services ID, your Team ID, the key's ID, and the text of the key file on one
 
 With email turned on, **Forgot password?** sends them a code. Without it, players get a recovery code when they sign up and use that instead. If neither works,
 type `npm run reset-password -- theirname`. It shows a new password to give them. For the online site, add `--online` at the end.
-This also takes their email off the account, so they log in with their username and add an email again.
+This also takes their email off the account, so they add an email again.
 
 ## Rights
 

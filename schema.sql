@@ -119,7 +119,7 @@ CREATE TABLE IF NOT EXISTS emails (
 -- The six-digit codes we email. Scrambled, and gone once used.
 CREATE TABLE IF NOT EXISTS email_codes (
   email TEXT NOT NULL,
-  reason TEXT NOT NULL,              -- 'signup', 'reset', 'add' or 'link'
+  reason TEXT NOT NULL,              -- 'reset', 'chosen' (the step after it), 'add' or 'link'
   code_hash TEXT NOT NULL,
   expires INTEGER NOT NULL,
   tries INTEGER NOT NULL DEFAULT 0,
@@ -388,3 +388,5 @@ CREATE TABLE IF NOT EXISTS staff (
 );
 -- Each admin's password for the dashboard, scrambled. The owner gives it to them, and it is separate from their player password.
 CREATE TABLE IF NOT EXISTS desk_keys (user_id INTEGER PRIMARY KEY REFERENCES users(id), password TEXT NOT NULL);
+-- Who gets reminder emails. token is in the link that stops them; last is when the newest one was sent.
+CREATE TABLE IF NOT EXISTS mail_on (user_id INTEGER PRIMARY KEY REFERENCES users(id), token TEXT NOT NULL UNIQUE, last INTEGER NOT NULL);

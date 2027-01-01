@@ -82,7 +82,7 @@ server.listen(PORT, HOST, () => {
 let minute = 0;
 const everyMinute = async () => {
   try {
-    const updated = await tick(db, KEY, minute++);
+    const updated = await tick(db, KEY, minute++, Date.now(), fetch, { mail: createMail(process.env), address: process.env.ADDRESS || `http://localhost:${PORT}` });
     if (updated !== null) console.log(`Updated ${updated} matches.`);
   } catch (error) { console.error('The every-minute job failed:', error.message); }
   setTimeout(everyMinute, 60_000);

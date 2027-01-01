@@ -1,4 +1,5 @@
 // The back end: every request to /api/... is answered here.
+import { turnOn } from './mail-reminders.js';
 import { checkKey, hashKey, hashToken, newCode, newToken } from './auth.js';
 import { addSamples, allBadges, COMPETITIONS, placeOf, randomGoals } from './matches.js';
 import { isPushAddress, pushKey, sendPush } from './push.js';
@@ -204,42 +205,48 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     return password !== NO_PASSWORD;
   }
 
+  // Changing an email needs the password, because an email is a way into the account. Someone who signed up a moment ago just typed it.
+  async function maySetEmail(user, key) {
+    const { created } = await db.get('SELECT created FROM users WHERE id = ?', user.id);
+    if (created > clock() - 30 * 60_000 && !await emailOf(user.id)) return;
+    await checkPassword(user, key);
+  }
+
   // Someone who has proved who they are and still has to pick a username.
-  async function addNewcomer(request, provider, subject, email, password = null) {
+  async function addNewcomer(request, provider, subject, email) {
     const token = newToken(), hash = await hashToken(token);
     await db.batch([
       ['DELETE FROM newcomer_details WHERE token_hash IN (SELECT token_hash FROM newcomers WHERE expires < ?)', clock()],
       ['DELETE FROM newcomers WHERE expires < ?', clock()],
       ['INSERT INTO newcomers VALUES (?, ?, ?, ?)', hash, provider, subject, clock() + SIGN_IN_TIME],
-      ...(email ? [['INSERT INTO newcomer_details VALUES (?, ?, ?)', hash, email, password]] : []),
+      ...(email ? [['INSERT INTO newcomer_details VALUES (?, ?, NULL)', hash, email]] : []),
     ]);
     return cookie(request, 'newcomer', token, SIGN_IN_TIME / 1000);
   }
   async function newcomerOf(request) {
     const token = readCookie(request, 'newcomer');
-    const person = token && await db.get(`SELECT n.*, d.email, d.password FROM newcomers n LEFT JOIN newcomer_details d ON d.token_hash = n.token_hash
+    const person = token && await db.get(`SELECT n.*, d.email FROM newcomers n LEFT JOIN newcomer_details d ON d.token_hash = n.token_hash
       WHERE n.token_hash = ? AND n.expires > ?`, await hashToken(token), clock());
     if (!person) throw new Problem('That took too long. Go back and sign in again.', 401);
     return person;
   }
-  // Saves the email Google or Apple gave us for a player without one. Players with a password add it themselves,
-  // because their password is scrambled together with the name they log in with.
+  // Saves the email Google or Apple gave us for a player without one. Players with a password choose for themselves.
   const keepEmail = (userId, email) => email && db.run(`INSERT INTO emails SELECT id, ? FROM users WHERE id = ? AND password = ? ON CONFLICT DO NOTHING`,
     email, userId, NO_PASSWORD);
 
   const backAddress = (request, name) => `${new URL(request.url).origin}/api/auth/${name}/back`;
 
-  // Checks a name or email with its password, and slows down guessing.
+  // Checks a username with its password, and slows down guessing. An email is never a way to log in, only a way back in.
   async function checkLogin(body) {
-    const name = String(body.username ?? '').trim().toLowerCase().slice(0, 254), byEmail = name.includes('@');
+    const name = String(body.username ?? '').trim().toLowerCase().slice(0, 254);
+    if (name.includes('@')) throw new Problem('Log in with your username, not your email. Forgot it? Choose \u201CForgot password?\u201D and we\u2019ll show it to you.');
     await db.run('DELETE FROM failures WHERE time < ?', clock() - 15 * 60_000);
     const { n } = await db.get('SELECT COUNT(*) n FROM failures WHERE username = ?', name);
     if (n >= 10) throw new Problem('Too many wrong tries. Wait 15 minutes, then try again.', 429);
-    const user = byEmail ? await ownerOf(name) : await db.get('SELECT * FROM users WHERE username = ?', name);
-    if (user && !byEmail && await emailOf(user.id)) throw new Problem('This account logs in with its email now, not the username.', 401);
+    const user = await db.get('SELECT * FROM users WHERE username = ?', name);
     if (!user || !isKey(body.key) || !await checkKey(body.key, user.password)) {
       await db.run('INSERT INTO failures VALUES (?, ?)', name, clock());
-      throw new Problem(byEmail ? 'Wrong email or password.' : 'Wrong username or password.', 401);
+      throw new Problem('Wrong username or password.', 401);
     }
     if (await db.get('SELECT 1 FROM suspended WHERE user_id = ?', user.id)) {
       throw new Problem('This account has been locked by the site owner.', 403);
@@ -266,7 +273,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
   async function closeAccount(user) {
     const email = await emailOf(user.id);
     await db.batch([
-      ...['sessions', 'identities', 'emails', 'recovery', 'devices', 'reminded', 'admins', 'desks', 'staff', 'desk_keys'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]),
+      ...['sessions', 'identities', 'emails', 'recovery', 'devices', 'reminded', 'admins', 'desks', 'staff', 'desk_keys', 'mail_on'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]),
       ...['front_names', 'national_points', 'national_scores', 'national_picks', 'national_finishes', 'national_before'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]), // a public list, so they leave it
       ['DELETE FROM email_codes WHERE email = ?', email],
       ['DELETE FROM email_sends WHERE email = ?', email],
@@ -277,10 +284,10 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
   }
 
   const routes = {
-    // The simple way in, used only while the site has no email service.
+    // An email is optional. It is only checked here, and saved later, once they type the code we send to it.
     'POST /api/signup': async ({ request, body }) => {
-      if (mail) throw new Problem('Refresh the page, then sign up with your email.');
       const username = readUsername(body);
+      if (mail && body.email) readEmail(body.email);
       if (!isKey(body.key)) throw new Problem('Refresh the page and try again.');
       const id = await addUser(username, await hashKey(body.key));
       return { data: { username, recovery: await newRecoveryCode(id) }, cookie: await startSession(request, id) };
@@ -342,21 +349,21 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         cookie: await startSession(request, user.id) };
     },
 
-    // Emails a six-digit code. reason: 'signup', 'reset' (forgotten password, or a first one), 'add' (a player adding
+    // Emails a six-digit code. reason: 'reset' (forgotten password, or a first one), 'add' (a player adding
     // or changing their email) or 'link' (someone new whose sign-in company gave us no email).
     'POST /api/email/:id': async ({ request, id, user, body }) => {
       if (!mail) throw new Problem('Not found.', 404);
       const email = readEmail(body.email), reason = body.reason;
       if (id === 'code') {
-        if (reason === 'add') { needs(user); await checkPassword(user, body.key); }
+        if (reason === 'add') { needs(user); await maySetEmail(user, body.key); }
         else if (reason === 'link') await newcomerOf(request);
-        else if (!['signup', 'reset'].includes(reason)) throw new Problem('Not found.', 404);
+        else if (reason !== 'reset') throw new Problem('Not found.', 404);
         await countEmail(request, email);
         const owner = await ownerOf(email);
         // The answer is the same whether or not the email has an account. Only its owner finds out, in their inbox.
         const work = reason === 'reset' ? (owner ? () => sendCode(email, reason) : null)
           : owner && reason !== 'link' ? () => mail({ to: email, subject: 'You already have a Comeboard account',
-            lines: [`Someone tried to use this email on Comeboard, but it already belongs to ${owner.username}.`, 'If that was you, log in with this email. Forgot the password? Choose \u201CForgot password?\u201D on the log in page.', 'If it wasn\u2019t you, you can ignore this email.'] })
+            lines: [`Someone tried to use this email on Comeboard, but it already belongs to ${owner.username}.`, 'If that was you, log in with that username. Forgot the password? Choose \u201CForgot password?\u201D on the log in page.', 'If it wasn\u2019t you, you can ignore this email.'] })
             : () => sendCode(email, reason);
         // Resetting answers before the email goes, so the time it takes gives nothing away either.
         if (reason === 'reset') background((async () => work?.())().catch((error) => console.error(error.message)));
@@ -370,20 +377,24 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       }
       if (id !== 'confirm') throw new Problem('Not found.', 404);
 
-      if (reason === 'signup') {
-        if (!isKey(body.key)) throw new Problem('Refresh the page and try again.');
-        await useCode(email, reason, body.code);
-        return { data: {}, cookie: await addNewcomer(request, 'email', email, email, await hashKey(body.key)) };
-      }
+      // First the code, which tells them their username. Then the new password, which is scrambled together with that username.
       if (reason === 'reset') {
-        if (!isKey(body.key)) throw new Problem('Refresh the page and try again.');
         await useCode(email, reason, body.code);
-        const owner = await ownerOf(email);
+        const owner = await ownerOf(email), ticket = newToken();
         if (!owner) throw new Problem('That code is wrong or too old. Check it, or ask for a new one.', 401);
+        await db.run(`INSERT INTO email_codes VALUES (?, 'chosen', ?, ?, 0) ON CONFLICT(email, reason)
+          DO UPDATE SET code_hash = excluded.code_hash, expires = excluded.expires, tries = 0`, email, await hashToken(ticket), clock() + CODE_TIME);
+        return { data: { username: owner.username, ticket } };
+      }
+      if (reason === 'chosen') {
+        if (!isKey(body.key)) throw new Problem('Refresh the page and try again.');
+        const used = await db.run("DELETE FROM email_codes WHERE email = ? AND reason = 'chosen' AND code_hash = ? AND expires > ?", email, await hashToken(String(body.ticket ?? '')), clock());
+        const owner = used.changes && await ownerOf(email);
+        if (!owner) throw new Problem('That took too long. Ask for a new code.', 401);
         await db.batch([
           ['UPDATE users SET password = ? WHERE id = ?', await hashKey(body.key), owner.id],
           ['DELETE FROM sessions WHERE user_id = ?', owner.id], ['DELETE FROM desks WHERE user_id = ?', owner.id],
-          ['DELETE FROM failures WHERE username IN (?, ?)', email, owner.username.toLowerCase()],
+          ['DELETE FROM failures WHERE username = ?', owner.username.toLowerCase()],
         ]);
         return { data: { username: owner.username }, cookie: await startSession(request, owner.id) };
       }
@@ -403,14 +414,14 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       }
       if (reason !== 'add') throw new Problem('Not found.', 404);
       needs(user);
-      const hasPassword = await checkPassword(user, body.key), old = await emailOf(user.id);
-      if (hasPassword && !isKey(body.newKey)) throw new Problem('Refresh the page and try again.');
+      await maySetEmail(user, body.key);
+      const old = await emailOf(user.id);
       await useCode(email, reason, body.code);
       const owner = await ownerOf(email);
       if (owner && owner.id !== user.id) throw new Problem('That email already belongs to another account.');
       await db.batch([
         ['INSERT INTO emails VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET email = excluded.email', user.id, email],
-        ...(hasPassword ? [['UPDATE users SET password = ? WHERE id = ?', await hashKey(body.newKey), user.id]] : []),
+        ...(old ? [] : [turnOn(user.id)]), // the page said the email is for reminders
         ['DELETE FROM recovery WHERE user_id = ?', user.id], // the email replaces the recovery code
       ]);
       if (old && old !== email) {
@@ -420,6 +431,18 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       return { data: { email } };
     },
 
+    'POST /api/mail-reminders': async ({ user, body }) => {
+      needs(user);
+      if (body.on === true && !await emailOf(user.id)) throw new Problem('Add your email first.');
+      await db.batch([body.on === true ? turnOn(user.id) : ['DELETE FROM mail_on WHERE user_id = ?', user.id]]);
+      return { data: {} };
+    },
+    // From the link in a reminder email, so it works without logging in. The answer is the same for a wrong link.
+    'POST /api/stop': async ({ body }) => {
+      await db.run('DELETE FROM mail_on WHERE token = ?', String(body.token ?? ''));
+      return { data: {} };
+    },
+
     'GET /api/me': async ({ user }) => ({ data: { mail: !!mail, hasEmail: !!user && !!await emailOf(user.id),
       username: user?.username ?? null, samples: useSamples, signIn: signIn.names, role: await roleOf(user) } }),
 
@@ -427,7 +450,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       needs(user);
       const { password } = await db.get('SELECT password FROM users WHERE id = ?', user.id);
       const connected = await db.all('SELECT provider FROM identities WHERE user_id = ?', user.id);
-      return { data: { email: await emailOf(user.id), hasPassword: password !== NO_PASSWORD, connected: connected.map((c) => c.provider),
+      return { data: { email: await emailOf(user.id), mailed: !!await db.get('SELECT 1 FROM mail_on WHERE user_id = ?', user.id), hasPassword: password !== NO_PASSWORD, connected: connected.map((c) => c.provider),
         hasCode: !!await db.get('SELECT 1 FROM recovery WHERE user_id = ?', user.id) } };
     },
 
@@ -484,8 +507,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       if (await db.get('SELECT 1 FROM users WHERE username = ?', username)) throw new Problem('That username is taken. Try another one.');
       if (person.email && await ownerOf(person.email)) throw new Problem('That email already has an account. Log in instead.');
       await db.batch([
-        ['INSERT INTO users (username, password, created) VALUES (?, ?, ?)', username, person.password ?? NO_PASSWORD, clock()],
-        ...(person.provider === 'email' ? [] : [['INSERT INTO identities SELECT ?, ?, id FROM users WHERE username = ?', person.provider, person.subject, username]]),
+        ['INSERT INTO users (username, password, created) VALUES (?, ?, ?)', username, NO_PASSWORD, clock()],
+        ['INSERT INTO identities SELECT ?, ?, id FROM users WHERE username = ?', person.provider, person.subject, username],
         ...(person.email ? [['INSERT INTO emails SELECT id, ? FROM users WHERE username = ?', person.email, username]] : []),
         ['DELETE FROM newcomers WHERE token_hash = ?', person.token_hash],
         ['DELETE FROM newcomer_details WHERE token_hash = ?', person.token_hash],
