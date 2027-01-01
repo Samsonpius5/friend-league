@@ -1017,7 +1017,7 @@ function useRecoveryCode() {
 
 // HELP FOR PEOPLE WHO CAN'T GET IN. Nothing here says whether an account exists, and nobody gets in with only a username.
 // support is the contact in SUPPORT_CONTACT. Without one, no contact is shown.
-const askPeople = () => (support ? `<a class="button quiet" href="${safe(support)}"${support.startsWith('https') ? ' target="_blank" rel="noopener"' : ''}>Ask for help</a>` : '');
+const askPeople = () => (support ? `<a class="button quiet" href="${safe(support)}"${support.startsWith('https') ? ' target="_blank" rel="noopener"' : ''}>Ask for help</a>${support.startsWith('mailto:') ? `<p>Or write to <strong>${safe(support.slice(7))}</strong></p>` : ''}` : '');
 const NEVER = '<p class="soft">Nobody from Comeboard will ever ask for your password or your recovery code.</p>';
 function lostCode() {
   page.innerHTML = `<div class="stage"><section class="card stack narrow help"><h1>I lost my recovery code</h1>
@@ -1025,7 +1025,7 @@ function lostCode() {
     ${mail ? '<h2>Your email is on your account</h2><p>You don’t need the old code. We’ll email you a new one. Put it in, choose a new password, and we’ll show you your username too.</p><a class="button" href="#/forgot">Email me a code</a>' : ''}
     <h2>You still know your password</h2><p>You’re fine. ${me ? 'Open' : 'Log in, open'} Account and make a new code. The old one stops working.</p>
     <a class="button${mail ? ' quiet' : ''}" href="#/${me ? 'account' : 'login'}">${me ? 'Open Account' : 'Log in'}</a>
-    <h2>${mail ? 'You lost both, and your account has no email' : 'You lost both'}</h2><p>We can’t let someone in with only a username, because other players can see it. ${support ? 'Ask us for help.' : 'If you know the person who runs Comeboard, ask them.'} They’ll first check that it’s really you, so they may say no. If nobody can check, you’ll need a new account.</p>
+    <h2>${mail ? 'You lost both, and your account has no email' : 'You lost both'}</h2><p>We can’t let someone in with only a username, because other players can see it. ${support ? 'Ask us for help. We’ll first check that it’s really you. If we can’t be sure, you’ll need a new account.' : 'If you know the person who runs Comeboard, ask them. They’ll first check that it’s really you, so they may say no. If nobody can check, you’ll need a new account.'}</p>
     ${askPeople()}${NEVER}</section></div>`;
 }
 function forgotUsername() {
