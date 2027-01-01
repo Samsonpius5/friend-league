@@ -25,7 +25,7 @@ export default {
       return env.ADDRESS && url.origin !== env.ADDRESS
         ? new Response(null, { status: 302, headers: { location: env.ADDRESS + '/' + (/^\?from=[a-z]{1,20}$/.exec(url.search)?.[0] ?? ''), 'cache-control': 'no-store' } }) : env.ASSETS.fetch(request);
     }
-    return createApp({ db: openD1(env.DB), useSamples: !env.FOOTBALL_DATA_KEY, signIn: createSignIn(env), siteOwner: env.SITE_OWNER,
+    return createApp({ db: openD1(env.DB), useSamples: !env.FOOTBALL_DATA_KEY, signIn: createSignIn(env), siteOwner: env.SITE_OWNER, support: env.SUPPORT_CONTACT,
       mail: createMail(env), background: (work) => context.waitUntil(work) })(request);
   },
   // Cloudflare calls this every minute (see "crons" in wrangler.jsonc).

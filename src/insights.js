@@ -5,7 +5,7 @@ import { hashToken } from './auth.js';
 const DAY = 86_400_000, HOUR = 3_600_000;
 export const dayOfVisit = (time) => Math.floor((time + HOUR) / DAY); // days in Nigeria, one hour ahead of UTC
 const FROM = ['direct', 'invite', 'result', 'app', 'whatsapp', 'instagram', 'facebook', 'tiktok', 'x', 'telegram', 'youtube', 'search', 'flyer', 'other'];
-const PAGES = ['front', 'home', 'invite', 'join', 'result', 'explore', 'top', 'play', 'signup', 'login', 'new', 'league', 'account', 'history', 'notifications', 'player'];
+const PAGES = ['front', 'home', 'invite', 'join', 'result', 'explore', 'top', 'play', 'signup', 'login', 'forgot', 'lost-code', 'forgot-username', 'new', 'league', 'account', 'history', 'notifications', 'player'];
 const DEVICES = ['phone', 'tablet', 'computer'];
 const ROBOTS = /bot|crawl|spider|headless|preview|lighthouse|facebookexternalhit|whatsapp\/|curl|python/i;
 const MOST_A_DAY = 20_000; // after this many visits in a day it stops counting, so the free database is never used up

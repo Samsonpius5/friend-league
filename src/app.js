@@ -4,10 +4,10 @@ import { checkKey, hashKey, hashToken, newCode, newToken } from './auth.js';
 import { addSamples, allBadges, COMPETITIONS, placeOf, randomGoals } from './matches.js';
 import { isPushAddress, pushKey, sendPush } from './push.js';
 import { LOCK, isGone, newName, newsFor, someoneJoined, someoneLeft, someonePredicted } from './news.js';
-import { COUNTS_SQL, MOST_OFF, near, nearSql, POINTS, rank, score, SCORE_SQL, counts, dayOf, LIVE } from './scoring.js';
+import { COUNTS_NOW, COUNTS_SQL, MOST_OFF, near, nearSql, POINTS, rank, score, SCORE_SQL, counts, dayOf, LIVE } from './scoring.js';
 import { careerOf } from './levels.js';
 import { countVisit, insights } from './insights.js';
-import { savePicks, showNational, standing } from './national.js';
+import { removePick, savePicks, showNational, standing } from './national.js';
 import { createSignIn } from './signin.js';
 import { balanceOf, callOff, deleteLeague, giveBack, isShort, MAX_BALANCE, payWinners, restoreLeague, stake, stateOf, withdraw } from './wallet.js';
 import { aboutMoney, DUELS, MONEY } from '../public/words.js';
@@ -27,6 +27,8 @@ class Problem extends Error {
 // A match that was put off can still open again, so its scores stay secret too.
 const isSecret = (m, now) => m.status === 'POSTPONED' || (['TIMED', 'SCHEDULED'].includes(m.status) && now < m.kickoff);
 const isOpen = (m, now) => now < m.kickoff && ['TIMED', 'SCHEDULED'].includes(m.status);
+// Where players can ask for help: an email address or an https link, such as WhatsApp. Anything else, or nothing, shows no contact at all.
+const supportLink = (text) => { const value = text?.trim() ?? ''; return /^https:\/\/[^\s"'<>]+$/.test(value) ? value : /^[^\s@"'<>?&]+@[^\s@"'<>?&]+\.[^\s@"'<>?&]+$/.test(value) ? `mailto:${value}` : ''; };
 const isKey = (key) => /^[a-f0-9]{64}$/.test(key); // made by public/password.js
 const isGoals = (n) => Number.isInteger(n) && n >= 0 && n <= 20;
 
@@ -34,6 +36,7 @@ const tidyCode = (code) => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g
 const REASONS = ['Offensive words', 'Asking for money', 'Spam or scam', 'Cheating', 'Something else'];
 const FORMATS = ['winner', 'top3', 'fun', 'lastfirst', 'pairs', 'split2', 'split3', 'own']; // see rules in public/words.js
 const EDIT_STOP = 30 * 60_000; // a saved score can be changed until this long before kick-off
+const TOO_LATE = 'This score is locked, so it can\u2019t be removed now.';
 const BET_STOP = LOCK; // bets can be called off until then too
 const BADGE_TIME = 30 * 86_400_000; // how long a trophy shows beside a player's name
 const ABOUT_LENGTH = 300;
@@ -91,7 +94,7 @@ function readPredictions(body) {
   return list;
 }
 
-export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn(), siteOwner = '', get = fetch, mail = null, background = (work) => work, fewest = MIN_MATCHES, money = MONEY, duels = DUELS, deskLogin = true }) {
+export function createApp({ db, useSamples = true, clock = Date.now, signIn = createSignIn(), siteOwner = '', support = '', get = fetch, mail = null, background = (work) => work, fewest = MIN_MATCHES, money = MONEY, duels = DUELS, deskLogin = true }) {
   // While money is switched off, leagues that had an amount or a rule about money simply don't show it.
   const amountsOf = (l) => (money ? JSON.parse(l.amounts) : null);
   const aboutOf = (l) => (!money && aboutMoney(l.about) ? '' : l.about);
@@ -337,13 +340,18 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     // Forgotten password: the recovery code proves who they are. It works once, then they get a new one.
     'POST /api/reset': async ({ request, body }) => {
       if (!isKey(body.key)) throw new Problem('Refresh the page and try again.');
+      // Ten wrong codes pause this for 15 minutes, for names that don't exist too, so the answer gives nothing away.
+      const name = String(body.username ?? '').trim().toLowerCase().slice(0, 254), tries = `reset:${name}`;
+      await db.run('DELETE FROM failures WHERE time < ?', clock() - 15 * 60_000);
+      if ((await db.get('SELECT COUNT(*) n FROM failures WHERE username = ?', tries)).n >= 10) throw new Problem('Too many wrong tries. Wait 15 minutes, then try again.', 429);
       const user = await db.get(`SELECT u.id, u.username FROM users u JOIN recovery r ON r.user_id = u.id
-        WHERE u.username = ? AND r.code_hash = ? AND NOT EXISTS (SELECT 1 FROM emails WHERE user_id = u.id)`, String(body.username ?? '').trim(), await hashToken(tidyCode(body.code)));
+        WHERE u.username = ? AND r.code_hash = ? AND NOT EXISTS (SELECT 1 FROM emails WHERE user_id = u.id)`, name, await hashToken(tidyCode(body.code)));
+      if (!user) await db.run('INSERT INTO failures VALUES (?, ?)', tries, clock());
       if (!user) throw new Problem('That username and recovery code don\u2019t match.', 401);
       await db.batch([
         ['UPDATE users SET password = ? WHERE id = ?', await hashKey(body.key), user.id],
         ['DELETE FROM sessions WHERE user_id = ?', user.id], ['DELETE FROM desks WHERE user_id = ?', user.id],
-        ['DELETE FROM failures WHERE username = ?', user.username.toLowerCase()],
+        ['DELETE FROM failures WHERE username IN (?, ?)', user.username.toLowerCase(), tries],
       ]);
       return { data: { username: user.username, recovery: await newRecoveryCode(user.id) },
         cookie: await startSession(request, user.id) };
@@ -443,7 +451,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
       return { data: {} };
     },
 
-    'GET /api/me': async ({ user }) => ({ data: { mail: !!mail, hasEmail: !!user && !!await emailOf(user.id),
+    'GET /api/me': async ({ user }) => ({ data: { mail: !!mail, support: supportLink(support), hasEmail: !!user && !!await emailOf(user.id),
       username: user?.username ?? null, samples: useSamples, signIn: signIn.names, role: await roleOf(user) } }),
 
     'GET /api/account': async ({ user }) => {
@@ -579,8 +587,12 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
 
     'POST /api/national': async ({ user, body }) => {
       needs(user);
-      const list = readPredictions(body), saved = await savePicks(db, user.id, list, clock(), EDIT_STOP);
-      return { data: { saved, refused: list.length - saved } };
+      if (body.remove !== undefined) {
+        if (!await removePick(db, user.id, String(body.remove), clock(), EDIT_STOP)) throw new Problem(TOO_LATE);
+        return { data: { removed: true } };
+      }
+      const list = readPredictions(body), kept = await savePicks(db, user.id, list, clock(), EDIT_STOP);
+      return { data: { saved: kept.length, refused: list.length - kept.length, matches: kept } };
     },
 
     'GET /api/players/:id': async ({ user, id }) => {
@@ -659,7 +671,11 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         (SELECT COUNT(*) FROM league_matches x JOIN matches m ON m.id = x.match_id
           WHERE x.league_id = l.id AND m.kickoff > ? AND m.status IN ('TIMED','SCHEDULED')
           AND NOT EXISTS (SELECT 1 FROM predictions p WHERE p.league_id = l.id
-            AND p.match_id = m.id AND p.user_id = ?)) todo, ${OLD_NAME},
+            AND p.match_id = m.id AND p.user_id = ?)) todo,
+        (SELECT MIN(m.kickoff) FROM league_matches x JOIN matches m ON m.id = x.match_id
+          WHERE x.league_id = l.id AND m.kickoff > ? AND m.status IN ('TIMED','SCHEDULED')
+          AND NOT EXISTS (SELECT 1 FROM predictions p WHERE p.league_id = l.id
+            AND p.match_id = m.id AND p.user_id = ?)) due, ${OLD_NAME},
         NOT EXISTS (SELECT 1 FROM league_matches x JOIN matches m ON m.id = x.match_id
           WHERE x.league_id = l.id AND m.status NOT IN ('FINISHED','CANCELLED','AWARDED')) over,
         (SELECT json_object('first', MIN(m.kickoff), 'end', MAX(m.kickoff), 'loose', MIN(CASE WHEN m.status = 'SCHEDULED' THEN m.kickoff END),
@@ -667,8 +683,22 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
             'done', SUM(m.status IN ('FINISHED','CANCELLED','AWARDED')))
           FROM league_matches x JOIN matches m ON m.id = x.match_id WHERE x.league_id = l.id) time
         FROM leagues l JOIN members me ON me.league_id = l.id AND me.user_id = ?
-        LEFT JOIN league_info i ON i.league_id = l.id ORDER BY me.joined DESC, l.created DESC, l.id DESC`, clock(), user.id, clock(), user.id);
-      return { data: list.map((l) => ({ ...l, about: aboutOf(l), over: !!l.over, time: JSON.parse(l.time), amounts: amountsOf(l) })) };
+        LEFT JOIN league_info i ON i.league_id = l.id ORDER BY me.joined DESC, l.created DESC, l.id DESC`, clock(), user.id, clock(), user.id, clock(), user.id);
+      // Your place in every league that is being played, the same as in its own table.
+      const going = list.map((l) => ({ ...l, time: JSON.parse(l.time) })).filter((l) => !l.over && l.time.first <= clock()).map((l) => l.id);
+      const players = !going.length ? [] : await db.all(`SELECT x.league_id league, u.id, u.username, COALESCE(SUM(CASE WHEN m.id IS NOT NULL THEN ${SCORE_SQL} END), 0) points, ${COUNTS_SQL}, ${nearSql('x.league_id')}
+        FROM members x JOIN users u ON u.id = x.user_id
+          LEFT JOIN predictions p ON p.league_id = x.league_id AND p.user_id = x.user_id
+          LEFT JOIN matches m ON m.id = p.match_id AND ${COUNTS_NOW}
+        WHERE x.league_id IN (SELECT value FROM json_each(?)) GROUP BY x.league_id, u.id`, JSON.stringify(going));
+      const counted = new Set(!going.length ? [] : (await db.all(`SELECT DISTINCT x.league_id id FROM league_matches x JOIN matches m ON m.id = x.match_id
+        WHERE x.league_id IN (SELECT value FROM json_each(?)) AND ${COUNTS_NOW}`, JSON.stringify(going))).map((l) => l.id));
+      const placeIn = (id) => {
+        if (!counted.has(id)) return null;
+        const you = rank(players.filter((p) => p.league === id)).find((p) => p.id === user.id);
+        return { spot: you.spot, points: you.points };
+      };
+      return { data: list.map((l) => ({ ...l, you: placeIn(l.id), about: aboutOf(l), over: !!l.over, time: JSON.parse(l.time), amounts: amountsOf(l) })) };
     },
 
     // Makes a link that shows how an ended league went. Only its players can, and until one does nobody outside sees it.
@@ -829,6 +859,13 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     'POST /api/leagues/:id/predictions': async ({ user, id, body }) => {
       needs(user);
       const league = await findLeague(id, user);
+      // Taking a saved score away follows the same rule as changing it, so nobody gets around the 30 minutes.
+      if (body.remove !== undefined) {
+        const { changes } = await db.run(`DELETE FROM predictions WHERE league_id = ? AND user_id = ? AND match_id = ?
+          AND (SELECT kickoff FROM matches WHERE id = predictions.match_id AND status IN ('TIMED','SCHEDULED')) > ?`, league.id, user.id, String(body.remove), clock() + EDIT_STOP);
+        if (!changes) throw new Problem(TOO_LATE);
+        return { data: { removed: true } };
+      }
       const list = readPredictions(body);
       // The database checks the times as it saves: new scores until kick-off, changes until 30 minutes before.
       // "created" stays the same, so a match in several leagues still counts by its first prediction.
@@ -838,9 +875,9 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         ON CONFLICT DO UPDATE SET home = excluded.home, away = excluded.away
           WHERE (SELECT kickoff FROM matches WHERE id = excluded.match_id) > ?`,
         user.id, p.home, p.away, clock(), league.id, String(p.match), clock(), clock() + EDIT_STOP]));
-      const saved = results.reduce((n, r) => n + r.changes, 0);
-      if (saved) await db.batch(someonePredicted(league.id, user.id, clock()));
-      return { data: { saved, refused: list.length - saved } };
+      const kept = list.filter((p, i) => results[i].changes).map((p) => String(p.match)); // the page marks only these as saved
+      if (kept.length) await db.batch(someonePredicted(league.id, user.id, clock()));
+      return { data: { saved: kept.length, refused: list.length - kept.length, matches: kept } };
     },
 
     // The owner can list the league on the Discover page, or take it off again.

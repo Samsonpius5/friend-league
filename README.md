@@ -174,6 +174,9 @@ the Services ID, your Team ID, the key's ID, and the text of the key file on one
 With email turned on, **Forgot password?** sends them a code. Without it, players get a recovery code when they sign up and use that instead. If neither works,
 type `npm run reset-password -- theirname`. It shows a new password to give them. For the online site, add `--online` at the end.
 This also takes their email off the account, so they add an email again.
+First make sure it is really them. Ask something only they know, such as which leagues they play in, and never do it for a username alone.
+
+To show players where to ask for help, put an email address or a link after `SUPPORT_CONTACT=` in `.env`, then publish. Everyone can see it. While it is empty, no contact shows.
 
 ## Rights
 

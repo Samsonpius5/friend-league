@@ -18,6 +18,7 @@ import { createSignIn } from '../src/signin.js';
 import { emailMeant, aboutMoney, about, dares, DUELS, headline, intro, shout, MONEY, payouts, rules, tieGuide, ties } from '../public/words.js';
 import { payWinners, returnStakes } from '../src/wallet.js';
 
+const saves = ({ data: { matches, ...rest } }) => { assert.equal(matches.length, rest.saved); return rest; };
 const s = (a, b, c, d) => score({ home: a, away: b }, { home: c, away: d });
 
 test('points rules', () => {
@@ -123,7 +124,7 @@ test('a full league from invite to final table', async () => {
   assert.equal((await tobi('POST', '/join', { code: code.toLowerCase() })).data.id, id);
   await tobi('POST', '/join', { code });
   const guess = (list) => ({ predictions: list.map(([home, away], i) => ({ match: matches[i].id, home, away })) });
-  assert.deepEqual((await ada('POST', `/leagues/${id}/predictions`, guess([[2, 0], [1, 1], [0, 1]]))).data, { saved: 3, refused: 0 });
+  assert.deepEqual(saves(await ada('POST', `/leagues/${id}/predictions`, guess([[2, 0], [1, 1], [0, 1]]))), { saved: 3, refused: 0 });
   await tobi('POST', `/leagues/${id}/predictions`, guess([[5, 0], [2, 1]]));
 
   let seen = (await tobi('GET', '/leagues/' + id)).data;
@@ -145,21 +146,21 @@ test('scores can change until 30 minutes before kick-off, and new ones close at 
   const send = (who, home) => who('POST', `/leagues/${id}/predictions`, { predictions: [{ match: matches[0].id, home, away: 0 }] });
   await send(ada, 2);
   const mine = async () => (await ada('GET', '/leagues/' + id)).data.matches[0].mine.home;
-  assert.deepEqual((await send(ada, 4)).data, { saved: 1, refused: 0 }, 'people can change their mind');
+  assert.deepEqual(saves(await send(ada, 4)), { saved: 1, refused: 0 }, 'people can change their mind');
   assert.equal(await mine(), 4);
   assert.equal((await send(ada, -1)).status, 400);
   assert.equal((await ada('GET', '/leagues/' + id)).data.matches[0].editUntil, matches[0].kickoff - 30 * 60_000);
   forward(matches[0].kickoff - Date.UTC(2027, 0, 1) - 30 * 60_000 - 1000);
-  assert.deepEqual((await send(ada, 3)).data, { saved: 1, refused: 0 }, 'just before the 30 minutes');
+  assert.deepEqual(saves(await send(ada, 3)), { saved: 1, refused: 0 }, 'just before the 30 minutes');
   forward(1000);
-  assert.deepEqual((await send(ada, 5)).data, { saved: 0, refused: 1 }, 'closed at 30 minutes');
+  assert.deepEqual(saves(await send(ada, 5)), { saved: 0, refused: 1 }, 'closed at 30 minutes');
   assert.equal(await mine(), 3);
-  assert.deepEqual((await send(tobi, 1)).data, { saved: 1, refused: 0 }, 'a first score is still fine');
-  assert.deepEqual((await send(tobi, 2)).data, { saved: 0, refused: 1 });
+  assert.deepEqual(saves(await send(tobi, 1)), { saved: 1, refused: 0 }, 'a first score is still fine');
+  assert.deepEqual(saves(await send(tobi, 2)), { saved: 0, refused: 1 });
   const seen = async () => (await tobi('GET', '/leagues/' + id)).data.matches[0].others.map((p) => p.home);
   assert.deepEqual(await seen(), [], 'still secret while someone can add a score');
   forward(30 * 60_000);
-  assert.deepEqual((await send(tobi, 1)).data, { saved: 0, refused: 1 });
+  assert.deepEqual(saves(await send(tobi, 1)), { saved: 0, refused: 1 });
   assert.deepEqual(await seen(), [3], 'everyone sees them from kick-off');
 });
 
@@ -181,6 +182,77 @@ test('the league table moves live, and shows who moved since the day before', as
   await play(1, 'IN_PLAY', 2, 1, day + D);
   assert.deepEqual(await see(), [true, [[1, 'Tobi', 5, 1], [2, 'Ada', 1, -1]]], 'Tobi went past Ada while it is being played');
   assert.equal((await ada('GET', '/leagues/' + id)).data.over, false);
+});
+
+test('only the matches that were really saved are named, and nothing is half saved', async () => {
+  const { db, ada, matches, id, forward } = await twoPlayers();
+  const send = (list) => ada('POST', `/leagues/${id}/predictions`, { predictions: list.map(([i, home, away]) => ({ match: matches[i].id, home, away })) });
+  const mine = async (i) => { const m = (await ada('GET', '/leagues/' + id)).data.matches[i].mine; return m && [m.home, m.away]; };
+  assert.deepEqual((await send([[0, 3, 1], [1, 0, 0]])).data.matches, [matches[0].id, matches[1].id]);
+  assert.deepEqual([await mine(0), await mine(1), await mine(2)], [[3, 1], [0, 0], null], '0-0 is a real prediction');
+  await send([[0, 2, 1]]);
+  assert.deepEqual(await mine(0), [2, 1], '3-1 changed to 2-1, and it stays after a refresh');
+  for (const bad of [[0, '', 1], [0, null, 1], [0, 1.5, 1], [0, 21, 0], [0, '2', 1]]) assert.equal((await send([[2, 1, 1], bad])).status, 400, JSON.stringify(bad));
+  assert.deepEqual([await mine(0), await mine(2)], [[2, 1], null], 'a list with a bad score saves nothing');
+  assert.equal((await send([[0, 4, 4], [0, 4, 4]])).status === 200 && (await db.get('SELECT COUNT(*) n FROM predictions')).n, 2, 'pressing Save again and again never makes two');
+  // One match closes while the page is open: the others still save.
+  forward(matches[0].kickoff - Date.UTC(2027, 0, 1) - 29 * 60_000);
+  const late = (await send([[0, 9, 9], [2, 1, 0]])).data;
+  assert.deepEqual([late.saved, late.refused, late.matches], [1, 1, [matches[2].id]]);
+  assert.deepEqual(await mine(0), [4, 4]);
+  // A match that is put off is closed too, and one that is moved opens again by itself.
+  await db.run("UPDATE matches SET status = 'POSTPONED' WHERE id = ?", matches[1].id);
+  assert.equal((await send([[1, 5, 5]])).data.refused, 1);
+  await db.run("UPDATE matches SET status = 'TIMED', kickoff = kickoff + 86400000 WHERE id = ?", matches[1].id);
+  assert.equal((await send([[1, 5, 5]])).data.saved, 1);
+});
+
+test('a saved score can be removed, but only while it could still be changed, and only by its player', async () => {
+  const { db, ada, tobi, matches, id, code, forward } = await twoPlayers();
+  await tobi('POST', '/join', { code });
+  const predictions = matches.map((m) => ({ match: m.id, home: 1, away: 0 })), at = `/leagues/${id}/predictions`, left = async (who) => (await who('GET', '/leagues')).data[0].todo;
+  for (const who of [ada, tobi]) await who('POST', at, { predictions });
+  assert.equal(await left(ada), 0);
+  assert.deepEqual((await ada('POST', at, { remove: matches[0].id })).data, { removed: true });
+  assert.deepEqual([await left(ada), await left(tobi)], [1, 0], 'the other player keeps theirs');
+  assert.equal((await ada('GET', '/leagues/' + id)).data.matches[0].mine, null);
+  assert.equal((await ada('POST', at, { remove: matches[0].id })).status, 400, 'nothing left to remove');
+  const kemi = (await site()).player();
+  assert.equal((await kemi('POST', at, { remove: matches[1].id })).status, 401);
+  forward(matches[1].kickoff - Date.UTC(2027, 0, 1) - 30 * 60_000);
+  assert.equal((await ada('POST', at, { remove: matches[1].id })).status, 400, 'the same 30 minutes as changing it');
+  assert.equal((await db.get('SELECT COUNT(*) n FROM predictions')).n, 5);
+});
+
+test('what is left to do follows the player’s own open matches', async () => {
+  const { db, ada, matches, id, forward } = await twoPlayers();
+  const see = async () => { const [l] = (await ada('GET', '/leagues')).data; return [l.todo, l.due]; };
+  const save = (i) => ada('POST', `/leagues/${id}/predictions`, { predictions: [{ match: matches[i].id, home: 1, away: 0 }] });
+  for (const [i, m] of matches.entries()) { m.kickoff = Date.UTC(2027, 0, 2 + i, 15); await db.run('UPDATE matches SET kickoff = ? WHERE id = ?', m.kickoff, m.id); }
+  assert.deepEqual(await see(), [3, matches[0].kickoff]);
+  await save(0);
+  assert.deepEqual(await see(), [2, matches[1].kickoff], 'not the next match, but the next one without a score');
+  await db.run('UPDATE matches SET kickoff = ? WHERE id = ?', matches[2].kickoff + 5, matches[1].id);
+  assert.deepEqual(await see(), [2, matches[2].kickoff], 'a match that moved');
+  forward(matches[2].kickoff + 1 - Date.UTC(2027, 0, 1));
+  assert.deepEqual(await see(), [1, matches[2].kickoff + 5], 'a match that started is no longer something to do');
+  await save(1);
+  assert.deepEqual(await see(), [0, null]);
+});
+
+test('Home shows the same place and points as the league’s own table', async () => {
+  const { db, ada, tobi, matches, id, code } = await twoPlayers();
+  await tobi('POST', '/join', { code });
+  await ada('POST', `/leagues/${id}/predictions`, { predictions: [{ match: matches[0].id, home: 1, away: 0 }, { match: matches[1].id, home: 0, away: 0 }] });
+  await tobi('POST', `/leagues/${id}/predictions`, { predictions: [{ match: matches[0].id, home: 2, away: 0 }] });
+  const home = async (who) => (await who('GET', '/leagues')).data[0].you;
+  assert.equal(await home(ada), null, 'nothing has been played');
+  await db.run("UPDATE matches SET status = 'IN_PLAY', home_score = 2, away_score = 0, kickoff = ? WHERE id = ?", Date.UTC(2026, 11, 31), matches[0].id);
+  for (const who of [ada, tobi]) {
+    const you = (await who('GET', '/leagues/' + id)).data.table.find((p) => p.you);
+    assert.deepEqual(await home(who), { spot: you.spot, points: you.points });
+  }
+  assert.deepEqual(await home(tobi), { spot: 1, points: 5 });
 });
 
 test('accounts', async () => {
@@ -288,6 +360,23 @@ test('a recovery code resets a password once', async () => {
   assert.equal((await a('POST', '/login', { username: 'Ada', key: 'e'.repeat(64) })).status, 200);
   assert.equal((await a('POST', '/recovery', { key: 'a'.repeat(64) })).status, 403);
   assert.notEqual((await a('POST', '/recovery', { key: 'e'.repeat(64) })).data.recovery, done.data.recovery);
+});
+
+test('guessing recovery codes is paused, and the answer never says whether a username exists', async () => {
+  const web = site({ support: 'help@example.com' }), a = web.player(), b = web.player();
+  const { recovery } = (await a('POST', '/signup', { username: 'Ada', key: 'a'.repeat(64) })).data;
+  const reset = (username, code) => b('POST', '/reset', { username, code, key: 'e'.repeat(64) });
+  for (const name of ['Ada', 'Nobody']) {
+    for (let i = 0; i < 10; i++) assert.deepEqual([(await reset(name, 'WRONG')).status, (await reset(name + 'x' + i, 'WRONG')).data.error], [401, 'That username and recovery code don’t match.']);
+    assert.equal((await reset(name, 'WRONG')).status, 429, name);
+  }
+  assert.equal((await reset('Ada', recovery)).status, 429, 'not even with the right one until the pause is over');
+  assert.equal((await a('GET', '/me')).data.username, 'Ada', 'and the player stays logged in');
+  web.forward(15 * 60_000 + 1);
+  assert.equal((await reset('Ada', recovery)).status, 200);
+  // A contact only shows when the owner has set one.
+  const shown = async (support) => (await site({ support }).player()('GET', '/me')).data.support;
+  assert.deepEqual([await shown('help@example.com'), await shown('https://wa.me/234'), await shown(''), await shown(undefined), await shown('javascript:alert(1)'), await shown('"><b>@x.com')], ['mailto:help@example.com', 'https://wa.me/234', '', '', '', '']);
 });
 
 test('signing in with Google and Facebook', async () => {
@@ -471,7 +560,7 @@ test('reminder emails go once, only to players with something left, and stop fro
   assert.equal(await send(soon), 1, 'not Tobi, who finished, or Kemi, who gave no email');
   assert.equal(letters[0].to, 'ada@mail.com');
   assert.match(letters[0].subject, /^You have \d match(es)? to predict$/);
-  assert.equal(letters[0].button.url, 'https://site/#/league/' + id);
+  assert.equal(letters[0].button.url, `https://site/#/league/${id}/finish`);
   assert.ok(letters[0].lines.some((line) => line.startsWith('Lagos <Boys>: ')));
   assert.equal(await send(soon + 60_000), 0, 'only once');
 
@@ -586,7 +675,7 @@ test('removing, leaving and letting a player back in', async () => {
   assert.deepEqual([seen.table.length, seen.matches[0].others.length], [2, 0], 'they disappear from the league');
   await db.run("UPDATE matches SET status = 'TIMED', home_score = NULL, away_score = NULL WHERE id = ?", matches[0].id);
   await tobi('POST', '/join', { code });
-  assert.deepEqual((await guess(4)).data, { saved: 1, refused: 0 }, 'they can change it after coming back');
+  assert.deepEqual(saves(await guess(4)), { saved: 1, refused: 0 }, 'they can change it after coming back');
   await remove(ada, 'Kemi');
   assert.equal((await kemi('POST', '/join', { code })).status, 403);
   assert.deepEqual((await ada('GET', '/leagues/' + id)).data.removed, ['Kemi']);
@@ -1215,6 +1304,17 @@ test('one match is never more than 10 off, so skipping one never helps', () => {
   assert.equal(MOST_OFF - near({ home: 0, away: 0 }, { home: 0, away: 0 }), 0);
   for (let a = 0; a <= 12; a++) for (let b = 0; b <= 12; b++) for (let c = 0; c <= 12; c++) {
     assert.ok(near({ home: a, away: b }, { home: c, away: 0 }) >= 0 && score({ home: a, away: b }, { home: c, away: 0 }) >= 0);
+  }
+});
+
+test('OFF: the cap holds for every score, and predicting is never worse than skipping', () => {
+  const off = (a, b, c, d) => MOST_OFF - near({ home: a, away: b }, { home: c, away: d });
+  for (const [args, want] of [[[2, 0, 2, 0], 0], [[0, 0, 0, 0], 0], [[2, 1, 0, 2], 3], [[1, 1, 2, 2], 2], [[10, 0, 0, 0], 10], [[5, 5, 0, 0], 10], [[9, 0, 0, 0], 9], [[11, 0, 0, 0], 10], [[20, 20, 0, 0], 10], [[0, 0, 7, 5], 10]]) assert.equal(off(...args), want, args.join());
+  for (let a = 0; a <= 20; a++) for (let b = 0; b <= 20; b++) for (let c = 0; c <= 9; c++) for (let d = 0; d <= 9; d++) {
+    assert.equal(off(a, b, c, d), Math.min(10, Math.abs(a - c) + Math.abs(b - d)));
+    const guess = { home: a, away: b }, end = { home: c, away: d }, points = score(guess, end), kind = { 5: 'exact', 3: 'difference', 1: 'winner' }[points];
+    const [first] = rank([{ username: 'A skipped', points: 0, exact: 0, difference: 0, winner: 0, near: 0 }, { username: 'Z tried', points, exact: 0, difference: 0, winner: 0, near: near(guess, end), ...(kind && { [kind]: 1 }) }]);
+    assert.ok(first.username === 'Z tried' || (first.position === 1 && !points && off(a, b, c, d) === 10), 'a guess never ends below a missed match');
   }
 });
 
@@ -2039,8 +2139,8 @@ test('the National League: secret scores, best 3 of 4 weekends, and trophies at 
 
   assert.equal((await pick(guest, 0, 1, 0)).status, 401);
   assert.equal((await pick(ada, 0, 99, 0)).status, 400);
-  assert.deepEqual((await pick(ada, 1, 1, 0)).data, { saved: 0, refused: 6 }, 'next weekend is not open yet');
-  assert.deepEqual((await pick(ada, 0, 2, 0)).data, { saved: 6, refused: 0 });
+  assert.deepEqual(saves(await pick(ada, 1, 1, 0)), { saved: 0, refused: 6 }, 'next weekend is not open yet');
+  assert.deepEqual(saves(await pick(ada, 0, 2, 0)), { saved: 6, refused: 0 });
   await pick(tobi, 0, 3, 1);
   await pick(kemi, 0, 0, 2, [0, 1]);
   // Nobody gets anyone else's scores, or how many said what, before kick-off.

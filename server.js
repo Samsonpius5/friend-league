@@ -37,7 +37,7 @@ const SAFETY = {
 };
 
 const db = openDatabase(process.env.DATABASE || fileURLToPath(new URL('./data/league.db', import.meta.url)));
-const app = createApp({ db, useSamples: !KEY, signIn: createSignIn(process.env), siteOwner: process.env.SITE_OWNER, mail: createMail(process.env) });
+const app = createApp({ db, useSamples: !KEY, signIn: createSignIn(process.env), siteOwner: process.env.SITE_OWNER, support: process.env.SUPPORT_CONTACT, mail: createMail(process.env) });
 
 const server = createServer(async (req, res) => {
   try {

@@ -187,5 +187,12 @@ export async function savePicks(db, user, list, now, editStop) {
     WHERE m.id = ? AND m.kickoff > ? AND m.kickoff < n.friday + 4 * 86400000 AND m.status IN ('TIMED','SCHEDULED')
     ON CONFLICT DO UPDATE SET home = excluded.home, away = excluded.away WHERE (SELECT kickoff FROM matches WHERE id = excluded.match_id) > ?`,
   user, p.home, p.away, now, String(p.match), now, now + editStop]));
-  return results.reduce((n, r) => n + r.changes, 0);
+  return list.filter((p, i) => results[i].changes).map((p) => String(p.match)); // the matches that were saved
+}
+
+// Takes a saved score away again, only while it could still be changed.
+export async function removePick(db, user, match, now, editStop) {
+  const { changes } = await db.run(`DELETE FROM national_picks WHERE user_id = ? AND match_id = ?
+    AND (SELECT kickoff FROM matches WHERE id = national_picks.match_id AND status IN ('TIMED','SCHEDULED')) > ?`, user, match, now + editStop);
+  return changes > 0;
 }

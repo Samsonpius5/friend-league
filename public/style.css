@@ -352,6 +352,12 @@ a.game:hover { transform: translateY(-3px); }
 .policy { max-width: 680px; margin-inline: auto; }
 .policy section { display: grid; gap: 8px; }
 .policy ol { padding-left: 22px; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.field { display: grid; gap: 2px; } .field > a { justify-self: end; padding-block: 10px; font-size: 15px; } .why-in { font-weight: 700; } .help h2 { font-size: 20px; margin-top: 8px; } .help ul { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+.invite-tag { flex: none; background: var(--tint); color: var(--link); font-weight: 700; font-size: 14px; border-radius: 99px; padding: 4px 12px; }
+.join-time > * { display: block; } .join-time span { font-size: 15px; opacity: .85; } .timing { flex-wrap: wrap; } .timing [data-join] + div { flex-basis: 100%; padding-left: 36px; font-size: 16px; } .hero .timing [data-join] + div strong { color: #fff; font-weight: 400; }
+/* Small words that can be tapped get a taller place to tap, without looking any bigger. */
+summary { padding-block: 9px; margin-block: -9px; } .all { padding: 10px; margin: -10px; } .player { position: relative; } .player::after { content: ""; position: absolute; inset: -11px -4px; }
 .or { text-align: center; color: var(--soft); }
 .links a { padding-block: 8px; }
 .ticket { font-size: clamp(20px, 6vw, 25px); font-weight: 700; letter-spacing: .04em; text-align: center; background: var(--tint); border: 2px dashed var(--blue); border-radius: 15px; padding: 18px 8px; }
@@ -407,6 +413,13 @@ a.game:hover { transform: translateY(-3px); }
 /* One line under a match: saved and still open, or locked */
 .state { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; font-size: 15px; line-height: 1.35; } .state .icon { width: 20px; height: 20px; }
 .saved { background: light-dark(#e2f5e9, #12382a); color: light-dark(#075c2a, #8be8b0); } .locked { background: var(--tint); color: var(--ink); }
+.state { flex-wrap: wrap; } .state > span:first-of-type { flex: 1; min-width: 0; } .state .icon { flex: none; } .state.none { background: none; padding: 0; color: var(--soft); justify-content: center; text-align: center; }
+.state .row { flex-basis: 100%; gap: 0 6px; } .state .plain { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.unsaved { background: light-dark(#fff1c4, #3a3213); color: light-dark(#5c4300, #ffe38f); } .failed { background: light-dark(#ffe4e0, #431c1a); color: light-dark(#98180d, #ffb3aa); }
+[data-state=new] .sides input, [data-state=changed] .sides input, [data-state=half] .sides input, [data-state=high] .sides input { border-color: light-dark(#b98700, #e0b93c); border-style: dashed; } [data-state=failed] .sides input { border-color: var(--red); }
+.sides input:read-only { opacity: .6; } .bar .pending { color: var(--ink); font-weight: 700; } .bar[hidden] { display: none; }
+.match:focus { outline: 0; } .match:focus-visible { outline: 3px solid var(--yellow); } .match.here { animation: here 2.4s ease-out; }
+@keyframes here { 0%, 55% { box-shadow: 0 0 0 4px var(--blue), var(--shadow); } 100% { box-shadow: 0 0 0 4px transparent, var(--shadow); } }
 
 /* THE FULL SCREEN: the table and the celebration. The menu is put away. */
 .bare > :is(header, footer, #tabs) { display: none; } body.bare { display: flex; padding: 0; } .bare main { width: 100%; }
@@ -472,6 +485,10 @@ a.game:hover { transform: translateY(-3px); }
 .sides div { display: flex; gap: 8px; }
 .sides input { width: 58px; min-height: 64px; text-align: center; font-size: 28px; font-weight: 700; padding: 4px; }
 @media (max-width: 480px) { .sides { font-size: 15px; gap: 8px; } .sides input { width: 50px; } }
+@media (max-width: 420px) { #predict .sides { font-size: clamp(13px, 3.5vw, 15px); } }
+@media (max-width: 999px) { .national.matches-first > aside { order: 1; } } /* still something to predict: the matches come before the table */
+@media (max-width: 374px) { #predict .match { padding-inline: 14px; } #predict .sides { gap: 6px; } #predict .sides div { gap: 6px; } #predict .sides input { width: 44px; } }
+@media (max-width: 340px) { #predict .match { padding-inline: 8px; } #predict .sides { gap: 4px; letter-spacing: -0.02em; } #predict .sides div { gap: 4px; } }
 .sides input:focus { border-color: var(--blue); }
 .final { background: var(--night); color: #fff; border-radius: 14px; padding: 8px 16px; font-size: 26px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
 @media (prefers-color-scheme: dark) { .final { background: #f1f4fc; color: #00056f; } }
@@ -487,6 +504,9 @@ a.game:hover { transform: translateY(-3px); }
 .bar > :first-child { flex: 1; }
 @media (max-width: 999px) { .tabbed .bar { bottom: calc(76px + env(safe-area-inset-bottom)); } }
 
+/* While the phone's keyboard is open there is little room, so the menu steps aside for the boxes and the Save button. */
+@media (max-width: 999px) and (max-height: 500px) { .tabbed:has(#predict input:focus) #tabs { display: none; } .tabbed:has(#predict input:focus) .bar { bottom: 8px; } }
+
 footer { background: var(--top); color: #c5d0f2; padding: 28px max(16px, 4vw); font-size: 15px; }
 footer .wrap { display: grid; gap: 6px; }
 footer strong, footer a { color: #fff; }
@@ -495,6 +515,7 @@ dialog::backdrop { background: #000338b3; }
 dialog p { margin-block: 10px 22px; }
 #confirm-extra:not(:empty) { margin-bottom: 20px; }
 #confirm-extra canvas { display: block; width: auto; max-width: 100%; max-height: 46vh; margin-inline: auto; border-radius: 18px; }
+#confirm:has(#confirm-other:not([hidden])) > .row { flex-direction: column-reverse; align-items: stretch; }
 .plain { background: none; color: var(--link); min-height: 44px; padding: 6px 10px; font-weight: 700; font-size: 15px; }
 .names { display: flex; flex-wrap: wrap; gap: 12px 18px; }
 /* Shown when someone tries to create a league without choosing private or public. */

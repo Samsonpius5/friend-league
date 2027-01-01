@@ -14,7 +14,7 @@ export function levelOf(earned) {
 // What someone has done so far. A match counts once, however many leagues it is in, using their first prediction.
 // Leagues they are alone in don't count, so nobody can climb by playing against nobody.
 export async function careerOf(db, user) {
-  const [picks, leagues, weekends] = await Promise.all([
+  const [picks, leagues, weekends, made] = await Promise.all([
     db.get(`SELECT COUNT(*) matches, COALESCE(SUM(p.home = m.home_score AND p.away = m.away_score), 0) exact FROM (
         SELECT match_id, home, away, ROW_NUMBER() OVER (PARTITION BY match_id ORDER BY created) n FROM (
           SELECT p.match_id, p.home, p.away, p.created FROM members x JOIN predictions p ON p.league_id = x.league_id AND p.user_id = x.user_id
@@ -28,7 +28,12 @@ export async function careerOf(db, user) {
         AND EXISTS (SELECT 1 FROM predictions p WHERE p.league_id = x.league_id AND p.user_id = x.user_id)`, user),
     // Weekends of the National League with every match predicted.
     db.get(`SELECT COUNT(*) n FROM national_rounds r JOIN national_scores p ON p.period = 'week:' || r.friday AND p.user_id = ? WHERE p.played = 1`, user),
+    // Every match they saved a score for, and how many of those have a final score.
+    db.get(`SELECT COUNT(*) saved, COALESCE(SUM(m.status = 'FINISHED' AND m.home_score IS NOT NULL AND m.away_score IS NOT NULL), 0) settled,
+        COALESCE(SUM(m.status NOT IN ('FINISHED','CANCELLED','AWARDED')), 0) waiting FROM matches m WHERE m.id IN (
+          SELECT p.match_id FROM members x JOIN predictions p ON p.league_id = x.league_id AND p.user_id = x.user_id WHERE x.user_id = ?
+          UNION SELECT match_id FROM national_picks WHERE user_id = ?)`, user, user),
   ]);
-  return { ...picks, leagues: leagues.n, won: leagues.won, weekends: weekends.n,
+  return { ...picks, ...made, leagues: leagues.n, won: leagues.won, weekends: weekends.n,
     ...levelOf(picks.matches * EARN.match + leagues.n * EARN.league + weekends.n * EARN.weekend) };
 }

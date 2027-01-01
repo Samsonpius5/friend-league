@@ -139,7 +139,7 @@ export const offGuide = `<details class="off"><summary>What is OFF (goals off)?<
 export const tieGuide = ({ duel = false, closest = true, season = false } = {}) => `<div class="tie"><p>When players have the same points, we check these one by one. We stop as soon as someone is ahead.</p>
   <ol><li>More exact scores (EXT)</li><li>More right goal differences (DIF)</li><li>More right winners (WIN)</li>${closest ? '<li>Fewer goals off (OFF)</li>' : ''}</ol>
   ${closest ? offGuide : ''}
-  ${season ? '<p>Only your best 3 weekends count, for points and for goals off. The weekend left out takes its goals off with it. If you miss a second weekend, that one counts: 0 points and <b>10 off</b> for each match.</p>' : ''}
+  ${season ? '<p>Only your best 3 weekends count, for points and for goals off. To find your best, we compare your weekends by points first, then by the checks above, so with the same points the weekend with fewer exact scores goes, and so on. The weekend left out takes its goals off with it. If you miss a second weekend, that one counts: 0 points and <b>10 off</b> for each match.</p>' : ''}
   <p>Still level after that? ${duel ? 'It\u2019s a draw.' : 'They share the place.'}</p></div>`;
 
 export const footer = `<div class="wrap"><p class="sign">${headline}</p><p><strong>Comeboard</strong> is a free football prediction game for friends.

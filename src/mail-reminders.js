@@ -37,7 +37,7 @@ export async function sendMailReminders(db, mail, address, now = Date.now()) {
         lines: soon ? [`${p.username}, kick-off is at ${clockOf(mine[0].first)}, Nigerian time. You still have:`, ...mine.slice(0, 5).map((l) => `${l.name}: ${count(l.n)}`),
           ...(mine.length > 5 ? [`And ${mine.length - 5} more.`] : [])]
           : [`${p.username}, National League matches start in the next 3 hours, and you still have scores to put in.`],
-        button: { text: 'Predict now', url: !soon ? `${address}/#/top` : mine.length === 1 ? `${address}/#/league/${mine[0].league}` : `${address}/#/` } });
+        button: { text: 'Predict now', url: !soon ? `${address}/#/top` : mine.length === 1 ? `${address}/#/league/${mine[0].league}/finish` : `${address}/#/` } });
       return true;
     } catch (error) { console.error('A reminder email failed:', error.message); return false; }
   }));
