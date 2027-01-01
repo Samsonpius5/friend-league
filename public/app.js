@@ -1022,10 +1022,10 @@ const NEVER = '<p class="soft">Nobody from Comeboard will ever ask for your pass
 function lostCode() {
   page.innerHTML = `<div class="stage"><section class="card stack narrow help"><h1>I lost my recovery code</h1>
     <p>It’s the 16 letters and numbers we showed you when you signed up. It lets you choose a new password if you forget the old one.</p>
+    ${mail ? '<h2>Your email is on your account</h2><p>You don’t need the old code. We’ll email you a new one. Put it in, choose a new password, and we’ll show you your username too.</p><a class="button" href="#/forgot">Email me a code</a>' : ''}
     <h2>You still know your password</h2><p>You’re fine. ${me ? 'Open' : 'Log in, open'} Account and make a new code. The old one stops working.</p>
-    <a class="button" href="#/${me ? 'account' : 'login'}">${me ? 'Open Account' : 'Log in'}</a>
-    ${mail ? '<h2>Your email is on your account</h2><p>You don’t need the code. We’ll email you one that works for 15 minutes.</p><a class="button quiet" href="#/forgot">Use my email</a>' : ''}
-    <h2>You lost both</h2><p>We can’t let someone in with only a username, because other players can see it. ${support ? 'Ask us for help.' : 'If you know the person who runs Comeboard, ask them.'} They’ll first check that it’s really you, so they may say no. If nobody can check, you’ll need a new account.</p>
+    <a class="button${mail ? ' quiet' : ''}" href="#/${me ? 'account' : 'login'}">${me ? 'Open Account' : 'Log in'}</a>
+    <h2>${mail ? 'You lost both, and your account has no email' : 'You lost both'}</h2><p>We can’t let someone in with only a username, because other players can see it. ${support ? 'Ask us for help.' : 'If you know the person who runs Comeboard, ask them.'} They’ll first check that it’s really you, so they may say no. If nobody can check, you’ll need a new account.</p>
     ${askPeople()}${NEVER}</section></div>`;
 }
 function forgotUsername() {
