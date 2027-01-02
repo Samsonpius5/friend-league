@@ -1487,7 +1487,7 @@ Predict the weekend’s matches, climb the table, gain recognition and collect y
 
 The top 3 of the season keep a trophy for good, once 10 people play.
 
-If e sure for you, come predict. E free.
+If e sure for you, come predict. Na free.
 ${NATIONAL_LINK}`;
 const nationalInvite = (look, second) => `<div class="row"><a class="button${look}" href="https://wa.me/?text=${encodeURIComponent(nationalText)}" target="_blank" rel="noopener">Share on WhatsApp</a>
             <button type="button" class="${second}" data-copy>Copy link</button></div>`;
