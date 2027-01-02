@@ -1228,10 +1228,17 @@ async function home() {
     // The National League is only something to finish for people who started this weekend.
     const more = nation && inNational(nation) ? toPredict(nation).length : 0;
     const started = (g) => g.time.first <= Date.now();
-    const row = (g) => `<li><a class="card game" href="#/league/${g.id}"><div class="game-top"><span class="by">${isDuel(g) ? 'One-on-one' : g.public ? 'Public league' : 'Private league'}</span>
-        <span class="tags">${g.time.live ? '<span class="live">Live now</span>' : ''}${g.todo ? `<span class="todo">${g.todo} to predict</span>` : ''}</span></div>
-      <div><h3>${safe(g.name)}</h3>${!isDuel(g) && g.about ? `<p class="about">${safe(g.about)}</p>` : ''}${oldName(g)}</div>
-      ${cardBody(g, g.time)}</a></li>`;
+    // The same look as My Record. The round badge says the one thing that matters now: your place, or how many scores are missing, or that all are in.
+    const badge = (g) => {
+      const placed = g.you && !isDuel(g) && g.members > 1;
+      if (placed) return `<span class="medal${g.you.points && g.you.spot < 4 ? ` m${g.you.spot}` : ''}"><b>${th(g.you.spot)}</b><span>${g.time.live ? 'right now' : 'so far'}</span></span>`;
+      if (g.todo) return `<span class="medal left"><b>${g.todo}</b><span>to predict</span></span>`;
+      return started(g) ? '' : '<span class="medal even"><b>Done</b><span>scores in</span></span>';
+    };
+    const row = (g) => `<li><a class="card game ended-card home-card" href="#/league/${g.id}"><div class="ended-top"><div><p class="ended-when">${isDuel(g) ? 'One-on-one' : g.public ? 'Public league' : 'Private league'}</p>
+        <h3>${safe(g.name)}</h3>${!isDuel(g) && g.about ? `<p class="about">${safe(g.about)}</p>` : ''}${oldName(g)}
+        ${g.time.live || (g.todo && g.you) ? `<p class="tags">${g.time.live ? '<span class="live">Live now</span>' : ''}${g.todo && g.you ? `<span class="todo">${g.todo} to predict</span>` : ''}</p>` : ''}</div>${badge(g)}</div>
+      <div class="ended-body">${cardBody(g, g.time)}<span class="see">${g.todo ? 'Predict now' : started(g) ? 'See scores and table' : 'Open league'}</span></div></a></li>`;
     const playing = games.filter(started), coming = games.filter((g) => !started(g));
     const list = (some, empty) => `<section class="block">${some.length ? `<ul class="cards">${some.map(row).join('')}</ul>` : `<div class="card empty"><p>${empty}</p><a class="button quiet" href="#/explore">Find a league</a></div>`}</section>`;
     page.innerHTML = front(`<p class="lead">${todo ? `${plural(todo, 'match')} left to predict` : more ? `${plural(more, 'National League match')} left to predict` : games.length ? 'All your scores are in. You don ready to show yourself?' : DUELS ? 'Start a league, or challenge your friend.' : 'Start a league, or join one.'}</p>

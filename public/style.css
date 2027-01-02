@@ -301,6 +301,14 @@ a.game { transition: transform .15s; }
 .ended-body { display: grid; gap: 16px; padding: 18px 20px 20px; } .ended-body .see::after { content: " \2192"; }
 .ended-nums { margin: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; text-align: center; }
 .ended-nums > div { display: flex; flex-direction: column-reverse; gap: 2px; padding: 10px 2px; border-radius: 14px; background: var(--tint); } .ended-nums dt { font-size: 13px; color: var(--soft); } .ended-nums dd { color: var(--ink); margin: 0; font: 700 32px/1 var(--loud); }
+/* Your leagues on Home wear the same look. */
+.home-card h3 { font-size: 38px; line-height: .98; } .home-card .about { color: #d5defb; } .home-card .tags { justify-content: flex-start; margin-top: 12px; }
+.medal.left { background: var(--red); } .medal.left b { font-size: 40px; line-height: .9; }
+.home-card .ended-top { min-height: 132px; } .home-card .ended-body { flex: 1; align-content: start; } .home-card .see { align-self: end; }
+.home-card .stats { margin: 0; padding: 0; border: 0; gap: 8px; text-align: center; } .home-card .stats > div { display: flex; flex-direction: column-reverse; gap: 2px; padding: 10px 2px; border-radius: 14px; background: var(--tint); }
+.home-card .stats dt { font-size: 13px; } .home-card .live { padding: 4px 12px; } .home-card .stats dd { margin: 0; font: 700 30px/1 var(--loud); } .home-card .when strong { font: 700 24px/1.1 var(--loud); }
+@media (max-width: 359px) { .home-card h3 { font-size: 32px; } .home-card .stats dd { font-size: 25px; } .home-card .when strong { font-size: 21px; } }
+.unfinished li strong { font: italic 700 26px/1.05 var(--loud); }
 @media (max-width: 999px) { .hero:has(.totals) + .wide { margin-top: 20px; } .hero:has(.totals) { padding-bottom: 28px; } }
 .totals { list-style: none; margin: 20px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; max-width: 620px; }
 .totals li { display: grid; align-content: start; gap: 4px; padding: 14px 12px; border-radius: 18px; background: #ffffff1f; color: #fff; font-size: 14px; line-height: 1.25; } .totals b { font: 700 44px/1 var(--loud); } .totals li:first-child b { color: var(--yellow); }
