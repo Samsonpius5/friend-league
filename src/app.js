@@ -7,7 +7,7 @@ import { LOCK, isGone, newName, newsFor, someoneJoined, someoneLeft, someonePred
 import { COUNTS_NOW, COUNTS_SQL, MOST_OFF, near, nearSql, POINTS, rank, score, SCORE_SQL, counts, dayOf, LIVE } from './scoring.js';
 import { careerOf } from './levels.js';
 import { countVisit, insights } from './insights.js';
-import { lastKnown, NOT_NEWER, removePick, savePicks, showNational, standing } from './national.js';
+import { FORGET_TABLES, lastKnown, NOT_NEWER, removePick, savePicks, showNational, standing } from './national.js';
 import { createSignIn } from './signin.js';
 import { balanceOf, callOff, deleteLeague, giveBack, isShort, MAX_BALANCE, payWinners, restoreLeague, stake, stateOf, withdraw } from './wallet.js';
 import { aboutMoney, DUELS, MONEY } from '../public/words.js';
@@ -283,6 +283,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     await db.batch([
       ...['sessions', 'identities', 'emails', 'recovery', 'devices', 'reminded', 'admins', 'desks', 'staff', 'desk_keys', 'mail_on', 'mail_told'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]),
       ...['front_names', 'national_points', 'national_scores', 'national_picks', 'national_finishes', 'national_before'].map((table) => [`DELETE FROM ${table} WHERE user_id = ?`, user.id]), // a public list, so they leave it
+      FORGET_TABLES,
       ['DELETE FROM email_codes WHERE email = ?', email],
       ['DELETE FROM email_sends WHERE email = ?', email],
       ['DELETE FROM failures WHERE username IN (?, ?)', email, user.username.toLowerCase()],
@@ -1213,7 +1214,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         if (body.act === true && player && await roleOf(await db.get('SELECT id, username FROM users WHERE id = ?', player))) throw new Problem('Only the site owner can lock an admin.', 403);
       }
       const action = body.act !== true ? []
-        : player ? [['INSERT INTO suspended VALUES (?) ON CONFLICT DO NOTHING', player], ['DELETE FROM sessions WHERE user_id = ?', player], ['DELETE FROM desks WHERE user_id = ?', player], ['DELETE FROM admins WHERE user_id = ?', player], ['DELETE FROM desk_keys WHERE user_id = ?', player]]
+        : player ? [['INSERT INTO suspended VALUES (?) ON CONFLICT DO NOTHING', player], FORGET_TABLES, ['DELETE FROM sessions WHERE user_id = ?', player], ['DELETE FROM desks WHERE user_id = ?', player], ['DELETE FROM admins WHERE user_id = ?', player], ['DELETE FROM desk_keys WHERE user_id = ?', player]]
           : [['INSERT INTO hidden_leagues VALUES (?) ON CONFLICT DO NOTHING', league],
             ['UPDATE league_info SET public = 0 WHERE league_id = ?', league]];
       await db.batch([...action, ['UPDATE reports SET handled = 1 WHERE league_id = ? AND user_id = ?', league, player]]);
@@ -1223,7 +1224,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     // Lets a locked-out player log in again.
     'POST /api/unlock': async ({ user, body }) => {
       await needsAdmin(user);
-      await db.run('DELETE FROM suspended WHERE user_id = (SELECT id FROM users WHERE username = ?)', String(body.username ?? '').trim());
+      await db.batch([['DELETE FROM suspended WHERE user_id = (SELECT id FROM users WHERE username = ?)', String(body.username ?? '').trim()], FORGET_TABLES]);
       return { data: {} };
     },
 

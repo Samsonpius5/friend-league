@@ -2,7 +2,7 @@
 // A season is 4 weekends, and a player's best 3 count. Whatever happened in the one left out, goals off too, doesn't count.
 // Nothing here is linked to friends' leagues or to money.
 import { COMPETITIONS } from './matches.js';
-import { COUNTS_NOW, COUNTS_SQL, dayOf, LIVE, MOST_OFF, rank, SCORE_SQL } from './scoring.js';
+import { COUNTS_NOW, COUNTS_SQL, dayOf, LIVE, MOST_OFF, SCORE_SQL } from './scoring.js';
 
 const HOUR = 3_600_000, DAY = 24 * HOUR, WEEK = 7 * DAY;
 const START = Date.UTC(2027, 0, 1); // the Friday of season 1, weekend 1
@@ -60,6 +60,30 @@ const ALL_MISSED = (friday) => `(SELECT COUNT(*) * ${MOST_OFF} FROM national_mat
 const OFF_SAVED = `COALESCE(SUM(${MOST_OFF} - MIN(${MOST_OFF}, ABS(p.home - m.home_score) + ABS(p.away - m.away_score))), 0)`;
 const PLAYING = 'NOT EXISTS (SELECT 1 FROM suspended WHERE user_id = u.id)';
 
+// The tables are read by everyone who opens the page, and again every 30 seconds while a match is played.
+// So each one is kept as a single row, in order, and made again only when something in it changes.
+const PARTS = ['id', 'username', 'position', 'spot', 'points', 'exact', 'difference', 'winner', 'off', 'played', 'before'];
+const keepTable = (period) => [`INSERT INTO national_tables SELECT ?, json_group_array(json_array(${PARTS.join(', ')}) ORDER BY spot) FROM (
+    SELECT u.id, u.username, RANK() OVER (ORDER BY ${BETTER}) position, ROW_NUMBER() OVER (ORDER BY ${BETTER}, u.username) spot, n.points, n.exact, n.difference, n.winner, n.off, n.played, b.position before
+    FROM national_scores n JOIN users u ON u.id = n.user_id LEFT JOIN national_before b ON b.period = n.period AND b.user_id = n.user_id WHERE n.period = ? AND ${PLAYING})
+  WHERE true ON CONFLICT(period) DO UPDATE SET list = excluded.list WHERE list != excluded.list`, period, period];
+const keepCount = (friday) => [`INSERT INTO national_tables SELECT ?, COUNT(DISTINCT p.user_id) FROM national_matches n JOIN national_picks p ON p.match_id = n.match_id WHERE n.friday = ?
+  ON CONFLICT(period) DO UPDATE SET list = excluded.list`, `in:${friday}`, friday];
+// Everything is made again after someone is locked out, let back in or deletes their account.
+export const FORGET_TABLES = ['DELETE FROM national_tables'];
+
+async function kept(db, period, make) {
+  const read = () => db.get('SELECT list FROM national_tables WHERE period = ?', period);
+  const row = await read() ?? (await db.run(...make), await read());
+  return JSON.parse(row?.list ?? '[]');
+}
+const everyone = async (db, period) => (await kept(db, period, keepTable(period))).map((row) => Object.fromEntries(PARTS.map((part, i) => [part, row[i]])));
+const playersIn = async (db, friday) => Number(await kept(db, `in:${friday}`, keepCount(friday)));
+const fridaysOf = async (db, matches) => (await db.all('SELECT DISTINCT friday FROM national_matches WHERE match_id IN (SELECT value FROM json_each(?))', JSON.stringify(matches))).map((n) => n.friday);
+// Put around a change to someone's picks: takes them out of the count before it, and back in after it if they have one.
+const countAgain = (user, friday, by) => [`UPDATE national_tables SET list = list + ? WHERE period = ?
+  AND EXISTS (SELECT 1 FROM national_matches n JOIN national_picks p ON p.match_id = n.match_id AND p.user_id = ? WHERE n.friday = ?)`, by, `in:${friday}`, user, friday];
+
 export async function countPoints(db, now = Date.now()) {
   // What everyone said, once a match has started. Before that, nobody can see it.
   await db.run(`UPDATE national_matches SET crowd = (SELECT json_array(COALESCE(SUM(home > away), 0), COALESCE(SUM(home = away), 0), COALESCE(SUM(home < away), 0))
@@ -75,17 +99,21 @@ export async function countPoints(db, now = Date.now()) {
       AND EXISTS (SELECT 1 FROM national_matches x JOIN national_picks p ON p.match_id = x.match_id WHERE x.friday = n.friday AND p.user_id NOT IN (SELECT user_id FROM suspended)))
     ORDER BY n.friday LIMIT 1`, now - 14 * DAY, now - 40 * DAY); // the second part is for a weekend that was counted before goals off were
   if (!round) return;
-  const add = (period, from, ...values) => [
-    ['DELETE FROM national_scores WHERE period = ?', period],
-    [`INSERT INTO national_scores (period, user_id, points, exact, difference, winner, off, played) ${from}`, period, ...values],
+  // Only the rows that changed are written. left: who still belongs in it, so anyone else is taken out.
+  const add = (period, left, of, from, ...values) => [
+    [`INSERT INTO national_scores (period, user_id, points, exact, difference, winner, off, played) ${from}
+      ON CONFLICT(period, user_id) DO UPDATE SET points = excluded.points, exact = excluded.exact, difference = excluded.difference, winner = excluded.winner, off = excluded.off, played = excluded.played
+      WHERE (points, exact, difference, winner, off, played) != (excluded.points, excluded.exact, excluded.difference, excluded.winner, excluded.off, excluded.played)`, period, ...values],
+    [`DELETE FROM national_scores WHERE period = ? AND user_id NOT IN (${left})`, period, of],
+    keepTable(period),
   ];
   await db.batch([
-    ...add(`week:${round.friday}`, `SELECT ?, p.user_id, SUM(${SCORE_SQL}), ${COUNTS_SQL}, ${ALL_MISSED('?')} - ${OFF_SAVED}, COUNT(*) >= (SELECT COUNT(*) FROM national_matches WHERE friday = ?)
+    ...add(`week:${round.friday}`, `SELECT p.user_id FROM national_matches n JOIN national_picks p ON p.match_id = n.match_id WHERE n.friday = ? AND NOT EXISTS (SELECT 1 FROM suspended WHERE user_id = p.user_id)`, round.friday, `SELECT ?, p.user_id, SUM(${SCORE_SQL}), ${COUNTS_SQL}, ${ALL_MISSED('?')} - ${OFF_SAVED}, COUNT(*) >= (SELECT COUNT(*) FROM national_matches WHERE friday = ?)
       FROM national_picks p JOIN (SELECT n.friday, n.match_id id, CASE WHEN ${DONE} THEN m.home_score END home_score, CASE WHEN ${DONE} THEN m.away_score END away_score
         FROM national_matches n JOIN matches m ON m.id = n.match_id WHERE n.friday = ?) m ON m.id = p.match_id
       WHERE NOT EXISTS (SELECT 1 FROM suspended WHERE user_id = p.user_id) GROUP BY p.user_id`, round.friday, round.friday, round.friday),
     // Every weekend is there for everyone who played in the season. One they skipped has no points and every match missed.
-    ...add(`season:${round.season}`, `SELECT ?, user_id, SUM(points), SUM(exact), SUM(difference), SUM(winner), SUM(off), MAX(weeks) FROM (
+    ...add(`season:${round.season}`, `SELECT s.user_id FROM national_rounds o JOIN national_scores s ON s.period = 'week:' || o.friday WHERE o.season = ?`, round.season, `SELECT ?, user_id, SUM(points), SUM(exact), SUM(difference), SUM(winner), SUM(off), MAX(weeks) FROM (
         SELECT a.*, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY ${BETTER}) n, SUM(came) OVER (PARTITION BY user_id) weeks FROM (
           SELECT u.user_id, COALESCE(w.points, 0) points, COALESCE(w.exact, 0) exact, COALESCE(w.difference, 0) difference, COALESCE(w.winner, 0) winner,
             COALESCE(w.off, ${ALL_MISSED('r.friday')}) off, w.user_id IS NOT NULL came
@@ -107,6 +135,7 @@ async function rememberPlaces(db, now) {
     ['DELETE FROM national_before'],
     [`INSERT INTO national_before SELECT n.period, n.user_id, ROW_NUMBER() OVER (PARTITION BY n.period ORDER BY ${BETTER}, u.username) FROM national_scores n JOIN users u ON u.id = n.user_id
       WHERE n.period IN (?, ?) AND ${PLAYING}`, `week:${last.friday}`, `season:${last.season}`],
+    FORGET_TABLES, // the arrows are in them
     ["INSERT INTO settings VALUES ('national-day', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value", day],
   ]);
 }
@@ -127,26 +156,18 @@ async function endSeason(db, now) {
   ]);
 }
 
+const placeOf = (list, user) => {
+  const p = user && list.find((x) => x.id === user);
+  return p ? { position: p.position, spot: p.spot, players: list.length, points: p.points, exact: p.exact, difference: p.difference, winner: p.winner, off: p.off, played: p.played } : null;
+};
 // One player's place in a weekend or a season, or null.
-export async function standing(db, period, user) {
-  const p = user && await db.get('SELECT points, exact, difference, winner, off, played FROM national_scores WHERE period = ? AND user_id = ?', period, user);
-  if (!p) return null;
-  const mine = [p.points, p.exact, p.difference, p.winner, -p.off]; // fewer goals off is better
-  // level: how many are equal on everything but come before this player A to Z.
-  const { n, above, level } = await db.get(`SELECT COUNT(*) n, SUM((n.points, n.exact, n.difference, n.winner, -n.off) > (?, ?, ?, ?, ?)) above,
-      SUM((n.points, n.exact, n.difference, n.winner, -n.off) = (?, ?, ?, ?, ?) AND u.username < (SELECT username FROM users WHERE id = ?)) level
-    FROM national_scores n JOIN users u ON u.id = n.user_id WHERE n.period = ? AND ${PLAYING}`, ...mine, ...mine, user, period);
-  return { position: (above ?? 0) + 1, spot: (above ?? 0) + (level ?? 0) + 1, players: n, points: p.points, exact: p.exact, difference: p.difference, winner: p.winner, off: p.off, played: p.played };
-}
+export const standing = async (db, period, user) => (user ? placeOf(await everyone(db, period), user) : null);
 
 async function table(db, period, user, listed) {
-  const list = rank(await db.all(`SELECT u.id, u.username, p.points, p.exact, p.difference, p.winner, p.off, -p.off near, b.position before FROM national_scores p JOIN users u ON u.id = p.user_id
-    LEFT JOIN national_before b ON b.period = p.period AND b.user_id = p.user_id
-    WHERE p.period = ? AND ${PLAYING} ORDER BY p.points DESC, p.exact DESC, p.difference DESC, p.winner DESC, p.off, u.username LIMIT ${listed}`, period));
-  const you = await standing(db, period, user), before = you && await db.get('SELECT position FROM national_before WHERE period = ? AND user_id = ?', period, user);
-  const moved = (was, spot) => (was ? was - spot : null);
-  return { list: list.map((p) => ({ username: p.username, position: p.position, spot: p.spot, points: p.points, exact: p.exact, difference: p.difference, winner: p.winner, off: p.off, moved: moved(p.before, p.spot), you: p.id === user })),
-    you: you && { ...you, moved: moved(before?.position, you.spot) } };
+  const list = await everyone(db, period), you = placeOf(list, user);
+  const moved = (p) => (p.before ? p.before - p.spot : null);
+  return { list: list.slice(0, listed).map((p) => ({ username: p.username, position: p.position, spot: p.spot, points: p.points, exact: p.exact, difference: p.difference, winner: p.winner, off: p.off, moved: moved(p), you: p.id === user })),
+    you: you && { ...you, moved: moved(list[you.spot - 1]) } };
 }
 
 const POSSIBLE = ['TIMED', 'SCHEDULED'];
@@ -172,10 +193,10 @@ export async function showNational(db, user, now, editStop, full = false) {
   const round = await db.get('SELECT * FROM national_rounds ORDER BY friday DESC LIMIT 1');
   if (!round) return { ...next, ready: false, matches: [], players: 0, weekend: null, all: null, last: null, live: false };
   const listed = full ? LISTED_FULL : LISTED;
-  const [matches, picks, { n: players }, weekend, all, last] = await Promise.all([
+  const [matches, picks, players, weekend, all, last] = await Promise.all([
     db.all('SELECT m.*, n.crowd FROM national_matches n JOIN matches m ON m.id = n.match_id WHERE n.friday = ? ORDER BY m.kickoff, m.home', round.friday),
     db.all(`SELECT p.* FROM national_picks p JOIN national_matches n ON n.match_id = p.match_id WHERE n.friday = ? AND p.user_id = ?`, round.friday, user ?? 0),
-    db.get('SELECT COUNT(DISTINCT p.user_id) n FROM national_matches n JOIN national_picks p ON p.match_id = n.match_id WHERE n.friday = ?', round.friday),
+    playersIn(db, round.friday),
     table(db, `week:${round.friday}`, user, listed), table(db, `season:${round.season}`, user, listed), lastSeason(db, user)]);
   const weeks = user && weekend.you || all.you ? await weeksOf(db, round.season, user) : [];
   const points = new Map((await db.all(`SELECT p.match_id id, ${SCORE_SQL} points FROM national_matches n JOIN national_picks p ON p.match_id = n.match_id JOIN matches m ON m.id = n.match_id
@@ -196,16 +217,18 @@ export const lastKnown = (p) => [p.was === undefined ? 0 : 1, p.was?.home ?? nul
 
 // The database checks the times as it saves, like in friends' leagues: new scores until kick-off, changes until editStop before.
 export async function savePicks(db, user, list, now, editStop) {
-  const results = await db.batch(list.map((p) => [`INSERT INTO national_picks SELECT ?, m.id, ?, ?, ? FROM national_matches n JOIN matches m ON m.id = n.match_id
+  const fridays = await fridaysOf(db, list.map((p) => String(p.match)));
+  const results = (await db.batch([...fridays.map((f) => countAgain(user, f, -1)), ...list.map((p) => [`INSERT INTO national_picks SELECT ?, m.id, ?, ?, ? FROM national_matches n JOIN matches m ON m.id = n.match_id
     WHERE m.id = ? AND m.kickoff > ? AND m.kickoff < n.friday + 4 * 86400000 AND m.status IN ('TIMED','SCHEDULED')
     ON CONFLICT DO UPDATE SET home = excluded.home, away = excluded.away WHERE (SELECT kickoff FROM matches WHERE id = excluded.match_id) > ? AND ${NOT_NEWER('national_picks')}`,
-  user, p.home, p.away, now, String(p.match), now, now + editStop, ...lastKnown(p)]));
+  user, p.home, p.away, now, String(p.match), now, now + editStop, ...lastKnown(p)]), ...fridays.map((f) => countAgain(user, f, 1))])).slice(fridays.length);
   return list.filter((p, i) => results[i].changes).map((p) => String(p.match)); // the matches that were saved
 }
 
 // Takes a saved score away again, only while it could still be changed.
 export async function removePick(db, user, match, now, editStop) {
-  const { changes } = await db.run(`DELETE FROM national_picks WHERE user_id = ? AND match_id = ?
-    AND (SELECT kickoff FROM matches WHERE id = national_picks.match_id AND status IN ('TIMED','SCHEDULED')) > ?`, user, match, now + editStop);
-  return changes > 0;
+  const fridays = await fridaysOf(db, [match]);
+  const results = await db.batch([...fridays.map((f) => countAgain(user, f, -1)), [`DELETE FROM national_picks WHERE user_id = ? AND match_id = ?
+    AND (SELECT kickoff FROM matches WHERE id = national_picks.match_id AND status IN ('TIMED','SCHEDULED')) > ?`, user, match, now + editStop], ...fridays.map((f) => countAgain(user, f, 1))]);
+  return results[fridays.length].changes > 0;
 }

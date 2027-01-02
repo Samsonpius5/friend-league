@@ -2293,11 +2293,13 @@ test('the National League: secret scores, best 3 of 4 weekends, and trophies at 
   // Two people equal on everything: different numbers in the list and on their own strip, the same place.
   const { id: twin } = await web.db.get("SELECT id FROM users WHERE username = 'Player1'"), before = await web.db.get('SELECT * FROM national_scores WHERE user_id = ? AND period = ?', twin, `week:${page.friday}`);
   await web.db.run('UPDATE national_scores SET points = 30, exact = 6, difference = 0, winner = 0, off = 0 WHERE user_id = ? AND period = ?', twin, before.period);
+  await web.db.run('DELETE FROM national_tables'); // changed by hand, so the kept table is made again
   const tied = (await see()).weekend;
   assert.deepEqual(tied.list.map((p) => [p.spot, p.position, p.username]), [[1, 1, 'Player0'], [2, 1, 'Player1'], [3, 3, 'Player3'], [4, 4, 'Player2']]);
   const { standing } = await import('../src/national.js');
   assert.deepEqual((({ position, spot }) => [position, spot])(await standing(web.db, before.period, twin)), [1, 2]);
   await web.db.run('UPDATE national_scores SET points = ?, exact = ?, difference = ?, winner = ?, off = ? WHERE user_id = ? AND period = ?', before.points, before.exact, before.difference, before.winner, before.off, twin, before.period);
+  await web.db.run('DELETE FROM national_tables');
 
   // Three more weekends. Player1 misses none, and their worst one is left out. A match moved to another week doesn't count.
   for (const [w, mine, theirs] of [[1, [0, 0], [2, 0]], [2, [2, 0], [2, 0]], [3, [2, 0], [0, 3]]]) {
@@ -2714,4 +2716,34 @@ test('comeboardng.com/national has its own words and picture, and opens the Nati
   assert.equal(opens(''), '/?from=national#/top');
   assert.equal(opens('?from=flyer'), '/?from=flyer#/top');
   assert.equal(opens('?from="><script>'), '/?from=national#/top');
+});
+
+test('the National League table is kept in one row, and always says what the scores say', async () => {
+  const db = openDatabase(':memory:'), H = 3_600_000, F = Date.UTC(2027, 0, 1), { showNational, savePicks, removePick, FORGET_TABLES } = await import('../src/national.js');
+  for (let u = 1; u <= 3; u++) await db.run('INSERT INTO users VALUES (?, ?, ?, 1)', u, 'P' + u, 'x');
+  await db.run('INSERT INTO national_rounds VALUES (?, 1, 1)', F);
+  for (const m of ['a', 'b']) {
+    await db.run("INSERT INTO matches VALUES (?, 'Premier League', ?, ?, ?, 'TIMED', NULL, NULL, 0)", m, 'H' + m, 'A' + m, F + 40 * H);
+    await db.run('INSERT INTO national_matches (match_id, friday) VALUES (?, ?)', m, F);
+  }
+  const look = (now) => showNational(db, 1, now, H / 2), say = (u, home, away, ...list) => savePicks(db, u, list.map((match) => ({ match, home, away })), F, H / 2);
+  assert.equal((await look(F)).players, 0);
+  await say(1, 1, 0, 'a', 'b'); await say(1, 2, 0, 'a'); await say(2, 0, 0, 'a'); await say(3, 1, 0, 'nothing');
+  assert.equal((await look(F)).players, 2, 'each person once, and nobody whose score was refused');
+  assert.equal(await removePick(db, 1, 'a', F, H / 2), true);
+  assert.equal((await look(F)).players, 2, 'still has one left');
+  await removePick(db, 1, 'b', F, H / 2);
+  assert.equal((await look(F)).players, 1);
+  await say(1, 2, 0, 'a');
+  const goal = async (home, away) => { await db.run("UPDATE matches SET status = 'IN_PLAY', home_score = ?, away_score = ? WHERE id = 'a'", home, away); await countPoints(db, F + 41 * H); return (await look(F + 41 * H)).weekend.list.map((p) => [p.username, p.points]); };
+  assert.deepEqual(await goal(0, 0), [['P2', 5], ['P1', 0]]);
+  assert.deepEqual(await goal(2, 0), [['P1', 5], ['P2', 0]], 'the next look has the goal');
+  await db.batch([['INSERT INTO suspended VALUES (1)'], FORGET_TABLES]);
+  assert.deepEqual((await look(F + 41 * H)).weekend.list.map((p) => [p.username, p.spot]), [['P2', 1]]);
+});
+
+test('catching up on old matches reads only the ones that are not over', async () => {
+  const db = openDatabase(':memory:');
+  const plan = (await db.all("EXPLAIN QUERY PLAN SELECT m.id FROM matches m WHERE m.id LIKE 'fd-%' AND m.kickoff < 5 AND m.status NOT IN ('FINISHED','CANCELLED','AWARDED') ORDER BY m.kickoff DESC LIMIT 20")).map((r) => r.detail).join();
+  assert.match(plan, /matches_open/);
 });

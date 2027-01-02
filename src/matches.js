@@ -107,13 +107,16 @@ export async function syncMatches(db, key, now = Date.now(), get = fetch) {
   const found = await askAgain(db, await ask(`dateFrom=${isoDay(now - 2 * DAY)}&dateTo=${isoDay(now + 7 * DAY)}`), now, ask);
 
   // Catch up on league matches that finished while the site was switched off.
+  // The index matches_open holds only the matches that aren't over. Without it, every old match is read each time.
   const old = await db.all(`SELECT m.id FROM matches m WHERE (EXISTS (SELECT 1 FROM league_matches WHERE match_id = m.id) OR EXISTS (SELECT 1 FROM national_matches WHERE match_id = m.id))
     AND m.id LIKE 'fd-%' AND m.kickoff < ? AND m.status NOT IN ('FINISHED','CANCELLED','AWARDED')
     ORDER BY m.kickoff DESC LIMIT 20`, now - 2 * DAY);
   if (old.length) found.push(...await ask('ids=' + old.map((m) => m.id.slice(3)).join(',')));
 
   // Other competitions are ignored, except for matches saved before: a league may be using them.
-  const saved = new Set((await db.all('SELECT id FROM matches WHERE kickoff > ?', now - 4 * DAY)).map((m) => m.id));
+  // Only those are looked up: reading every saved match here used almost half of the free daily allowance.
+  const others = found.filter((m) => !COMPETITIONS[m.competition.code]).map((m) => 'fd-' + m.id);
+  const saved = new Set(others.length ? (await db.all('SELECT id FROM matches WHERE id IN (SELECT value FROM json_each(?)) AND kickoff > ?', JSON.stringify(others), now - 4 * DAY)).map((m) => m.id) : []);
   const ours = found.filter((m) => COMPETITIONS[m.competition.code] || saved.has('fd-' + m.id));
   await saveBadges(db, ours);
   return save(db, ours.map(readMatch));

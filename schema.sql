@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS matches (
   sample INTEGER NOT NULL DEFAULT 0  -- 1 = made-up match for testing
 );
 CREATE INDEX IF NOT EXISTS matches_kickoff ON matches(kickoff);
+-- Only matches that aren't over. The words must stay the same as in syncMatches, or SQLite won't use it.
+CREATE INDEX IF NOT EXISTS matches_open ON matches(kickoff) WHERE status NOT IN ('FINISHED','CANCELLED','AWARDED');
 
 CREATE TABLE IF NOT EXISTS leagues (
   id INTEGER PRIMARY KEY,
@@ -259,7 +261,13 @@ CREATE TABLE IF NOT EXISTS national_scores (
   played INTEGER NOT NULL,           -- a weekend: 1 if they predicted every match. A season: how many weekends they played
   PRIMARY KEY (period, user_id)
 );
-CREATE INDEX IF NOT EXISTS national_scores_best ON national_scores(period, points DESC, exact DESC, difference DESC, winner DESC, off);
+DROP INDEX IF EXISTS national_scores_best; -- the order is kept in national_tables now
+-- Each table as it is shown, worked out once after every change instead of each time someone looks. A missing one is made again.
+-- 'week:' and 'season:' hold everyone in order. 'in:' and a Friday holds how many people predicted that weekend.
+CREATE TABLE IF NOT EXISTS national_tables (
+  period TEXT PRIMARY KEY,
+  list TEXT NOT NULL
+);
 -- Champions who said yes to having their name on the front page. No row means no.
 CREATE TABLE IF NOT EXISTS front_names (
   user_id INTEGER NOT NULL REFERENCES users(id),
@@ -282,6 +290,7 @@ CREATE TABLE IF NOT EXISTS national_finishes (
   players INTEGER NOT NULL,
   PRIMARY KEY (user_id, season)
 );
+CREATE INDEX IF NOT EXISTS national_finishes_season ON national_finishes(season, position);
 CREATE INDEX IF NOT EXISTS predictions_match ON predictions(match_id);
 
 -- Leagues whose trophies were given out, so nobody gets one twice.
