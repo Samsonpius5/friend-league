@@ -685,6 +685,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         (SELECT json_object('home', m.home, 'away', m.away, 'kickoff', m.kickoff, 'status', m.status) FROM league_matches x JOIN matches m ON m.id = x.match_id
           WHERE x.league_id = l.id AND m.kickoff > ? AND m.status IN ('TIMED','SCHEDULED')
           AND NOT EXISTS (SELECT 1 FROM predictions p WHERE p.league_id = l.id AND p.match_id = m.id AND p.user_id = ?) ORDER BY m.kickoff, m.home LIMIT 1) missing,
+        (SELECT json_group_array(json(pick)) FROM (SELECT json_object('home', m.home, 'away', m.away, 'kickoff', m.kickoff, 'status', m.status) pick FROM predictions p JOIN matches m ON m.id = p.match_id
+          WHERE p.league_id = l.id AND p.user_id = ? AND m.kickoff > ? AND m.status IN ('TIMED','SCHEDULED') ORDER BY m.kickoff, m.home LIMIT 2)) locks,
         (SELECT COUNT(*) FROM predictions p WHERE p.league_id = l.id AND p.user_id = ?) saved, ${OLD_NAME},
         NOT EXISTS (SELECT 1 FROM league_matches x JOIN matches m ON m.id = x.match_id
           WHERE x.league_id = l.id AND m.status NOT IN ('FINISHED','CANCELLED','AWARDED')) over,
@@ -693,7 +695,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
             'done', SUM(m.status IN ('FINISHED','CANCELLED','AWARDED')))
           FROM league_matches x JOIN matches m ON m.id = x.match_id WHERE x.league_id = l.id) time
         FROM leagues l JOIN members me ON me.league_id = l.id AND me.user_id = ?
-        LEFT JOIN league_info i ON i.league_id = l.id ORDER BY me.joined DESC, l.created DESC, l.id DESC`, clock(), user.id, clock(), user.id, clock(), user.id, user.id, clock(), user.id);
+        LEFT JOIN league_info i ON i.league_id = l.id ORDER BY me.joined DESC, l.created DESC, l.id DESC`, clock(), user.id, clock(), user.id, clock(), user.id, user.id, clock() + EDIT_STOP, user.id, clock(), user.id);
       // Your place in every league that is being played, the same as in its own table.
       const going = list.map((l) => ({ ...l, time: JSON.parse(l.time) })).filter((l) => !l.over && l.time.first <= clock()).map((l) => l.id);
       const players = !going.length ? [] : await db.all(`SELECT x.league_id league, u.id, u.username, COALESCE(SUM(CASE WHEN m.id IS NOT NULL THEN ${SCORE_SQL} END), 0) points, ${COUNTS_SQL}, ${nearSql('x.league_id')}
@@ -708,7 +710,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         const you = rank(players.filter((p) => p.league === id)).find((p) => p.id === user.id);
         return { spot: you.spot, points: you.points };
       };
-      return { data: list.map((l) => ({ ...l, you: placeIn(l.id), about: aboutOf(l), over: !!l.over, time: JSON.parse(l.time), missing: JSON.parse(l.missing ?? 'null'), amounts: amountsOf(l) })) };
+      return { data: list.map((l) => ({ ...l, you: placeIn(l.id), about: aboutOf(l), over: !!l.over, time: JSON.parse(l.time), missing: JSON.parse(l.missing ?? 'null'), locks: JSON.parse(l.locks), amounts: amountsOf(l) })) };
     },
 
     // Makes a link that shows how an ended league went. Only its players can, and until one does nobody outside sees it.

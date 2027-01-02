@@ -12,7 +12,7 @@ import { tick } from '../src/tick.js';
 import worker from '../src/worker.js';
 import { MOST_OFF, near, rank, score, SCORE_SQL } from '../src/scoring.js';
 import { giveTrophies } from '../src/trophies.js';
-import { choose, fridayOf, runNational } from '../src/national.js';
+import { choose, countPoints, fridayOf, runNational } from '../src/national.js';
 import { levelOf } from '../src/levels.js';
 import { createSignIn } from '../src/signin.js';
 import { emailMeant, aboutMoney, about, dares, DUELS, headline, intro, shout, MONEY, payouts, rules, tieGuide, ties } from '../public/words.js';
@@ -2651,4 +2651,53 @@ test('a late result is asked about again, and the newest answer wins', async () 
   assert.deepEqual([asked.length, (await row()).status], [1, 'FINISHED'], 'an old answer never undoes a result, and nothing more is asked');
   await tick(db, 'key', 5, late, async () => { throw new Error('service down'); });
   assert.match((await db.get("SELECT value FROM settings WHERE name = 'scores-problem'")).value, /service down/);
+});
+
+test('Home names the next pick that locks, from the real schedule', async () => {
+  const { db, ada, matches, id, forward } = await twoPlayers(), M = 60_000, start = Date.UTC(2027, 0, 1);
+  const time = [Date.UTC(2027, 0, 2, 12, 30), Date.UTC(2027, 0, 2, 15), Date.UTC(2027, 0, 3, 16, 30)];
+  for (const [i, m] of matches.entries()) await db.run("UPDATE matches SET kickoff = ?, status = 'TIMED' WHERE id = ?", time[i], m.id);
+  const locks = async () => (await ada('GET', '/leagues')).data[0].locks.map((m) => m.kickoff);
+  const save = async (i, home) => (await ada('POST', `/leagues/${id}/predictions`, { predictions: [{ match: matches[i].id, home, away: 0 }] })).data.saved;
+  let now = start;
+  const to = (t) => { forward(t - now); now = t; };
+  assert.deepEqual(await locks(), [], 'nothing saved, nothing to lock');
+  for (const i of [0, 1, 2]) await save(i, 1);
+  to(time[0] - 30 * M - 1);
+  assert.deepEqual(await locks(), [time[0], time[1]], 'a moment before');
+  to(time[0] - 30 * M);
+  assert.deepEqual(await locks(), [time[1], time[2]], 'exactly then the next one takes over');
+  assert.deepEqual([await save(0, 2), await save(1, 2), await save(2, 2)], [0, 1, 1], 'later picks stay open');
+  await db.run('UPDATE matches SET kickoff = ? WHERE id = ?', time[2] + 60 * M, matches[1].id);
+  assert.deepEqual(await locks(), [time[2], time[2] + 60 * M], 'a match that moved');
+  to(time[2] + 60 * M);
+  assert.deepEqual(await locks(), []);
+});
+
+test('looking at the National League never enters anyone; the first saved score does', async () => {
+  const { db, ada } = await twoPlayers(), friday = Date.UTC(2027, 0, 1);
+  await db.run('INSERT INTO national_rounds VALUES (?, 1, 1)', friday);
+  for (const [id, kickoff] of [['n1', friday + 40 * 3_600_000], ['n2', friday + 41 * 3_600_000]]) {
+    await db.run("INSERT INTO matches VALUES (?, 'Premier League', 'A', 'B', ?, 'TIMED', NULL, NULL, 0)", id, kickoff);
+    await db.run('INSERT INTO national_matches (match_id, friday) VALUES (?, ?)', id, friday);
+  }
+  await ada('GET', '/national'); await ada('GET', '/national?full=1');
+  await db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0 WHERE id = 'n1'");
+  await countPoints(db, friday + 42 * 3_600_000);
+  const places = () => db.all("SELECT points, off FROM national_scores WHERE period LIKE 'week:%'").then((l) => l.map((p) => ({ ...p })));
+  assert.deepEqual(await places(), [], 'no place, no missed matches');
+  assert.equal((await ada('POST', '/national', { predictions: [{ match: 'n2', home: 1, away: 0 }] })).data.saved, 1);
+  await db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0 WHERE id = 'n2'");
+  await countPoints(db, friday + 44 * 3_600_000);
+  assert.deepEqual(await places(), [{ points: 5, off: 10 }], 'in from the first score, and the match before it was missed');
+});
+
+test('a winner’s trophy counts people who predicted, not people who joined', async () => {
+  const { db, ada, tobi, matches, id, code, ...web } = await twoPlayers(), kemi = web.player();
+  await kemi('POST', '/signup', { username: 'Kemi', key: 'd'.repeat(64) });
+  for (const who of [tobi, kemi]) await who('POST', '/join', { code });
+  for (const who of [ada, tobi]) await who('POST', `/leagues/${id}/predictions`, { predictions: matches.map((m) => ({ match: m.id, home: 1, away: 0 })) });
+  await db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0");
+  await giveTrophies(db, Date.UTC(2027, 0, 8));
+  assert.equal((await db.get('SELECT COUNT(*) n FROM trophies')).n, 0, 'three joined, but only two predicted');
 });

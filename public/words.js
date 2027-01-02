@@ -28,11 +28,11 @@ export const about = `<section class="block"><h2>Choose Your ${DUELS ? 'Challeng
 
 // Two short ways in: for someone who got an invite, and for someone who starts a league.
 export const how = `<section class="block"><h2>How it works</h2><div class="routes">
-  <article class="card"><h3>You got an invite</h3><ol class="steps">
+  <article class="card"><h3>You got an invite</h3><ol class="steps" role="list">
     <li><h4>Open the invite</h4><p>See the league, its matches and who’s in before you join.</p></li>
     <li><h4>Predict scores</h4><p>You can change a score until 30 minutes before kick-off. Nobody sees it until the match starts, so nobody can copy.</p></li>
     <li><h4>Follow the table</h4><p>It moves as the goals go in. When the last match ends, whoever is on top is the champion.</p></li></ol></article>
-  <article class="card"><h3>You’re starting one</h3><ol class="steps">
+  <article class="card"><h3>You’re starting one</h3><ol class="steps" role="list">
     <li><h4>Pick matches</h4><p>Choose the dates, then at least 5 real games from the top leagues, up to the end of the season.</p></li>
     <li><h4>Invite friends</h4><p>Send one link to your WhatsApp group. Or make the league public, so anyone can join.</p></li>
     <li><h4>Follow the table</h4><p>You predict too. The table adds everybody’s points by itself.</p></li></ol></article></div></section>`;
@@ -148,7 +148,7 @@ export const offGuide = `<details class="off"><summary>What is OFF (goals off)?<
     <p>Didn\u2019t predict a match? You get 0 points and <b>10 off</b>. That way skipping a match never helps, and one match is never more than that. Saying 0-0 is a real prediction, not a missed one.</p>
     <p>Say Ada and Tobi both have 15 points, and everything else is level too. Ada is <b>7 off</b> and Tobi is <b>9 off</b>, so Ada is higher.</p></div></details>`;
 export const tieGuide = ({ duel = false, closest = true, season = false } = {}) => `<div class="tie"><p>When players have the same points, we check these one by one. We stop as soon as someone is ahead.</p>
-  <ol><li>More exact scores (EXT)</li><li>More right goal differences (DIF)</li><li>More right winners (WIN)</li>${closest ? '<li>Fewer goals off (OFF)</li>' : ''}</ol>
+  <ol role="list"><li>More exact scores (EXT)</li><li>More right goal differences (DIF)</li><li>More right winners (WIN)</li>${closest ? '<li>Fewer goals off (OFF)</li>' : ''}</ol>
   ${closest ? offGuide : ''}
   ${season ? '<p>Only your best 3 weekends count, for points and for goals off. To find your best, we compare your weekends by points first, then by the checks above, so with the same points the weekend with fewer exact scores goes, and so on. The weekend left out takes its goals off with it. If you miss a second weekend, that one counts: 0 points and <b>10 off</b> for each match.</p>' : ''}
   <p>Still level after that? ${duel ? 'It\u2019s a draw.' : 'They share the place.'}</p></div>`;

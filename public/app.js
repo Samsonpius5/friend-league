@@ -205,8 +205,8 @@ async function cardParts() {
 async function shareCard(data) {
   const logo = await cardParts(), winner = champion(data);
   const proof = data.over && data.id ? await resultLink(data) : '';
-  const words = winner?.you ? `Na me sabi ball pass! I won “${data.name}” on Comeboard. ${proof ? `See the proof: ${proof}` : ''} ${headline} ${proof ? '' : HOME}`.trim()
-    : `${winner ? `${winner.username} won “${data.name}”` : data.name} on Comeboard. ${proof ? `See how it ended: ${proof}` : `${headline} ${HOME}`}`;
+  const words = (link) => (winner?.you ? `Na me sabi ball pass! I won “${data.name}” on Comeboard. ${link ? `See the proof: ${link}` : ''} ${headline} ${link ? '' : HOME}`.trim()
+    : `${winner ? `${winner.username} won “${data.name}”` : data.name} on Comeboard. ${link ? `See how it ended: ${link}` : `${headline} ${HOME}`}`);
   // Two sizes, both ready before anyone presses Share: phones only allow sharing straight after a tap.
   const sizes = await Promise.all([false, true].map(async (tall) => {
     const canvas = drawCard(data, ADDRESS, logo, tall);
@@ -226,10 +226,11 @@ async function shareCard(data) {
     sizes.forEach((x, n) => { x.canvas.hidden = n !== i; picker.querySelector(`[data-size="${n}"]`).setAttribute('aria-pressed', n === i); });
   }; });
   const canShare = !!navigator.canShare?.({ files: [file] });
-  if (!await ask(winner?.you ? 'You won. Show them.' : data.over ? 'Share the result' : 'Share the table', canShare ? `Send it to WhatsApp or anywhere else.${proof ? ' It goes with a link that shows the final table and the winner’s predictions, so friends can see it’s real.' + (MONEY ? ' It never shows money.' : '') : ''}` : 'Save the picture, then add it to your WhatsApp chat or Status.',
-    canShare ? 'Share' : 'Save picture', picker)) return;
+  const answer = await ask(winner?.you ? 'You won. Show them.' : data.over ? 'Share the result' : 'Share the table', canShare ? `Send it to WhatsApp or anywhere else.${proof ? ` It goes with a result link, so friends can see it’s real. Anyone with that link sees the final table, with everyone’s usernames, and the winner’s predictions.${data.public ? '' : ' This league is private, so make sure your friends are fine with that, or send only the picture.'}` + (MONEY ? ' It never shows money.' : '') : ''}` : 'Save the picture, then add it to your WhatsApp chat or Status.',
+    canShare ? proof ? 'Share with the link' : 'Share' : 'Save picture', picker, 'Go back', canShare && proof ? 'Only the picture' : '');
+  if (!answer) return;
   if (canShare) {
-    try { await navigator.share({ files: [file], text: words }); return; }
+    try { await navigator.share({ files: [file], text: words(answer === 'other' ? '' : proof) }); return; }
     catch (error) { if (error.name === 'AbortError') return; } // closed on purpose; anything else falls through to saving
   }
   const link = document.createElement('a');
@@ -733,6 +734,14 @@ setInterval(() => document.querySelectorAll('[data-join]').forEach((x) => { cons
 // Keeps the countdowns right while a page stays open.
 setInterval(() => document.querySelectorAll('[data-start]').forEach((x) => { x.textContent = startText(JSON.parse(x.dataset.start)); }), 20_000);
 
+// Home names one deadline. When that moment passes, it asks again, so it never shows a lock that is over.
+setInterval(() => {
+  const line = $('[data-turn]');
+  if (!line || document.hidden || Number(line.dataset.turn) > serverNow() || !untouched()) return;
+  line.removeAttribute('data-turn');
+  show();
+}, 10_000);
+
 // The card for a league or one-on-one, on Home and Discover. From top to bottom: what it is, when it starts, who is in, then the small facts.
 const stats = (list) => `<dl class="stats">${list.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
 const entry = (l) => (l.amounts?.[0] ? ['Play money', `${naira(l.amounts[0])}`] : ['Entry', 'Free']);
@@ -744,11 +753,12 @@ function cardBody(l, time) {
   const loose = noTime({ status: time.loose === time.first ? 'SCHEDULED' : '', kickoff: time.first });
   const start = `<span data-start="${safe(JSON.stringify({ first: time.first, next: time.next, loose: time.loose, short: true }))}">${startText({ ...time, short: true })}</span>`;
   // What matters most comes first: your next deadline, then your place. Someone who isn't in yet sees the last moment to join.
-  const place = l.you && `${th(l.you.spot)} of ${l.members}`, guest = l.todo === undefined;
+  const place = l.you && `${th(l.you.spot)} of ${l.members}`, guest = l.todo === undefined, [lock, later] = l.locks ?? [];
   const info = l.todo ? panel(`${plural(l.todo, 'match')} left`, `${safe(l.missing.home)} v ${safe(l.missing.away)}. ${saveBy(l.missing)}`)
     : guest && canJoin ? joinTime(time, 'when')
-    : !guest && waiting && !duel && !loose ? panel(`${l.saved} of ${l.matches} saved`, `First kick-off ${at(time.first)}.${time.first - JOIN_STOP > now ? ` You can edit until ${hour(time.first - JOIN_STOP)}.` : ''}`)
-    : place && !duel ? panel(`You’re ${place}, ${plural(l.you.points, 'point')}`, time.live ? 'A match is being played now' : `${time.done} of ${plural(l.matches, 'match')} finished`)
+    : !guest && !place && !duel && lock ? panel(nextLock(lock), `${lockMatch(lock)}${later ? SEPARATE : ''} ${l.saved} of ${l.matches} saved.`)
+    : !guest && waiting && !duel && !loose ? panel(`${l.saved} of ${l.matches} saved`, `First kick-off ${at(time.first)}.`)
+    : place && !duel ? panel(`You’re ${place}, ${plural(l.you.points, 'point')}`, `${time.live ? 'A match is being played now' : `${time.done} of ${plural(l.matches, 'match')} finished`}${lock ? `. ${nextLock(lock)}: ${lockMatch(lock)}` : ''}`)
     : waiting ? panel(`${full && !duel ? '<b>Filled up!</b>' : ''}${start}`, loose ? 'Time not set yet' : `Kick-off: ${when(time.first)}${canJoin && !full && !duel ? `. Friends can join until ${hour(time.first - JOIN_STOP)}` : ''}`)
     : panel(`${time.done} of ${plural(l.matches, 'match')} finished`, time.live ? 'A match is being played now' : time.next ? `Next match in ${until(time.next)}` : 'Waiting for the final score');
   const who = duel ? `<p class="versus-line"><strong>${l.opponent ? `You v ${safe(l.opponent)}` : canJoin || waiting ? 'Waiting for someone to accept' : 'Nobody accepted in time'}</strong></p>`
@@ -967,7 +977,7 @@ function account(signup, invite, wanted) {
         <label>Username<input name="username" maxlength="${signup ? 20 : 254}" autocomplete="username" autocapitalize="none" spellcheck="false"${signup ? ' minlength="3" pattern="[A-Za-z0-9_]{3,20}" title="3 to 20 letters, numbers or underscores"' : ''} required>${signup ? USERNAME_RULE : ''}</label>
         ${signup ? newPassword('Password') : `<div class="field"><label>Password${secret('name="password" autocomplete="current-password" minlength="8" required')}</label><a href="#/forgot">Forgot password?</a></div>`}
         ${signup && mail ? `<label>Email (optional)<input name="email" type="email" autocomplete="email" maxlength="254"><span class="soft">${EMAIL_WHY}</span></label>` : ''}
-        ${signup ? `<p class="soft">Next, we’ll show you a recovery code. Keep it with your username: it’s the way back in if you forget your password${mail ? ' and have no email here' : ''}.</p>` : ''}
+        ${signup ? `<p class="soft">Next, we’ll show you a recovery code. Keep it with your username. If you forget your password, ${mail ? 'you’ll need that code or an email on your account' : 'that code is the way back in'}. Without ${mail ? 'either one' : 'it'}, we may not be able to get you back in.</p>` : ''}
         <button>${signup ? 'Sign up' : 'Log in'}</button></form>
       <div class="row between links"><a href="#/${signup ? 'login' : 'signup'}">${signup ? 'I already have an account' : 'Create an account'}</a></div>
       ${signup ? '' : '<div class="cant"><h2>Can’t access your account?</h2><div class="row between links"><a href="#/forgot-username">Forgot username?</a><a href="#/lost-code">I lost my code</a></div></div>'}</section></div></div>`;
@@ -1063,7 +1073,7 @@ function forgot(email = '') {
   page.innerHTML = `<div class="stage"><section class="card stack narrow"><h1>${me ? 'Choose a password' : 'Reset your password'}</h1>
     <p>We’ll email you a code, then you choose a new password.${me ? '' : ' We’ll show you your username too.'}${signIn.length && !me ? ` This also works if you joined with ${signIn.map((n) => NAMES[n]).join(', ').replace(/, ([^,]*)$/, ' or $1')} and want a password.` : ''}</p>
     <form id="forgot" class="stack"><label>Email<input name="email" type="email" autocomplete="username" maxlength="254" value="${safe(email)}" required></label><button>Email me a code</button></form>
-    ${me ? '<button class="plain" id="back">Back to my account</button>' : '<div class="row between links"><a href="#/login">Back to log in</a><a href="#/forgot/code">No email on my account</a></div>'}</section></div>`;
+    ${me ? '<button class="plain" id="back">Back to my account</button>' : '<div class="row between links"><a href="#/login">Back to log in</a></div><div class="cant"><h2>No email on your account?</h2><a class="button quiet" href="#/forgot/code">Use my recovery code</a></div>'}</section></div>`;
   if (me) $('#back').onclick = () => go('/account');
   onSubmit('#forgot', async (form) => {
     const ask = { email: form.email.trim(), reason: 'reset' };
@@ -1222,6 +1232,7 @@ async function look(code) {
           ${l.dare ? `<section class="card stack treats"><h2>The dare</h2><p>${dareFor(duel)}:</p><p class="dare">${safe(l.dare)}</p><p>${dareRule(duel)}</p></section>` : ''}
           ${duel ? `<section class="card"><p>You both predict the score, and more points wins. ${!MONEY ? '' : serverNow() < l.cancelUntil ? 'You can take your money back until 30 minutes before the first match.' : 'The first match starts in less than 30 minutes, so you can’t take your money back after this.'}</p></section>` : ''}
           ${!duel && !l.closed ? lockRule(time.first - 30 * 60_000, !!amount) : ''}
+          ${!duel && !l.public && !l.closed ? `<section class="card"><p><strong>This league is private.</strong> It’s never on Discover. Your scores stay secret until each match starts. ${PRIVATE_RESULT}</p></section>` : ''}
           ${pointsCard()}${tieCard({ duel })}</aside>
         <section class="stack"><h2>${plural(l.matches, 'match')}</h2>
           <div class="card fixtures">${[...days].map(([day, list]) => `<h3>${day}</h3><ul>${list.map((m) => `<li><span class="time">${clock(m)}</span>
@@ -1298,7 +1309,7 @@ TWO_COLUMNS.addEventListener('change', arrangeHome);
 const trophyName = (t) => t.kind === 'duel' ? `One-on-one win${t.name ? `: ${safe(t.name)}` : ''}` : t.kind === 'national' ? `National League, ${safe(t.name)}`
   : t.kind === 'month' ? 'Best on the whole site' : t.name ? safe(t.name) : 'A private league';
 const titlesCard = ({ titles, latest }) => `<a class="card row between purse side" href="#/player/${safe(me)}"><span class="with-face"><span class="coin">${icon('cup')}</span><span>My titles<span class="soft">${latest
-  ? `Latest: ${trophyName(latest)}${latest.place > 1 ? `, ${nth(latest.place)} place` : ''}` : 'Win a league of 3 or more people to get one'}</span></span></span><strong data-count="${titles}">${titles}</strong></a>`;
+  ? `Latest: ${trophyName(latest)}${latest.place > 1 ? `, ${nth(latest.place)} place` : ''}` : 'Win a league where 3 or more people predict'}</span></span></span><strong data-count="${titles}">${titles}</strong></a>`;
 
 let showing = 'all'; // which button is pressed on Home: all, playing or coming
 async function home() {
@@ -1315,6 +1326,9 @@ async function home() {
     const mineToDo = nation && inNational(nation) ? toPredict(nation).sort((a, b) => a.kickoff - b.kickoff) : [], more = mineToDo.length;
     // The one match to do next: whichever closes first, in your leagues or in the National League if you play it.
     const [soonest] = [...unfinished.map((g) => ({ ...g.missing, where: g.name, link: `league/${g.id}/finish` })), ...mineToDo.slice(0, 1).map((m) => ({ ...m, where: 'National League', link: 'top/finish' }))].sort((a, b) => a.kickoff - b.kickoff);
+    // With nothing missing, the next pick that closes, so nobody thinks the first lock closes them all.
+    const [lock] = [...games.flatMap((g) => (g.locks ?? []).slice(0, 1).map((m) => ({ ...m, where: g.name, link: `league/${g.id}` }))), ...(nation ? nation.matches.filter(canEdit).sort(byKickoff).slice(0, 1).map((m) => ({ ...m, where: 'National League', link: 'top' })) : [])].sort(byKickoff);
+    const turn = soonest ? [soonest.kickoff - JOIN_STOP, soonest.kickoff].find((t) => t > serverNow()) : lock && lock.kickoff - JOIN_STOP;
     const [ahead] = games.filter((g) => g.time.next).sort((a, b) => a.time.next - b.time.next);
     const started = (g) => g.time.first <= serverNow();
     // The same look as My Record. The round badge says the one thing that matters now: your place, or how many scores are missing, or that all are in.
@@ -1331,8 +1345,9 @@ async function home() {
     const playing = games.filter(started), coming = games.filter((g) => !started(g));
     const list = (some, empty) => `<section class="block">${some.length ? `<ul class="cards">${some.map(row).join('')}</ul>` : `<div class="card empty"><p>${empty}</p><a class="button quiet" href="#/explore">Find a league</a></div>`}</section>`;
     page.innerHTML = front(`<p class="lead">${todo + more ? `${plural(todo + more, 'match')} left to predict` : games.length ? 'All your scores are in. You don ready to show yourself?' : DUELS ? 'Start a league, or challenge your friend.' : 'Start a league, or join one.'}</p>
-        ${soonest ? `<p class="next-up">${todo + more > 1 ? 'First: ' : ''}<strong>${safe(soonest.home)} v ${safe(soonest.away)}</strong> in ${safe(soonest.where)}. ${saveBy(soonest)}</p>`
-          : ahead ? `<p class="next-up">Next kick-off: <strong>${at(ahead.time.next)}</strong> in ${safe(ahead.name)}. <a class="light-link" href="#/league/${ahead.id}">Check or edit</a></p>` : ''}
+        ${soonest ? `<p class="next-up" data-turn="${turn}">${todo + more > 1 ? 'First: ' : ''}<strong>${safe(soonest.home)} v ${safe(soonest.away)}</strong> in ${safe(soonest.where)}. ${saveBy(soonest)}</p>`
+          : lock ? `<p class="next-up" data-turn="${turn}"><strong>${nextLock(lock)}</strong><br>${lockMatch(lock).replace(/ Kick/, ` In ${safe(lock.where)}. Kick`)} <a class="light-link" href="#/${lock.link}">Check or edit</a></p>`
+          : ahead ? `<p class="next-up">Next kick-off: <strong>${at(ahead.time.next)}</strong> in ${safe(ahead.name)}. <a class="light-link" href="#/league/${ahead.id}">Open league</a></p>` : ''}
         <div class="row">${todo || more ? `<a class="button" href="#/${soonest.link}">Finish now</a><a class="button light" href="#/new/league">Start a League</a><a class="button ghost" href="#/join">Join a League</a>` : '<a class="button" href="#/new/league">Start a League</a><a class="button light" href="#/join">Join a League</a><a class="button ghost" href="#/explore">Discover Leagues</a>'}${DUELS ? '<a class="button ghost" href="#/new/duel">Challenge your friend</a>' : ''}</div>`, me[0].toUpperCase() + me.slice(1))
       + `<div class="wide"><div class="wrap blocks" id="home">
         ${unfinished.length > 1 ? `<section class="card unfinished"><h2>${unfinished.length} leagues need your scores</h2><ul>${unfinished.slice(0, 3).map((g) => `<li><span><strong>${safe(g.name)}</strong>
@@ -1416,11 +1431,14 @@ async function national(view) {
   if (view === 'table') return () => nationalTable(data);
   for (const m of data.matches) if (m.mine) m.mine.username = me;
   const { matches } = data, over = matches.every((m) => !m.open && !['IN_PLAY', 'PAUSED', 'TIMED', 'SCHEDULED'].includes(m.status));
+  // Your first saved score is what lets you in. Looking at the page never does.
+  const JOINING = 'Saving your first prediction enters you in this weekend’s National League. It’s free.';
+  const topLine = () => (toPredict(data).length && !inNational(data) ? `<strong>${plural(toPredict(data).length, 'match')} this weekend.</strong> ${JOINING}${matches.some((m) => !m.open && m.kickoff <= serverNow()) ? ' Matches that have already started would count as missed.' : ''}`
+    : !data.ready || over ? toPredict(data).length ? leftText(matches) : 'New matches arrive on Tuesday.' : leftText(matches));
   return () => {
     const open = toPredict(data).length, you = data.weekend?.you, waiting = !data.ready || over;
     const [soonest] = toPredict(data).sort((a, b) => a.kickoff - b.kickoff);
-    const line = !me ? `The same matches for everyone, every weekend. It’s free.${soonest ? `<br><strong>${plural(open, 'match')} to predict.</strong> First one: ${saveBy(soonest).replace(/^Save/, 'save')}` : ''}` : open && !inNational(data) ? `${plural(open, 'match')} this weekend. Playing is free and up to you.`
-      : waiting && !open ? 'New matches arrive on Tuesday.' : leftText(matches);
+    const line = !me ? `The same matches for everyone, every weekend. It’s free.${soonest ? `<br><strong>${plural(open, 'match')} to predict.</strong> First one: ${saveBy(soonest).replace(/^Save/, 'save')}` : ''}` : topLine();
     page.innerHTML = hero('National League', `${matches.length ? `<strong class="ended">Season ${data.season}, weekend ${data.week} of 4</strong><br>` : ''}<span id="left">${line}</span>`,
         me ? '' : `<div class="row"><a class="button" href="#/signup">Join for free</a>${open ? '<button class="light" id="see-matches">See this weekend’s matches</button>' : ''}</div>`)
       + `<div class="wide"><div class="wrap split league national${open || !matches.length ? ' matches-first' : ''}"><div id="my-place"></div>
@@ -1434,7 +1452,7 @@ async function national(view) {
           ${pointsCard()}${tieCard({ season: true })}</aside>
         <section class="stack" id="matches"><h2 tabindex="-1">${data.ready || !matches.length ? 'This weekend' : 'Last weekend'}</h2>
           ${matches.length ? `<form id="predict"><div class="stack">${matches.map((m) => drawMatch(me ? m : { ...m, open: false }, [], m.id, !me)).join('')}</div>
-            ${me && (open || matches.some(canEdit)) ? `<div class="bar row between"><span class="soft" role="status"></span><button>Save scores</button></div>` : ''}</form>`
+            ${me && (open || matches.some(canEdit)) ? `<div class="bar row between"><span class="soft" role="status"></span><button>${inNational(data) ? 'Save scores' : 'Join and save scores'}</button></div>` : ''}</form>`
             : '<div class="card empty"><h2>The matches are on their way</h2><p>Every Tuesday, 10 of the weekend’s biggest games appear here.</p></div>'}</section></div></div>`;
     if ($('#see-matches')) $('#see-matches').onclick = () => { $('#matches').scrollIntoView(); $('#matches h2').focus({ preventScroll: true }); };
     const drawTable = () => {
@@ -1453,7 +1471,7 @@ async function national(view) {
     drawTable();
     if (!matches.length) return; // before the very first weekend
     keepFresh(data, national);
-    if (me) scoreForm({ matches, hint: 'Only you can see these', draw: (m) => drawMatch(m, [], m.id), send: (body) => api('/national', body, SAVE_WAIT), latest: () => api('/national') });
+    if (me) scoreForm({ matches, hint: 'Only you can see these', draw: (m) => drawMatch(m, [], m.id), send: (body) => api('/national', body, SAVE_WAIT), latest: () => api('/national'), top: topLine, join: JOINING });
   };
 }
 
@@ -1524,7 +1542,7 @@ async function player(name) {
         ${p.trophies.length ? `<ul class="wins">${p.trophies.map((t) => `<li><span class="place m${t.place}">${t.place}</span>
         <span>${trophyName(t)}<span class="soft">${story(t)}</span><span class="soft">${new Date(t.time).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span></span></li>`).join('')}</ul>`
         : `<p>${p.you ? 'Nothing yet. Win a league and it shows here.' : 'Nothing yet.'}</p>`}
-        <p class="soft">Trophies stay for good. Leagues need 3 players for a winner’s trophy, and 5 for second and third.</p></section></div></div>`;
+        <p class="soft">Trophies stay for good. A league needs 3 people who predict for a winner’s trophy, and 5 for second and third. People who join and never predict don’t count.</p></section></div></div>`;
   };
 }
 
@@ -1631,9 +1649,12 @@ function matchPicker(box, matches, picked, changed) {
 }
 
 // old: the ID of a finished league, when this is a rematch.
+// The same words wherever someone makes, joins or shares a private league. The rule itself is in src/app.js.
+const PRIVATE_RESULT = 'When it ends, any player can share a result link. Anyone with that link can see the final table and the winner’s predictions.';
+
 // Private or public: what each one does, and why someone would choose it. With null, neither is chosen yet.
 const whoCanJoin = (isPublic) => [
-  ['private', 'lock', 'Private', 'It’s never on Discover. Only people with your link or code can see it and join.', 'Best for playing with just your friends.'],
+  ['private', 'lock', 'Private', `It’s never on Discover. Only people with your link or code can see it and join. ${PRIVATE_RESULT}`, 'Best for playing with just your friends.'],
   ['public', 'world', 'Public', 'It’s listed on Discover, where anyone can find it and join.', 'Best for getting more players without inviting everyone yourself.'],
 ].map(([value, picture, name, what, why]) => `<label class="pick who"><input type="radio" name="who" value="${value}"${isPublic !== null && (value === 'public') === !!isPublic ? ' checked' : ''}>
   <span><b>${icon(picture)}${name}</b><span class="soft">${what}</span><span class="why">${why}</span></span></label>`).join('');
@@ -1729,8 +1750,10 @@ const unpredicted = (m) => m.open && !m.mine && serverNow() < m.kickoff;
 function leftText(matches) {
   const left = matches.filter(unpredicted).sort((a, b) => a.kickoff - b.kickoff), [next] = left;
   if (!next) {
-    const [first] = matches.filter((m) => m.open).sort((a, b) => a.kickoff - b.kickoff);
-    return first ? `<strong>${savedOf(matches)}.</strong> Next kick-off: ${starts(first)}${noTime(first) ? '' : ` ${zone(first.kickoff)}`}.${matches.some(canEdit) ? ' You can still edit below.' : ''}` : '';
+    const [lock, later] = matches.filter(canEdit).sort(byKickoff);
+    if (lock) return `<strong>${savedOf(matches)}.</strong> <strong>${nextLock(lock)}.</strong> ${lockMatch(lock)}${later ? SEPARATE : ''}`;
+    const [first] = matches.filter((m) => m.open).sort(byKickoff);
+    return first ? `<strong>${savedOf(matches)}.</strong> Next kick-off: ${starts(first)}${noTime(first) ? '' : ` ${zone(first.kickoff)}`}.` : '';
   }
   return `<strong>${plural(left.length, 'match')} left to predict</strong>. ${left.length > 1 ? 'First: ' : ''}<strong>${safe(next.home)} v ${safe(next.away)}</strong>. ${saveBy(next)}`;
 }
@@ -1740,6 +1763,12 @@ function saveBy(m) {
   if (noTime(m)) return `Save by ${dayOf(m.kickoff)}.`;
   return serverNow() < stop ? `Save by ${at(stop)}, in ${until(stop)}.` : `Kick-off is ${at(m.kickoff)}, in ${until(m.kickoff)}. Save it now. You can’t change it after.`;
 }
+// The next saved pick that can still be changed, and when it stops. Every match has its own moment, so one lock never closes the rest.
+const byKickoff = (a, b) => a.kickoff - b.kickoff;
+const kickOff = (m) => (dayOf(m.kickoff) === dayOf(m.kickoff - JOIN_STOP) ? `${hour(m.kickoff)} ${zone(m.kickoff)}` : at(m.kickoff));
+const nextLock = (m) => (noTime(m) ? `Next pick: ${dayOf(m.kickoff)}` : `Next pick locks ${at(m.kickoff - JOIN_STOP)}`);
+const lockMatch = (m) => `${safe(m.home)} v ${safe(m.away)}. ${noTime(m) ? 'Kick-off time not set yet.' : `Kick-off ${kickOff(m)}.`}`;
+const SEPARATE = ' Each match locks separately.';
 // "5 of 5 saved". Matches that were called off don't count.
 const savedOf = (matches) => { const real = matches.filter((m) => !['CANCELLED', 'AWARDED', 'POSTPONED'].includes(m.status)); return `${real.filter((m) => m.mine).length} of ${real.length} saved`; };
 
@@ -1867,7 +1896,7 @@ async function league(id, view) { // view: 'table', 'champion', 'ready' just aft
     const todo = data.matches.filter(unpredicted).length;
     page.innerHTML = hero(`${safe(data.name)} is ready!`, todo ? `You’re in. Predict your ${plural(todo, 'match')} first, then call your people.` : 'Your scores are in. Now call your people.', `<div class="row"><a class="button" href="${here}${todo ? '/finish' : ''}">${todo ? 'Make my predictions' : 'Open league'}</a></div>`)
       + `<div class="wide"><div class="wrap"><section class="invite ready"><div><h2>Invite your friends</h2><output>${safe(data.code)}</output>${joinTime({ first: data.matches[0].kickoff, loose: data.matches.find((m) => m.status === 'SCHEDULED')?.kickoff }, 'join-time')}</div>
-        <div class="row">${shareButtons(data)}</div><p>${data.public ? 'It’s on Discover too, so anyone can join.' : 'Only people with the link or the code can see it.'}</p></section></div></div>`;
+        <div class="row">${shareButtons(data)}</div><p>${data.public ? 'It’s on Discover too, so anyone can join.' : `Only people with the link or the code can see it. ${PRIVATE_RESULT}`}</p></section></div></div>`;
     $('#copy').onclick = () => copy(inviteLink(data), 'Link copied.');
   };
   if (view === 'champion') return () => {
@@ -1933,7 +1962,7 @@ async function league(id, view) { // view: 'table', 'champion', 'ready' just aft
           ${tieCard({ duel, closest: data.closest })}
           ${data.owner && canInvite && !duel ? `<section class="card stack settings"><h2>League settings</h2>
             <div id="who" role="radiogroup" aria-label="Who can join"><div class="toggle">${[['private', 'lock', 'Private'], ['public', 'world', 'Public']].map(([value, picture, name]) => `<label><input type="radio" name="who" value="${value}"${(value === 'public') === !!data.public ? ' checked' : ''}><span>${icon(picture)}${name}</span></label>`).join('')}</div>
-              <p class="soft">${data.public ? 'Anyone can find it on Discover and join.' : 'Only people with your link or code can see it and join.'} You can switch until ${when(data.lockedFrom)}.</p></div>
+              <p class="soft">${data.public ? 'Anyone can find it on Discover and join.' : `Only people with your link or code can see it and join. ${PRIVATE_RESULT}`} You can switch until ${when(data.lockedFrom)}.</p></div>
             <form class="stack" id="limit">${limitBox(data.most)}<div><button class="quiet">Save the number</button></div></form></section>` : ''}
           <details class="card manage"><summary>${data.owner ? 'Manage league' : 'Report or leave'}</summary><ul>
             ${data.table.filter((p) => !p.you).map((p) => `<li><span class="with-face">${face(p.username)}<span>${safe(p.username)}</span></span><span class="row">
@@ -2060,17 +2089,20 @@ const MOST_GOALS = 20; // the same number as in src/app.js
 let scores = null;
 // draw: gives the card of one match. send: posts to the server. hint: what the bar says when there is nothing to save.
 // latest: asks the server for the matches again.
-function scoreForm({ matches, draw, send, latest, hint }) {
+// top: what the line at the top of the page says when nothing is waiting. join: for someone whose first score also lets them in.
+function scoreForm({ matches, draw, send, latest, hint, top = () => leftText(matches), join = '' }) {
   const form = $('#predict'), bar = form.querySelector('.bar');
   if (!bar) return;
   const rows = () => [...form.querySelectorAll('[data-match]')], matchOf = (row) => matches.find((m) => m.id === row.dataset.match);
   const boxes = (row) => [...row.querySelectorAll('.sides input')], typedIn = (row) => boxes(row).map((i) => i.value.trim());
   const said = (m) => `${m.mine.home}-${m.mine.away}`;
   const failed = new Map(), busy = new Map(); // match to why it failed, and match to 'saving' or 'removing'
-  const PENDING = ['new', 'changed', 'failed', 'half', 'high'];
+  // The one list everything goes by: the match, the bar, the line at the top, the warning before leaving and what is kept on the phone.
+  const waiting = () => rows().filter((r) => !['none', 'saved'].includes(stateOf(r)));
   const score = (m) => m.mine && { home: m.mine.home, away: m.mine.away };
   const clash = new Set(); // matches where something newer was saved from another tab or phone
   const draftKey = `draft:${me}:${location.hash.split('/').slice(0, 3).join('/')}`;
+  let drawn = ''; // what the line at the top says now
   let unsure = false; // the network went while saving, so we don't know yet what the server has
   let running = null; // the save that is on its way, so pressing Save again never sends twice
 
@@ -2112,19 +2144,32 @@ function scoreForm({ matches, draw, send, latest, hint }) {
     });
   }
   function paintBar() {
-    const all = rows().map(stateOf), n = all.filter((x) => PENDING.includes(x)).length, sending = busy.size > 0;
+    const all = rows().map(stateOf), n = waiting().length, sending = busy.size > 0;
     const ready = all.filter((x) => ['new', 'changed', 'failed'].includes(x)).length, has = matches.some((m) => m.mine);
-    const text = sending ? 'Saving…' : n ? `${n} unsaved change${n === 1 ? '' : 's'}` : all.includes('cleared') ? 'Restore or remove it' : has ? savedOf(matches) : hint;
-    const words = bar.querySelector('span'), button = bar.querySelector('button'), label = ready ? `Save ${plural(ready, 'change')}` : 'Save scores';
+    const text = sending ? 'Saving…' : n ? `${n} unsaved change${n === 1 ? '' : 's'}` : has ? savedOf(matches) : hint;
+    const words = bar.querySelector('span'), button = bar.querySelector('button'), first = join && !has;
+    const label = first ? `Join and save ${ready ? plural(ready, 'score') : 'scores'}` : ready ? `Save ${plural(ready, 'change')}` : 'Save scores';
     if (button.textContent !== label) button.textContent = label;
     button.classList.toggle('calm', !n);
-    if (words.textContent !== text) words.textContent = text;
+    // Heard once: new changes here, and how a save ended from the message on the screen.
+    if (words.textContent !== text) {
+      words.setAttribute('aria-live', (n && words.textContent !== 'Saving…') || sending ? 'polite' : 'off');
+      words.textContent = text;
+    }
     words.classList.toggle('pending', n > 0 && !sending);
     button.disabled = sending;
     keepDrafts();
     bar.hidden = !all.length;
     const left = $('#left');
-    if (left && (matches.some((m) => m.mine) || left.querySelector('strong'))) { const now = leftText(matches); if (left.innerHTML !== now) left.innerHTML = now; }
+    if (!left) return;
+    const filed = matches.filter((m) => m.mine && !['CANCELLED', 'AWARDED', 'POSTPONED'].includes(m.status)).length, next = matches.filter(unpredicted).sort(byKickoff)[0];
+    const now = !n ? top() : `<strong>${plural(n, 'unsaved change')}.</strong> ${filed ? `${plural(filed, 'prediction')} on file. Your last saved ${filed === 1 ? 'score still counts' : 'scores still count'}.` : 'Only saved scores count.'}${
+      first ? ` ${join}` : next ? ` Still to save: <strong>${safe(next.home)} v ${safe(next.away)}</strong>. ${saveBy(next)}` : ''}`;
+    if (drawn === now) return;
+    const before = left.offsetHeight, above = left.getBoundingClientRect().bottom < 0;
+    left.innerHTML = drawn = now;
+    // iPhones don't hold the page still by themselves when something above the screen grows.
+    if (above && !CSS.supports('overflow-anchor', 'auto')) scrollBy(0, left.offsetHeight - before);
   }
   // Draws one match again, when its boxes have to go.
   function redraw(row) {
@@ -2145,7 +2190,7 @@ function scoreForm({ matches, draw, send, latest, hint }) {
   // Scores typed but not saved stay on this phone for a while, in case it closes the tab while someone is in WhatsApp. They are never shown as saved.
   function keepDrafts() {
     try {
-      const list = rows().filter((r) => PENDING.includes(stateOf(r))).map((r) => [r.dataset.match, typedIn(r)]);
+      const list = waiting().map((r) => [r.dataset.match, typedIn(r)]);
       if (list.length) sessionStorage.setItem(draftKey, JSON.stringify({ time: Date.now(), list })); else sessionStorage.removeItem(draftKey);
     } catch { /* storage is off */ }
   }
@@ -2183,7 +2228,7 @@ function scoreForm({ matches, draw, send, latest, hint }) {
         notice(state === 'half' ? `Enter ${typedIn(row)[0] === '' ? matchOf(row).home : matchOf(row).away}’s score, or clear both boxes.` : `The most is ${MOST_GOALS} goals for one team.`);
         return false;
       }
-      if (PENDING.includes(state)) list.push({ row, m: matchOf(row), score: typedIn(row).map(Number) });
+      if (['new', 'changed', 'failed'].includes(state)) list.push({ row, m: matchOf(row), score: typedIn(row).map(Number) });
     }
     const cleared = () => {
       const row = rows().find((r) => stateOf(r) === 'cleared');
@@ -2300,8 +2345,8 @@ function scoreForm({ matches, draw, send, latest, hint }) {
     check,
     discard() { try { sessionStorage.removeItem(draftKey); } catch { /* storage is off */ } },
     // How many matches have something the server doesn't.
-    dirty: () => (form.isConnected ? rows().filter((r) => !['none', 'saved'].includes(stateOf(r))).length : 0),
-    typed: () => rows().filter((r) => !['none', 'saved'].includes(stateOf(r))).map((r) => [r.dataset.match, typedIn(r)]),
+    dirty: () => (form.isConnected ? waiting().length : 0),
+    typed: () => waiting().map((r) => [r.dataset.match, typedIn(r)]),
     put(list) {
       for (const [id, typed] of list) {
         const row = rows().find((r) => r.dataset.match === id);
@@ -2318,8 +2363,7 @@ function scoreForm({ matches, draw, send, latest, hint }) {
       row.scrollIntoView({ block: 'center' });
       row.classList.add('here');
       setTimeout(() => row.classList.remove('here'), 2500);
-      // On a phone the row gets the focus, so the keyboard doesn't jump up and hide the teams. With a mouse or keyboard, typing can start at once.
-      (matchMedia('(pointer: fine)').matches ? boxes(row).find((i) => i.value === '') ?? row : row).focus({ preventScroll: true });
+      (boxes(row).find((i) => i.value === '') ?? row).focus({ preventScroll: true });
       return true;
     },
   };
@@ -2329,6 +2373,15 @@ function scoreForm({ matches, draw, send, latest, hint }) {
   }
   paintBar();
 }
+// An upright phone with its keyboard open has room for one match and the Save bar. This puts the match someone is typing in right above the bar.
+function makeRoom() {
+  const row = document.activeElement?.matches?.('#predict input') && document.activeElement.closest('[data-match]'), bar = $('#predict .bar');
+  if (!row || !bar || innerWidth > 500 || innerHeight > 500) return;
+  const top = row.querySelector('.sides').getBoundingClientRect().top - 8, low = row.querySelector('.state').getBoundingClientRect().bottom + 8 - bar.getBoundingClientRect().top;
+  if (top < 0 || low > 0) scrollBy({ top: Math.min(low, top), behavior: 'instant' });
+}
+window.addEventListener('resize', () => setTimeout(makeRoom, 120));
+document.addEventListener('focusin', () => setTimeout(makeRoom, 120));
 // Back on the network, or back from WhatsApp: see what the server really has.
 window.addEventListener('online', () => scores?.check().catch(() => {}));
 document.addEventListener('visibilitychange', () => { if (!document.hidden && scores?.dirty()) scores.check().catch(() => {}); });
@@ -2339,7 +2392,8 @@ async function mayLeave() {
   if (!scores?.dirty()) return true;
   if ($('#confirm').open) return false;
   const answer = await ask('Save before you go?', `${plural(scores.dirty(), 'match')} ${scores.dirty() === 1 ? 'has a change' : 'have changes'} you haven’t saved. Only saved scores count.`, 'Save and leave', '', 'Keep editing', 'Discard changes');
-  if (answer === 'yes') return scores.save();
+  // A save that was already on its way doesn't have what was typed after it, so those go in a second one.
+  if (answer === 'yes') return await scores.save() && (!scores.dirty() || await scores.save());
   if (answer === 'other') { scores.discard(); scores = null; $('#notice').textContent = ''; }
   return answer === 'other';
 }
