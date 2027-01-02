@@ -7,7 +7,7 @@ import { LOCK, isGone, newName, newsFor, someoneJoined, someoneLeft, someonePred
 import { COUNTS_NOW, COUNTS_SQL, MOST_OFF, near, nearSql, POINTS, rank, score, SCORE_SQL, counts, dayOf, LIVE } from './scoring.js';
 import { careerOf } from './levels.js';
 import { countVisit, insights } from './insights.js';
-import { removePick, savePicks, showNational, standing } from './national.js';
+import { lastKnown, NOT_NEWER, removePick, savePicks, showNational, standing } from './national.js';
 import { createSignIn } from './signin.js';
 import { balanceOf, callOff, deleteLeague, giveBack, isShort, MAX_BALANCE, payWinners, restoreLeague, stake, stateOf, withdraw } from './wallet.js';
 import { aboutMoney, DUELS, MONEY } from '../public/words.js';
@@ -87,10 +87,15 @@ function readLimit(value) {
   return most;
 }
 
+// What is saved now for the matches that were refused, so the page can say what really counts.
+const refusedOnly = (held, list, kept) => held.filter((h) => !kept.includes(h.match) && list.some((p) => String(p.match) === h.match));
+
 function readPredictions(body) {
   const list = Array.isArray(body.predictions) ? body.predictions.slice(0, MAX_MATCHES) : [];
   if (!list.length) throw new Problem('Fill in at least one score first.');
   if (!list.every((p) => p && isGoals(p.home) && isGoals(p.away))) throw new Problem('Scores must be whole numbers from 0 to 20.');
+  // was: the score the page last knew to be saved, or null for none. If something else is saved by now, from another tab or phone, it is kept.
+  if (!list.every((p) => p.was === undefined || p.was === null || (isGoals(p.was.home) && isGoals(p.was.away)))) throw new Problem('That request was not readable.');
   return list;
 }
 
@@ -529,14 +534,14 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
     // Everything someone needs to decide before joining: the matches, the players and the money.
     'GET /api/invite/:id': async ({ id, user }) => {
       const league = await db.get(`SELECT l.id, l.name, u.username owner, ${AMOUNTS},
-        EXISTS (SELECT 1 FROM members WHERE league_id = l.id AND user_id = ?) joined, COALESCE(i.kind, 'league') kind, COALESCE(i.about, '') about,
+        EXISTS (SELECT 1 FROM members WHERE league_id = l.id AND user_id = ?) joined, COALESCE(i.kind, 'league') kind, COALESCE(i.public, 0) public, COALESCE(i.about, '') about,
         (SELECT format FROM league_rules WHERE league_id = l.id) format, (SELECT dare FROM league_dares WHERE league_id = l.id) dare,
         (SELECT COUNT(*) FROM members WHERE league_id = l.id) members, ${MOST},
         (SELECT COUNT(*) FROM league_matches WHERE league_id = l.id) matches,
         EXISTS (SELECT 1 FROM banned WHERE league_id = l.id AND user_id = ?) banned,
         EXISTS (SELECT 1 FROM paid_leagues WHERE league_id = l.id) ended,
         EXISTS (SELECT 1 FROM deleted_leagues WHERE league_id = l.id) deleted
-        FROM leagues l JOIN users u ON u.id = l.owner_id LEFT JOIN league_info i ON i.league_id = l.id WHERE l.code = ?`, user?.id ?? 0, user?.id ?? 0, id.toUpperCase());
+        FROM leagues l JOIN users u ON u.id = l.owner_id LEFT JOIN league_info i ON i.league_id = l.id WHERE l.code = ?`, user?.id ?? 0, user?.id ?? 0, id.trim().toUpperCase());
       if (!league) throw new Problem('No league has that code. Check it with your friend.', 404);
       const { id: number, ended, banned, deleted, ...shown } = league, duel = league.kind === 'duel', taken = duel && league.members > 1;
       const matches = await matchesOf(number), started = matches[0].kickoff <= clock();
@@ -592,7 +597,8 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         return { data: { removed: true } };
       }
       const list = readPredictions(body), kept = await savePicks(db, user.id, list, clock(), EDIT_STOP);
-      return { data: { saved: kept.length, refused: list.length - kept.length, matches: kept } };
+      const held = kept.length === list.length ? [] : await db.all('SELECT match_id "match", home, away FROM national_picks WHERE user_id = ?', user.id);
+      return { data: { saved: kept.length, refused: list.length - kept.length, matches: kept, ...(held.length && { held: refusedOnly(held, list, kept) }) } };
     },
 
     'GET /api/players/:id': async ({ user, id }) => {
@@ -675,7 +681,11 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         (SELECT MIN(m.kickoff) FROM league_matches x JOIN matches m ON m.id = x.match_id
           WHERE x.league_id = l.id AND m.kickoff > ? AND m.status IN ('TIMED','SCHEDULED')
           AND NOT EXISTS (SELECT 1 FROM predictions p WHERE p.league_id = l.id
-            AND p.match_id = m.id AND p.user_id = ?)) due, ${OLD_NAME},
+            AND p.match_id = m.id AND p.user_id = ?)) due,
+        (SELECT json_object('home', m.home, 'away', m.away, 'kickoff', m.kickoff, 'status', m.status) FROM league_matches x JOIN matches m ON m.id = x.match_id
+          WHERE x.league_id = l.id AND m.kickoff > ? AND m.status IN ('TIMED','SCHEDULED')
+          AND NOT EXISTS (SELECT 1 FROM predictions p WHERE p.league_id = l.id AND p.match_id = m.id AND p.user_id = ?) ORDER BY m.kickoff, m.home LIMIT 1) missing,
+        (SELECT COUNT(*) FROM predictions p WHERE p.league_id = l.id AND p.user_id = ?) saved, ${OLD_NAME},
         NOT EXISTS (SELECT 1 FROM league_matches x JOIN matches m ON m.id = x.match_id
           WHERE x.league_id = l.id AND m.status NOT IN ('FINISHED','CANCELLED','AWARDED')) over,
         (SELECT json_object('first', MIN(m.kickoff), 'end', MAX(m.kickoff), 'loose', MIN(CASE WHEN m.status = 'SCHEDULED' THEN m.kickoff END),
@@ -683,7 +693,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
             'done', SUM(m.status IN ('FINISHED','CANCELLED','AWARDED')))
           FROM league_matches x JOIN matches m ON m.id = x.match_id WHERE x.league_id = l.id) time
         FROM leagues l JOIN members me ON me.league_id = l.id AND me.user_id = ?
-        LEFT JOIN league_info i ON i.league_id = l.id ORDER BY me.joined DESC, l.created DESC, l.id DESC`, clock(), user.id, clock(), user.id, clock(), user.id);
+        LEFT JOIN league_info i ON i.league_id = l.id ORDER BY me.joined DESC, l.created DESC, l.id DESC`, clock(), user.id, clock(), user.id, clock(), user.id, user.id, clock(), user.id);
       // Your place in every league that is being played, the same as in its own table.
       const going = list.map((l) => ({ ...l, time: JSON.parse(l.time) })).filter((l) => !l.over && l.time.first <= clock()).map((l) => l.id);
       const players = !going.length ? [] : await db.all(`SELECT x.league_id league, u.id, u.username, COALESCE(SUM(CASE WHEN m.id IS NOT NULL THEN ${SCORE_SQL} END), 0) points, ${COUNTS_SQL}, ${nearSql('x.league_id')}
@@ -698,7 +708,7 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         const you = rank(players.filter((p) => p.league === id)).find((p) => p.id === user.id);
         return { spot: you.spot, points: you.points };
       };
-      return { data: list.map((l) => ({ ...l, you: placeIn(l.id), about: aboutOf(l), over: !!l.over, time: JSON.parse(l.time), amounts: amountsOf(l) })) };
+      return { data: list.map((l) => ({ ...l, you: placeIn(l.id), about: aboutOf(l), over: !!l.over, time: JSON.parse(l.time), missing: JSON.parse(l.missing ?? 'null'), amounts: amountsOf(l) })) };
     },
 
     // Makes a link that shows how an ended league went. Only its players can, and until one does nobody outside sees it.
@@ -873,11 +883,12 @@ export function createApp({ db, useSamples = true, clock = Date.now, signIn = cr
         SELECT x.league_id, ?, m.id, ?, ?, ? FROM league_matches x JOIN matches m ON m.id = x.match_id
         WHERE x.league_id = ? AND m.id = ? AND m.kickoff > ? AND m.status IN ('TIMED','SCHEDULED')
         ON CONFLICT DO UPDATE SET home = excluded.home, away = excluded.away
-          WHERE (SELECT kickoff FROM matches WHERE id = excluded.match_id) > ?`,
-        user.id, p.home, p.away, clock(), league.id, String(p.match), clock(), clock() + EDIT_STOP]));
+          WHERE (SELECT kickoff FROM matches WHERE id = excluded.match_id) > ? AND ${NOT_NEWER('predictions')}`,
+        user.id, p.home, p.away, clock(), league.id, String(p.match), clock(), clock() + EDIT_STOP, ...lastKnown(p)]));
       const kept = list.filter((p, i) => results[i].changes).map((p) => String(p.match)); // the page marks only these as saved
       if (kept.length) await db.batch(someonePredicted(league.id, user.id, clock()));
-      return { data: { saved: kept.length, refused: list.length - kept.length, matches: kept } };
+      const held = kept.length === list.length ? [] : await db.all('SELECT match_id "match", home, away FROM predictions WHERE league_id = ? AND user_id = ?', league.id, user.id);
+      return { data: { saved: kept.length, refused: list.length - kept.length, matches: kept, ...(held.length && { held: refusedOnly(held, list, kept) }) } };
     },
 
     // The owner can list the league on the Discover page, or take it off again.

@@ -159,6 +159,14 @@ async function lastSeason(db, user) {
   return { season: top[0].season, players: top[0].players, table: top.map(({ id, season, players, ...p }, i) => ({ ...p, spot: i + 1, you: id === user })) };
 }
 
+// Each weekend of a player's season, and whether it is one of the best that count. The same order as in the season's table.
+async function weeksOf(db, season, user) {
+  const list = await db.all(`SELECT r.week, COALESCE(w.points, 0) points, COALESCE(w.exact, 0) exact, COALESCE(w.difference, 0) difference, COALESCE(w.winner, 0) winner,
+      COALESCE(w.off, ${ALL_MISSED('r.friday')}) off, w.user_id IS NOT NULL came FROM national_rounds r
+    LEFT JOIN national_scores w ON w.period = 'week:' || r.friday AND w.user_id = ? WHERE r.season = ? ORDER BY ${BETTER}`, user, season);
+  return list.map((w, i) => ({ ...w, came: !!w.came, counts: i < BEST })).sort((a, b) => a.week - b.week);
+}
+
 export async function showNational(db, user, now, editStop, full = false) {
   const friday = fridayOf(now), next = { ...placeInSeason(friday), friday, opens: friday + WEEK - 3 * DAY };
   const round = await db.get('SELECT * FROM national_rounds ORDER BY friday DESC LIMIT 1');
@@ -169,9 +177,10 @@ export async function showNational(db, user, now, editStop, full = false) {
     db.all(`SELECT p.* FROM national_picks p JOIN national_matches n ON n.match_id = p.match_id WHERE n.friday = ? AND p.user_id = ?`, round.friday, user ?? 0),
     db.get('SELECT COUNT(DISTINCT p.user_id) n FROM national_matches n JOIN national_picks p ON p.match_id = n.match_id WHERE n.friday = ?', round.friday),
     table(db, `week:${round.friday}`, user, listed), table(db, `season:${round.season}`, user, listed), lastSeason(db, user)]);
+  const weeks = user && weekend.you || all.you ? await weeksOf(db, round.season, user) : [];
   const points = new Map((await db.all(`SELECT p.match_id id, ${SCORE_SQL} points FROM national_matches n JOIN national_picks p ON p.match_id = n.match_id JOIN matches m ON m.id = n.match_id
     WHERE n.friday = ? AND p.user_id = ? AND ${DONE}`, round.friday, user ?? 0)).map((p) => [p.id, p.points]));
-  return { season: round.season, week: round.week, friday: round.friday, ready: round.friday === friday, opens: next.opens, players, weekend, all, last,
+  return { season: round.season, week: round.week, friday: round.friday, ready: round.friday === friday, opens: next.opens, players, weekend, all, last, weeks,
     live: matches.some((m) => LIVE.includes(m.status)),
     matches: matches.map((m) => {
       const mine = picks.find((p) => p.match_id === m.id), started = m.kickoff <= now;
@@ -181,12 +190,16 @@ export async function showNational(db, user, now, editStop, full = false) {
     }) };
 }
 
+// A save only replaces the score the page knew about. lastKnown gives the three values NOT_NEWER asks for. An older page that doesn't say what it knew saves as before.
+export const NOT_NEWER = (table) => `(? = 0 OR (${table}.home = ? AND ${table}.away = ?) OR (${table}.home = excluded.home AND ${table}.away = excluded.away))`;
+export const lastKnown = (p) => [p.was === undefined ? 0 : 1, p.was?.home ?? null, p.was?.away ?? null];
+
 // The database checks the times as it saves, like in friends' leagues: new scores until kick-off, changes until editStop before.
 export async function savePicks(db, user, list, now, editStop) {
   const results = await db.batch(list.map((p) => [`INSERT INTO national_picks SELECT ?, m.id, ?, ?, ? FROM national_matches n JOIN matches m ON m.id = n.match_id
     WHERE m.id = ? AND m.kickoff > ? AND m.kickoff < n.friday + 4 * 86400000 AND m.status IN ('TIMED','SCHEDULED')
-    ON CONFLICT DO UPDATE SET home = excluded.home, away = excluded.away WHERE (SELECT kickoff FROM matches WHERE id = excluded.match_id) > ?`,
-  user, p.home, p.away, now, String(p.match), now, now + editStop]));
+    ON CONFLICT DO UPDATE SET home = excluded.home, away = excluded.away WHERE (SELECT kickoff FROM matches WHERE id = excluded.match_id) > ? AND ${NOT_NEWER('national_picks')}`,
+  user, p.home, p.away, now, String(p.match), now, now + editStop, ...lastKnown(p)]));
   return list.filter((p, i) => results[i].changes).map((p) => String(p.match)); // the matches that were saved
 }
 

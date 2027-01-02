@@ -24,14 +24,18 @@ export const about = `<section class="block"><h2>Choose Your ${DUELS ? 'Challeng
       <a class="button dark" href="#/new/duel">Challenge your friend</a></article>` : `<article class="way way-duel"><h3>National League</h3>
       <p>One big league for everybody. The same matches every weekend, and one table to climb.</p>
       <a class="button dark" href="#/top">See the National League</a></article>`}
-  </div></section>
-<section class="block"><h2>How it works</h2>
-  <ol class="steps">
-    <li><h3>Pick the matches</h3><p>Choose the dates, then at least 5 real games from the top leagues, up to the end of the season.</p></li>
-    <li><h3>Invite your friends</h3><p>Send one link to your WhatsApp group. Or make the league public, so anyone can join.</p></li>
-    <li><h3>Save your predictions</h3><p>You can change a score until 30 minutes before kick-off. Nobody sees it until the match starts, so nobody can copy.</p></li>
-    <li><h3>Follow the table</h3><p>It moves as the goals go in. When the last match ends, whoever is on top is the champion.</p></li>
-  </ol></section>`;
+  </div></section>`;
+
+// Two short ways in: for someone who got an invite, and for someone who starts a league.
+export const how = `<section class="block"><h2>How it works</h2><div class="routes">
+  <article class="card"><h3>You got an invite</h3><ol class="steps">
+    <li><h4>Open the invite</h4><p>See the league, its matches and who’s in before you join.</p></li>
+    <li><h4>Predict scores</h4><p>You can change a score until 30 minutes before kick-off. Nobody sees it until the match starts, so nobody can copy.</p></li>
+    <li><h4>Follow the table</h4><p>It moves as the goals go in. When the last match ends, whoever is on top is the champion.</p></li></ol></article>
+  <article class="card"><h3>You’re starting one</h3><ol class="steps">
+    <li><h4>Pick matches</h4><p>Choose the dates, then at least 5 real games from the top leagues, up to the end of the season.</p></li>
+    <li><h4>Invite friends</h4><p>Send one link to your WhatsApp group. Or make the league public, so anyone can join.</p></li>
+    <li><h4>Follow the table</h4><p>You predict too. The table adds everybody’s points by itself.</p></li></ol></article></div></section>`;
 
 // The ready-made rules people can tap. Add, change or remove lines here.
 // format decides what the site does at the end:
@@ -74,6 +78,13 @@ export const TIE = 'Same points? More exact scores wins, then more right goal di
 export const ties = (format, closest = true) => `${TIE}${closest ? ', then the closest scores (fewest goals off)' : ''}.${format === 'duel' ? ` If all of that is equal, ${MONEY ? 'you both get your money back' : 'it\u2019s a draw'}.`
   : sharesOf(format) ? ' If all of that is equal, they share the money equally.'
     : payersIn(format, 4) ? ' If all of that is equal, they share it: people tied for last split what last pays, and people tied for first split what first gets.' : ''}`;
+// Why a is above b when they have the same points: the first check that separates them. '' when nothing does.
+export function tieReason(a, b, name = (p) => p.username) {
+  const [k, words] = [['exact', 'exact scores'], ['difference', 'right goal differences'], ['winner', 'right winners'], ['off']].find(([x]) => a[x] !== undefined && b[x] !== undefined && a[x] !== b[x]) ?? [];
+  if (a.points !== b.points || !k) return '';
+  const was = (p) => (name(p) === 'You' ? 'you were' : `${name(p)} was`), has = (p) => (name(p) === 'You' ? 'you have' : `${name(p)} has`), up = (t) => t[0].toUpperCase() + t.slice(1);
+  return k === 'off' ? `${up(was(a))} ${a.off} goals off and ${was(b)} ${b.off}. Fewer is better.`.replace(/\b1 goals/, '1 goal') : `${up(has(a))} ${a[k]} ${words} and ${has(b)} ${b[k]}.`.replace(/\b1 (exact score|right goal difference|right winner)s/, '1 $1');
+}
 // What put a above b, for the result of a one-on-one.
 export const edge = (a, b) => (a.points !== b.points ? '' : a.exact !== b.exact ? 'more exact scores'
   : a.difference !== b.difference ? 'more right goal differences' : a.winner !== b.winner ? 'more right winners' : 'closer scores');
