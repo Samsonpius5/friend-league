@@ -2210,9 +2210,9 @@ test('phones keep every file the site needs, each with its newest fingerprint', 
   const read = (name) => readFile(new URL('../public/' + name, import.meta.url), 'utf8');
   const kept = Object.fromEntries([...(await read('sw.js')).matchAll(/'(\/[^']*)': '([0-9a-f]*)'/g)].map((m) => [m[1], m[2]]));
   for (const [path, print] of Object.entries(kept)) assert.equal(print, fingerprint(path === '/' ? 'index.html' : path.slice(1)), `${path} changed: run npm test again`);
-  // The dashboard (owner.js) needs the internet anyway, so players never download it.
+  // The dashboard (owner.js) needs the internet anyway, so players never download it. So does the short link (national.js).
   // Forgetting a file here would leave the site half-open without internet.
-  const needed = (await readdir(new URL('../public/', import.meta.url))).filter((f) => /\.(js|css|svg)$/.test(f) && f !== 'sw.js' && f !== 'owner.js').map((f) => '/' + f);
+  const needed = (await readdir(new URL('../public/', import.meta.url))).filter((f) => /\.(js|css|svg)$/.test(f) && !['sw.js', 'owner.js', 'national.js'].includes(f)).map((f) => '/' + f);
   assert.deepEqual(needed.filter((f) => !kept[f]), []);
   assert.match(await read('app.js'), /navigator\.serviceWorker\.register\('\/sw\.js'\)/);
 });
@@ -2700,4 +2700,18 @@ test('a winner’s trophy counts people who predicted, not people who joined', a
   await db.run("UPDATE matches SET status = 'FINISHED', home_score = 1, away_score = 0");
   await giveTrophies(db, Date.UTC(2027, 0, 8));
   assert.equal((await db.get('SELECT COUNT(*) n FROM trophies')).n, 0, 'three joined, but only two predicted');
+});
+
+test('comeboardng.com/national has its own words and picture, and opens the National League', () => {
+  const read = (path) => readFileSync(new URL('../' + path, import.meta.url));
+  const html = read('public/national.html').toString(), script = read('public/national.js').toString(), server = read('server.js').toString();
+  assert.match(html, /og:title" content="[^"]*National League"/);
+  const picture = /og:image" content="https:\/\/comeboardng\.com\/([^"]+)"/.exec(html)[1];
+  const file = read('public/' + picture);
+  assert.ok(file.length > 20_000 && file.length < 300_000); // WhatsApp leaves out pictures that are too heavy
+  for (const path of ['/national', '/national.js', '/' + picture]) assert.ok(server.includes(`'${path}': [`), path);
+  const opens = (search) => { let to; new Function('location', script)({ search, replace: (x) => { to = x; } }); return to; };
+  assert.equal(opens(''), '/?from=national#/top');
+  assert.equal(opens('?from=flyer'), '/?from=flyer#/top');
+  assert.equal(opens('?from="><script>'), '/?from=national#/top');
 });

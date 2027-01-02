@@ -16,6 +16,7 @@ const PAGES = {
   '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'],
   '/app.js': ['app.js', 'text/javascript'], '/words.js': ['words.js', 'text/javascript'],
   '/privacy': ['privacy.html', 'text/html'],
+  '/national': ['national.html', 'text/html'], '/national.js': ['national.js', 'text/javascript'], '/share-national.jpg': ['share-national.jpg', 'image/jpeg'],
   '/game.js': ['game.js', 'text/javascript'],
   '/play.js': ['play.js', 'text/javascript'], '/owner.js': ['owner.js', 'text/javascript'],
   '/card.js': ['card.js', 'text/javascript'],

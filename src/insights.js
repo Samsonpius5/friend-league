@@ -4,7 +4,7 @@ import { hashToken } from './auth.js';
 
 const DAY = 86_400_000, HOUR = 3_600_000;
 export const dayOfVisit = (time) => Math.floor((time + HOUR) / DAY); // days in Nigeria, one hour ahead of UTC
-const FROM = ['direct', 'invite', 'result', 'app', 'whatsapp', 'instagram', 'facebook', 'tiktok', 'x', 'telegram', 'youtube', 'search', 'flyer', 'other'];
+const FROM = ['direct', 'invite', 'national', 'result', 'app', 'whatsapp', 'instagram', 'facebook', 'tiktok', 'x', 'telegram', 'youtube', 'search', 'flyer', 'other'];
 const PAGES = ['front', 'home', 'invite', 'join', 'result', 'explore', 'top', 'play', 'signup', 'login', 'forgot', 'lost-code', 'forgot-username', 'new', 'league', 'account', 'history', 'notifications', 'player'];
 const DEVICES = ['phone', 'tablet', 'computer'];
 const ROBOTS = /bot|crawl|spider|headless|preview|lighthouse|facebookexternalhit|whatsapp\/|curl|python/i;
@@ -93,7 +93,7 @@ export async function insights(db, days, now) {
 const some = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const clock12 = (h) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
 export const PLACES = { direct: 'typing the address', invite: 'a friend\u2019s league invite', result: 'a shared result', app: 'the app on their phone', whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Facebook',
-  tiktok: 'TikTok', x: 'X (Twitter)', telegram: 'Telegram', youtube: 'YouTube', search: 'a search, like Google', flyer: 'your flyer', other: 'another website' };
+  tiktok: 'TikTok', x: 'X (Twitter)', telegram: 'Telegram', youtube: 'YouTube', national: 'the National League link', search: 'a search, like Google', flyer: 'your flyer', other: 'another website' };
 
 // What to do next, in plain words. Each one comes from the numbers, and stays quiet when there are too few to be sure.
 export function advise({ totals, groups, funnel, leagues, reminders, people, late = [], since, today, days }, now) {

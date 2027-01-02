@@ -107,6 +107,7 @@ function ask(title, text, yes, extra = '', no = 'Go back', other = '') {
   $('#confirm-text').textContent = text;
   $('#confirm-yes').textContent = yes;
   $('#confirm-no').textContent = no;
+  $('#confirm-no').hidden = !no;
   $('#confirm-other').textContent = other;
   $('#confirm-other').hidden = !other;
   const box = $('#confirm');
@@ -1453,7 +1454,9 @@ async function national(view) {
         <section class="stack" id="matches"><h2 tabindex="-1">${data.ready || !matches.length ? 'This weekend' : 'Last weekend'}</h2>
           ${matches.length ? `<form id="predict"><div class="stack">${matches.map((m) => drawMatch(me ? m : { ...m, open: false }, [], m.id, !me)).join('')}</div>
             ${me && (open || matches.some(canEdit)) ? `<div class="bar row between"><span class="soft" role="status"></span><button>${inNational(data) ? 'Save scores' : 'Join and save scores'}</button></div>` : ''}</form>`
-            : '<div class="card empty"><h2>The matches are on their way</h2><p>Every Tuesday, 10 of the weekend’s biggest games appear here.</p></div>'}</section></div></div>`;
+            : '<div class="card empty"><h2>The matches are on their way</h2><p>Every Tuesday, 10 of the weekend’s biggest games appear here.</p></div>'}
+          <section class="invite" id="invite"><div><h2>Invite your friends</h2><p>Make dem come gain recognition and bragging rights. Anyone with the link can join, and it’s free.</p></div>${nationalInvite(' light', 'ghost')}</section></section></div></div>`;
+    $('#invite [data-copy]').onclick = copyNational;
     if ($('#see-matches')) $('#see-matches').onclick = () => { $('#matches').scrollIntoView(); $('#matches h2').focus({ preventScroll: true }); };
     const drawTable = () => {
       const { list, you: mine, players } = nationalList(data);
@@ -1471,8 +1474,34 @@ async function national(view) {
     drawTable();
     if (!matches.length) return; // before the very first weekend
     keepFresh(data, national);
-    if (me) scoreForm({ matches, hint: 'Only you can see these', draw: (m) => drawMatch(m, [], m.id), send: (body) => api('/national', body, SAVE_WAIT), latest: () => api('/national'), top: topLine, join: JOINING });
+    if (me) scoreForm({ matches, hint: 'Only you can see these', draw: (m) => drawMatch(m, [], m.id), send: (body) => api('/national', body, SAVE_WAIT), latest: () => api('/national'), top: topLine, join: JOINING,
+      joined: () => { if (firstTime(`joined/${me}/${data.season}`)) callFriends(data.matches.filter((m) => m.mine).length, toPredict(data).length); } });
   };
+}
+
+// The short link people can say and type. public/national.html gives it its own picture on WhatsApp, and leads here.
+const NATIONAL_LINK = `${HOME}/national`;
+const nationalText = `You say you sabi ball? Come join the Comeboard National League!
+
+Predict the weekend’s matches, climb the table, gain recognition and collect your bragging rights.
+
+The top 3 of the season keep a trophy for good, once 10 people play.
+
+If e sure for you, come predict. E free.
+${NATIONAL_LINK}`;
+const nationalInvite = (look, second) => `<div class="row"><a class="button${look}" href="https://wa.me/?text=${encodeURIComponent(nationalText)}" target="_blank" rel="noopener">Share on WhatsApp</a>
+            <button type="button" class="${second}" data-copy>Copy link</button></div>`;
+const copyNational = () => copy(NATIONAL_LINK, 'Link copied.');
+// Once a season, just after the first saved score.
+async function callFriends(saved, left) {
+  const box = document.createElement('div');
+  box.className = 'call';
+  box.innerHTML = `<p><strong>Now call your friends.</strong> Make we see who sabi ball pass.</p>${nationalInvite('', 'quiet')}`;
+  // The message at the bottom of the screen can't be seen behind this box, so the button says it.
+  box.querySelector('[data-copy]').onclick = async (e) => { const button = e.target; await copyNational(); button.textContent = $('#notice').textContent; };
+  $('#confirm-yes').classList.add('quiet'); // sharing is the yellow button here
+  await ask('You’re in the National League!', left ? `${plural(saved, 'score')} saved. ${left} left to predict.` : 'All your scores are in.', left ? 'Keep predicting' : 'Done', box, '');
+  $('#confirm-yes').classList.remove('quiet');
 }
 
 // Your weekends so far this season, which ones count, and why one is left out. The choice itself is made in src/national.js.
@@ -2090,7 +2119,7 @@ let scores = null;
 // draw: gives the card of one match. send: posts to the server. hint: what the bar says when there is nothing to save.
 // latest: asks the server for the matches again.
 // top: what the line at the top of the page says when nothing is waiting. join: for someone whose first score also lets them in.
-function scoreForm({ matches, draw, send, latest, hint, top = () => leftText(matches), join = '' }) {
+function scoreForm({ matches, draw, send, latest, hint, top = () => leftText(matches), join = '', joined }) {
   const form = $('#predict'), bar = form.querySelector('.bar');
   if (!bar) return;
   const rows = () => [...form.querySelectorAll('[data-match]')], matchOf = (row) => matches.find((m) => m.id === row.dataset.match);
@@ -2299,7 +2328,11 @@ function scoreForm({ matches, draw, send, latest, hint, top = () => leftText(mat
     paintBar();
   }
 
-  form.addEventListener('submit', (e) => { e.preventDefault(); send1(); });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const before = matches.some((m) => m.mine);
+    if (await send1() && !before && form.isConnected && matches.some((m) => m.mine)) joined?.();
+  });
   form.addEventListener('input', (e) => {
     const row = e.target.closest('[data-match]');
     if (!row) return;

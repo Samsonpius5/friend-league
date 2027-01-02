@@ -6,7 +6,7 @@ let kit = {}, who = null, days = 28, measure = '', sort = 'new'; // kit: the sma
 export const deskMenu = () => (who?.role ? [['', 'chart', 'Overview', who.numbers], ['players', 'people', 'Players', who.numbers], ['leagues', 'cup', 'Leagues', who.role === 'owner'],
   ['reports', 'flag', 'Reports', true, who.reports], ['admins', 'person', 'Admins', who.role === 'owner']].filter((x) => x[3]) : []);
 
-const FROM = { direct: 'Typed the address', invite: 'League invite', result: 'Shared result', app: 'App on their phone', whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', x: 'X (Twitter)',
+const FROM = { direct: 'Typed the address', invite: 'League invite', national: 'National League link', result: 'Shared result', app: 'App on their phone', whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', x: 'X (Twitter)',
   telegram: 'Telegram', youtube: 'YouTube', search: 'Google or another search', flyer: 'Flyer', other: 'Another website' };
 const PAGES = { front: 'Front page', home: 'Home', invite: 'A league invite', join: 'Join a League', result: 'A shared result', explore: 'Discover', top: 'National League', play: 'Kick-about game', signup: 'Sign up', login: 'Log in', forgot: 'Forgot password', 'lost-code': 'Lost recovery code', 'forgot-username': 'Forgot username',
   new: 'Start a League', league: 'A league’s page', account: 'Account', history: 'My Record', notifications: 'Notifications', player: 'A player’s profile' };

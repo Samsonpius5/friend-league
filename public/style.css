@@ -113,7 +113,7 @@ details .example { margin-top: 18px; } details .example .card { transform: none;
 .wide > .wrap > h2:first-child { padding-top: 60px; }
 .blocks { display: grid; gap: 56px; }
 .blocks > .block:first-child, .matches-first:not(:has(> .invite, > .my-place)) > .stack > h2:first-child { padding-top: 64px; }
-@media (min-width: 1000px) { .league:not(:has(.my-place, .invite)) > .stack > h2:first-child { padding-top: 64px; } }
+@media (min-width: 1000px) { .league:not(:has(.my-place, > .invite)) > .stack > h2:first-child { padding-top: 64px; } }
 .block { display: grid; gap: 20px; }
 .split { display: grid; gap: 20px; }
 @media (min-width: 820px) { .split { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -386,7 +386,9 @@ summary { padding-block: 9px; margin-block: -9px; } .all { padding: 10px; margin
 
 .invite { background: var(--night); color: #fff; border-radius: 22px; padding: 22px; display: grid; gap: 14px; }
 .league > .invite { grid-column: 1 / -1; box-shadow: inset 0 0 0 1.500px #ffffff26; }
-@media (max-width: 560px) { .league > .invite > .row { gap: 8px; } .league > .invite .button { flex: 1 0 auto; } .league > .invite :is(.button, button) { padding-inline: 12px; font-size: 15px; } } .invite > div:first-child { display: grid; gap: 14px; }
+@media (max-width: 560px) { .league .invite > .row, .call > .row { gap: 8px; } .league .invite .button, .call .button { flex: 1 0 auto; } .league .invite :is(.button, button), .call :is(.button, button) { padding-inline: 12px; font-size: 15px; } }
+.call { display: grid; gap: 14px; } .call p { margin: 0; }
+ .invite > div:first-child { display: grid; gap: 14px; }
 @media (min-width: 820px) { .league > .invite { grid-template-columns: auto 1fr auto; align-items: center; column-gap: 32px; } .league > .invite > .row { grid-column: 3; } }
 .invite output { font-size: 40px; font-weight: 700; letter-spacing: .12em; line-height: 1; color: var(--yellow); }
 @media (prefers-color-scheme: dark) { .invite { background: #0012b5; } }
