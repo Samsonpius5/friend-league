@@ -105,6 +105,7 @@ header { background: var(--top); color: #fff; display: flex; justify-content: sp
 @media (min-width: 860px) { .scored { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: center; gap: 48px; } .scored .points { grid-template-columns: minmax(0, 1fr); } }
 .label { font: 400 13px/18px var(--data); text-transform: uppercase; letter-spacing: .02em; background: var(--night); color: #fff; border-radius: 6px; padding: 2px 8px; }
 .example .card { display: grid; gap: 14px; transform: rotate(2.500deg); box-shadow: 0 40px 80px -24px #000338cc; }
+details .example { margin-top: 18px; } details .example .card { transform: none; box-shadow: 0 0 0 1px var(--line), 0 12px 28px -14px #00056f66; }
 .example .card > p { color: var(--soft); font-size: 15px; margin: 0; }
 
 .wrap { max-width: 1080px; margin-inline: auto; width: 100%; }

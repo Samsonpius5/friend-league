@@ -47,7 +47,7 @@ export async function insights(db, days, now) {
   const today = dayOfVisit(now), first = today - days + 1, start = first * DAY - HOUR, before = start - days * DAY;
   const one = async (sql, ...values) => Object.values(await db.get(sql, ...values))[0] ?? 0;
   const pair = async (sql) => [await one(sql, start, now + DAY), await one(sql, before, start)]; // this period, and the same length of time before it
-  const [traffic, earlier, since, joined, players, made, funnel, leagues, competitions, reminders, people] = await Promise.all([
+  const [traffic, earlier, since, joined, players, made, funnel, leagues, competitions, reminders, people, late] = await Promise.all([
     db.all('SELECT day, kind, name, count FROM traffic WHERE day >= ? ORDER BY day', first),
     db.all(`SELECT kind, SUM(count) count FROM traffic WHERE day >= ? AND day < ? AND kind IN ('people', 'visits') GROUP BY kind`, first - days, first),
     db.get('SELECT MIN(day) day FROM traffic'),
@@ -68,6 +68,8 @@ export async function insights(db, days, now) {
       (SELECT COUNT(*) FROM predictions WHERE user_id = u.id) + (SELECT COUNT(*) FROM national_picks WHERE user_id = u.id) scores,
       (SELECT MAX(time) FROM (SELECT created time FROM predictions WHERE user_id = u.id UNION ALL SELECT created FROM national_picks WHERE user_id = u.id UNION ALL SELECT joined FROM members WHERE user_id = u.id)) last
       FROM users u WHERE ${REAL} ORDER BY u.created DESC LIMIT 200`),
+    db.all(`SELECT m.home, m.away FROM matches m WHERE m.kickoff > ? AND m.kickoff < ? AND m.status IN ('TIMED','IN_PLAY','PAUSED') AND m.sample = 0
+      AND (EXISTS (SELECT 1 FROM league_matches WHERE match_id = m.id) OR EXISTS (SELECT 1 FROM national_matches WHERE match_id = m.id)) ORDER BY m.kickoff LIMIT 20`, now - 14 * DAY, now - 3 * HOUR),
   ]);
   const daily = Array.from({ length: days }, (_, i) => ({ day: first + i, visitors: 0, visits: 0, accounts: 0 }));
   const groups = { from: {}, device: {}, country: {}, hour: {}, page: {}, trouble: {}, people: {} };
@@ -80,7 +82,7 @@ export async function insights(db, days, now) {
   for (const { day, count } of joined) if (daily[day - first]) daily[day - first].accounts = count;
   const sum = (key) => daily.reduce((n, d) => n + d[key], 0), old = (kind) => earlier.find((e) => e.kind === kind)?.count ?? 0;
   const data = {
-    days, since: since?.day ?? null, today, daily, groups, funnel, leagues, competitions, reminders, people,
+    days, since: since?.day ?? null, today, daily, groups, funnel, leagues, competitions, reminders, people, late,
     // The time before only compares fairly when visits were already being counted for all of it.
     totals: { visitors: [sum('visitors'), since?.day != null && since.day <= first - days ? old('people') : null], visits: [sum('visits'), null],
       accounts: [sum('accounts'), await one(`SELECT COUNT(*) FROM users u WHERE u.created >= ? AND u.created < ? AND ${REAL}`, before, start)], players, leagues: made },
@@ -94,9 +96,10 @@ export const PLACES = { direct: 'typing the address', invite: 'a friend\u2019s l
   tiktok: 'TikTok', x: 'X (Twitter)', telegram: 'Telegram', youtube: 'YouTube', search: 'a search, like Google', flyer: 'your flyer', other: 'another website' };
 
 // What to do next, in plain words. Each one comes from the numbers, and stays quiet when there are too few to be sure.
-export function advise({ totals, groups, funnel, leagues, reminders, people, since, today, days }, now) {
+export function advise({ totals, groups, funnel, leagues, reminders, people, late = [], since, today, days }, now) {
   const list = [], add = (tone, title, text) => list.push({ tone, title, text });
   const [visitors, visitorsBefore] = totals.visitors, trouble = Object.values(groups.trouble).reduce((a, b) => a + b, 0);
+  if (late.length) add('fix', `${some(late.length, 'match is', 'matches are')} still waiting for a result`, `${late.slice(0, 3).map((m) => `${m.home} v ${m.away}`).join(', ')}${late.length > 3 ? ' and more' : ''}. The results service is slow, and the site keeps asking by itself. If it lasts more than a day, tell whoever looks after your site.`);
   if (trouble >= 3) add('fix', `The site had a problem ${trouble} times`, 'Something didn\u2019t work for some visitors. \u201CPages with problems\u201D below shows where. Tell whoever looks after your site.');
   if (leagues.alone) add('fix', `${some(leagues.alone, 'league has', 'leagues have')} only one person in ${leagues.alone === 1 ? 'it' : 'them'}`, 'The person who made it hasn\u2019t brought anyone yet. If you know them, remind them to share the invite on WhatsApp before the first match.');
   const idle = funnel.accounts - funnel.joined;

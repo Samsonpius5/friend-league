@@ -688,17 +688,20 @@ async function notifications() {
 
 const hero = (title, text, extra = '', side = '') => `<section class="hero${side ? ' hosted' : ''}"><div class="wrap"><div>
   <h1>${title}</h1>${text ? `<p>${text}</p>` : ''}${extra}</div>${side}</div></section>`;
-const scoring = `<section class="block"><h2>How points work</h2>${points}</section><section class="block"><h2>If there’s a tie</h2>${tieGuide()}</section>`;
 const tieCard = (kind) => `<details class="card"><summary>If there’s a tie</summary>${tieGuide(kind)}</details>`;
 const isDuel = (l) => l.kind === 'duel';
 
-// An example of a finished match, to show what the game looks like.
-const example = `<div class="example" role="group" aria-label="An example of a finished match">
+// An example of a finished match, to show what the game looks like. It is drawn when a page needs it, because the club badges arrive after this file.
+const example = () => `<div class="example" role="group" aria-label="An example of a finished match">
   <div class="card"><p class="soft row between"><span>Premier League, full time</span><b class="label">Example</b></p>
     <div class="sides"><span>${badge('Chelsea')}Chelsea</span><span class="final">2-1</span><span>${badge('Arsenal')}Arsenal</span></div>
     <div class="said"><span>${face('Ada')}Ada said 2-1</span><b class="chip p5">+5</b></div>
     <div class="said"><span>${face('Tobi')}Tobi said 1-0</span><b class="chip p3">+3</b></div>
     <div class="said"><span>${face('Kemi')}Kemi said 0-2</span><b class="chip p0">0</b></div></div></div>`;
+// The points and the example always go together, before and after logging in.
+const pointsBlock = () => `<section class="block"><h2>How points work</h2><div class="split scored">${points}${example()}</div></section>`;
+const pointsCard = () => `<details class="card"><summary>How points work</summary>${points}${example()}</details>`;
+const scoring = () => `${pointsBlock()}<section class="block"><h2>If there’s a tie</h2>${tieGuide()}</section>`;
 
 // How long until something: "45 minutes", "5 hours", "1 day 4 hours", "6 days".
 function until(time) {
@@ -798,7 +801,7 @@ async function landing() {
   return () => {
     const first = page.querySelector('.first'), top = first ? '' : front(`<p class="lead">${safe(shout)}</p><p>${safe(intro)}</p><div class="row"><a class="button" href="#/new/league">Start a League</a>
       <a class="button light" href="#/join">Join a League</a></div><a class="find" href="#/explore">No code? Find a league</a>`);
-    const rest = `<div class="wide"><div class="wrap blocks">${how}<section class="block"><h2>How points work</h2><div class="split scored">${points}${example}</div></section>
+    const rest = `<div class="wide"><div class="wrap blocks">${how}${pointsBlock()}
         ${open.length ? `<section class="block"><div class="row between"><h2>Open to everyone</h2><a class="all" href="#/explore">See all</a></div>
           <ul class="cards">${open.map(openCard).join('')}</ul></section>` : ''}${about}${runTheBoard(champions)}<section class="block">${tieCard()}</section></div></div>`;
     if (first) { first.classList.remove('first'); first.insertAdjacentHTML('afterend', rest); } else page.innerHTML = top + rest;
@@ -1209,7 +1212,7 @@ async function look(code) {
   const time = { first: l.fixtures[0].kickoff, end: l.fixtures.at(-1).kickoff, next: upcoming[0]?.kickoff, loose: l.fixtures.find((m) => m.status === 'SCHEDULED')?.kickoff };
   const days = Map.groupBy ? Map.groupBy(l.fixtures, (m) => dayOf(m.kickoff)) : l.fixtures.reduce((all, m) => all.set(dayOf(m.kickoff), [...all.get(dayOf(m.kickoff)) ?? [], m]), new Map());
   const middle = (m) => (m.homeScore !== null && m.awayScore !== null ? `${m.homeScore}-${m.awayScore}` : 'v');
-  const clock = (m) => LABELS[m.status] ?? (noTime(m) ? 'Time not set yet' : new Date(m.kickoff).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
+  const clock = (m) => label(m) ?? (noTime(m) ? 'Time not set yet' : new Date(m.kickoff).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
   return () => {
     page.innerHTML = hero(duel ? `${safe(l.owner)} ${MONEY ? 'wants to bet with you' : 'is challenging you'}` : safe(l.name), [duel ? safe(l.name) : `Started by ${safe(l.owner)}`, l.about && safe(l.about), deal({ ...l, about: '' })].filter(Boolean).join('<br>'), `${duel || l.closed ? '' : `<p><strong>Free to play.</strong> Predict ${plural(l.matches, 'match')}. Whoever has the most points at the end wins.</p>`}${timing(time, !duel && !l.closed)}`)
       + `<div class="wide"><div class="wrap split league matches-first">
@@ -1219,7 +1222,7 @@ async function look(code) {
           ${l.dare ? `<section class="card stack treats"><h2>The dare</h2><p>${dareFor(duel)}:</p><p class="dare">${safe(l.dare)}</p><p>${dareRule(duel)}</p></section>` : ''}
           ${duel ? `<section class="card"><p>You both predict the score, and more points wins. ${!MONEY ? '' : serverNow() < l.cancelUntil ? 'You can take your money back until 30 minutes before the first match.' : 'The first match starts in less than 30 minutes, so you can’t take your money back after this.'}</p></section>` : ''}
           ${!duel && !l.closed ? lockRule(time.first - 30 * 60_000, !!amount) : ''}
-          <details class="card"><summary>How points work</summary>${points}</details>${tieCard({ duel })}</aside>
+          ${pointsCard()}${tieCard({ duel })}</aside>
         <section class="stack"><h2>${plural(l.matches, 'match')}</h2>
           <div class="card fixtures">${[...days].map(([day, list]) => `<h3>${day}</h3><ul>${list.map((m) => `<li><span class="time">${clock(m)}</span>
             <span><strong>${safe(m.home)} ${middle(m)} ${safe(m.away)}</strong><span class="soft">${safe(m.competition)}</span></span></li>`).join('')}</ul>`).join('')}</div></section></div>
@@ -1344,7 +1347,7 @@ async function home() {
         ${role ? `<a class="card row between purse side" href="#/dashboard"><span class="with-face"><span class="coin">${icon('chart')}</span><span>Your dashboard<span class="soft">${role === 'owner' ? 'Visitors, players and what to improve' : 'Help run Comeboard'}</span></span></span></a>` : ''}
         ${mail && !hasEmail ? '<section class="card row between side"><p><strong>Add your email.</strong> We’ll remind you before kick-off, and it’s how you get back in if you forget your password.</p><a class="button" href="#/account">Add my email</a></section>' : ''}
         ${canRemind && Notification.permission === 'default' ? '<section class="card row between side" id="remind-card"><p><strong>Never miss a kick-off.</strong> Get a reminder before matches you haven’t predicted.</p><button id="remind-on">Turn on reminders</button></section>' : ''}
-        ${how}${about}${scoring}</div></div>`;
+        ${how}${about}${scoring()}</div></div>`;
     homeCards = [...$('#home').children];
     arrangeHome();
     // One set of buttons for every stage. The first three change the list below, and Ended opens History.
@@ -1428,7 +1431,7 @@ async function national(view) {
             <li><b>Best 3 of 4</b><span>A season is 4 weekends. Your best 3 count, so you can miss one.</span></li>
             <li><b>Secret scores</b><span>Nobody here can see or copy yours.</span></li>
             <li><b>Top 3 win</b><span>They keep a trophy for good, once 10 people play a season.</span></li></ul></section>
-          <details class="card"><summary>How points work</summary>${points}</details>${tieCard({ season: true })}</aside>
+          ${pointsCard()}${tieCard({ season: true })}</aside>
         <section class="stack" id="matches"><h2 tabindex="-1">${data.ready || !matches.length ? 'This weekend' : 'Last weekend'}</h2>
           ${matches.length ? `<form id="predict"><div class="stack">${matches.map((m) => drawMatch(me ? m : { ...m, open: false }, [], m.id, !me)).join('')}</div>
             ${me && (open || matches.some(canEdit)) ? `<div class="bar row between"><span class="soft" role="status"></span><button>Save scores</button></div>` : ''}</form>`
@@ -1714,6 +1717,10 @@ async function create(kind, old) {
 const LABELS = { IN_PLAY: 'Playing now', PAUSED: 'Half-time', FINISHED: 'Full time', POSTPONED: 'Postponed',
   CANCELLED: 'Cancelled, no points', SUSPENDED: 'Suspended', AWARDED: 'Awarded, no points' };
 
+// A match that should be over, but whose result hasn't reached us. The service that sends results is sometimes slow.
+const isLate = (m) => ['TIMED', 'IN_PLAY', 'PAUSED'].includes(m.status) && m.kickoff < serverNow() - 150 * 60_000;
+const label = (m) => (isLate(m) ? 'Waiting for the result' : m.status === 'TIMED' && m.kickoff <= serverNow() ? 'Started' : LABELS[m.status]);
+
 // A saved score can still be changed for a while. The server decides how long.
 const canEdit = (m) => m.open && !!m.mine && serverNow() < m.editUntil;
 // A match without a score of yours that you can still predict.
@@ -1766,7 +1773,7 @@ function drawMatch(m, table, key, watching = false) {
   const box = (side, team) => `<input inputmode="numeric" pattern="[0-9]*" maxlength="2" data-side="${side}" aria-label="${safe(team)} goals" aria-describedby="state-${safe(m.id)}" autocomplete="off"${edit ? ` value="${m.mine[side]}"` : ''}>`;
   const middle = enter ? `<div>${box('home', m.home)}${box('away', m.away)}</div>`
     : hasScore ? `<span class="final">${m.homeScore}-${m.awayScore}</span>` : '<span class="soft">v</span>';
-  const live = ['IN_PLAY', 'PAUSED'].includes(m.status);
+  const live = ['IN_PLAY', 'PAUSED'].includes(m.status) && !isLate(m);
   const reason = (p) => (p.points === null ? '' : `<span class="soft">${{ 5: 'Exact score', 3: 'Right winner and goal difference', 1: 'Right winner', 0: 'Wrong result' }[p.points]}${live ? ', so far' : ''}</span>`);
   const pick = (p, i) => `<li class="said"${i >= PICKS_SHOWN && !opened.has(key) ? ' hidden' : ''}><span>${face(p.username)}<span>${p === m.mine ? 'You' : safe(p.username)} said ${p.home}-${p.away}${reason(p)}</span></span>${p.points === null ? '' : `<b class="chip p${p.points}">${p.points ? '+' : ''}${p.points}</b>`}</li>`;
   // You first, then whoever got the most points on this match. Before there are points, whoever is higher in the table.
@@ -1775,8 +1782,9 @@ function drawMatch(m, table, key, watching = false) {
   // Before kick-off your own score has one line of its own: saved and open, or locked.
   const picks = m.open && serverNow() < m.kickoff ? [] : [m.mine, ...others].filter(Boolean), rest = picks.length - PICKS_SHOWN;
   return `<article class="card match"${enter ? ` data-match="${safe(m.id)}" tabindex="-1" aria-label="${safe(m.home)} against ${safe(m.away)}"` : ''}>
-    <p class="soft row between"><span>${safe(m.competition)}</span><span${live ? ' class="live"' : ''}>${LABELS[m.status] ?? starts(m)}</span></p>
+    <p class="soft row between"><span>${safe(m.competition)}</span><span${live ? ' class="live"' : ''}>${label(m) ?? starts(m)}</span></p>
     <div class="sides"><span>${badge(m.home)}${safe(m.home)}</span>${middle}<span>${badge(m.away)}${safe(m.away)}</span></div>
+    ${isLate(m) ? '<p class="soft">The result hasn’t reached us yet. The table updates by itself when it does.</p>' : ''}
     ${!enter && !m.mine && !watching ? `<p class="soft">You didn’t predict this one.${hasScore && !live ? ' It’s 0 points.' : ''}</p>` : ''}
     ${enter ? `<div class="state" id="state-${safe(m.id)}"></div>` : ''}${m.note ? `<p class="state failed">${icon('close')}<span>${safe(m.note)}</span></p>` : ''}
     ${!enter && m.open && m.mine && serverNow() < m.kickoff ? `<p class="state locked">${icon('lock')}<span><b>Locked.</b> Your prediction is ${m.mine.home}-${m.mine.away}.</span></p>` : ''}
@@ -1921,7 +1929,7 @@ async function league(id, view) { // view: 'table', 'champion', 'ready' just aft
           ${!MONEY && data.owner && !started && (duel || !data.public) ? `<button class="quiet" id="edit-dare">${data.dare ? 'Change the dare' : 'Add a dare'}</button>` : ''}
           ${MONEY && data.owner && !started && !((duel || data.amounts) && data.table.length > 1) ? `<button class="quiet" id="rules">Change the ${duel ? 'bet' : 'rules'}</button>` : ''}
           ${!duel && !data.over ? lockRule(data.lockedFrom, data.staked, data.table.length) : ''}
-          <details class="card"><summary>How points work</summary>${points}</details>
+          ${pointsCard()}
           ${tieCard({ duel, closest: data.closest })}
           ${data.owner && canInvite && !duel ? `<section class="card stack settings"><h2>League settings</h2>
             <div id="who" role="radiogroup" aria-label="Who can join"><div class="toggle">${[['private', 'lock', 'Private'], ['public', 'world', 'Public']].map(([value, picture, name]) => `<label><input type="radio" name="who" value="${value}"${(value === 'public') === !!data.public ? ' checked' : ''}><span>${icon(picture)}${name}</span></label>`).join('')}</div>

@@ -2614,3 +2614,41 @@ test('a league where every match is cancelled has no champion and gives no troph
   assert.equal((await db.get('SELECT COUNT(*) n FROM settled_leagues')).n, 1, 'it was looked at');
   assert.equal((await db.get('SELECT COUNT(*) n FROM trophies')).n, 0);
 });
+
+test('a late result is asked about again, and the newest answer wins', async () => {
+  const { ada, db, ...web } = site(), player = web.player();
+  await player('POST', '/signup', { username: 'Ada', key: 'a'.repeat(64) });
+  const kickoff = Date.UTC(2027, 0, 1, 20), M = 60_000, started = kickoff + 20 * M, late = kickoff + 300 * M;
+  const answer = (status, home, away, lastUpdated) => ({ id: 9, competition: { code: 'PL' }, homeTeam: { shortName: 'Leeds' }, awayTeam: { shortName: 'Everton' }, utcDate: new Date(kickoff).toISOString(), status, score: { fullTime: { home, away } }, lastUpdated });
+  const old = answer('TIMED', null, null, '2027-01-01T00:20:00Z'), playing = answer('IN_PLAY', 1, 0, '2027-01-01T20:15:00Z'), done = answer('FINISHED', 3, 1, '2027-01-02T00:20:00Z');
+  await syncMatches(db, 'key', kickoff - 60 * M, async () => Response.json({ matches: [old] }));
+  await db.run("INSERT INTO leagues (id, name, code, owner_id, created) VALUES (5, 'Sammy', 'SAMMY1', 1, 1)");
+  await db.run("INSERT INTO league_matches (league_id, match_id) VALUES (5, 'fd-9')");
+  const row = () => db.get("SELECT status, home_score h, away_score a FROM matches WHERE id = 'fd-9'").then((r) => ({ ...r }));
+  const service = (second) => { const asked = []; return [asked, async (url) => { asked.push(url); if (asked.length === 1) return Response.json({ matches: [old] }); if (second instanceof Error) throw second; return Response.json({ matches: [second] }); }]; };
+
+  let [asked, get] = service(playing);
+  await syncMatches(db, 'key', kickoff + 5 * M, get);
+  assert.equal(asked.length, 1, 'a few minutes is not late');
+  [asked, get] = service(playing);
+  await syncMatches(db, 'key', started, get);
+  assert.deepEqual([asked.length, await row()], [2, { status: 'IN_PLAY', h: 1, a: 0 }]);
+  [asked, get] = service(playing);
+  await syncMatches(db, 'key', started + M, get);
+  assert.deepEqual(await row(), { status: 'IN_PLAY', h: 1, a: 0 }, 'an old answer does not blank a live score');
+  [asked, get] = service(new Error('offline'));
+  await syncMatches(db, 'key', late, get);
+  assert.equal(asked.length, 2, 'a second question that fails does no harm');
+  for (const minute of [0, 1]) {
+    await db.run("UPDATE matches SET status = 'TIMED', home_score = NULL, away_score = NULL");
+    [asked, get] = service(done);
+    await syncMatches(db, 'key', late + minute * M, get);
+    assert.deepEqual(await row(), { status: 'FINISHED', h: 3, a: 1 });
+    assert.match(asked[1], minute ? /dateFrom=2027-01-01&dateTo=2027-01-02/ : /ids=9$/, 'two different ways of asking');
+  }
+  [asked, get] = service(done);
+  await syncMatches(db, 'key', late + 5 * M, get);
+  assert.deepEqual([asked.length, (await row()).status], [1, 'FINISHED'], 'an old answer never undoes a result, and nothing more is asked');
+  await tick(db, 'key', 5, late, async () => { throw new Error('service down'); });
+  assert.match((await db.get("SELECT value FROM settings WHERE name = 'scores-problem'")).value, /service down/);
+});

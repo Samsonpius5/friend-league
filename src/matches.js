@@ -80,10 +80,31 @@ async function saveBadges(db, found) {
 }
 export const allBadges = async (db) => ({ ...badges, ...Object.fromEntries((await db.all('SELECT team, url FROM badges')).map((b) => [b.team, b.url])) });
 
+// Matches in a league or the National League that started at least 10 minutes ago. They are late when the service still says "not started", or after 2 hours without a result.
+const LATE = `m.id LIKE 'fd-%' AND (EXISTS (SELECT 1 FROM league_matches WHERE match_id = m.id) OR EXISTS (SELECT 1 FROM national_matches WHERE match_id = m.id))
+  AND m.kickoff > ? AND m.kickoff < ? AND m.status IN ('TIMED','IN_PLAY','PAUSED')`;
+const OVER = ['FINISHED', 'AWARDED', 'CANCELLED', 'POSTPONED', 'SUSPENDED'];
+
+// The score service sometimes repeats an old answer for hours, and the same question keeps getting the same old answer.
+// So late matches are asked about again in another way: by number one time, and by their day the next.
+async function askAgain(db, found, now, ask) {
+  const late = (await db.all(`SELECT m.id, m.kickoff FROM matches m WHERE ${LATE} ORDER BY m.kickoff DESC LIMIT 20`, now - 2 * DAY, now - 10 * 60_000))
+    .filter((l) => { const m = found.find((x) => 'fd-' + x.id === l.id); return !m || !OVER.includes(m.status) && (m.status === 'TIMED' || l.kickoff < now - 130 * 60_000); });
+  if (!late.length) return found;
+  const first = Math.min(...late.map((l) => l.kickoff)), byNumber = Math.floor(now / 60_000) % 2 === 0;
+  let more = [];
+  try { more = await ask(byNumber ? 'ids=' + late.map((l) => l.id.slice(3)).join(',') : `dateFrom=${isoDay(first)}&dateTo=${isoDay(Math.max(first + DAY, now))}`); }
+  catch (error) { console.error('Could not ask again about late matches:', error.message); }
+  // When the two answers differ, the one the service changed last is right.
+  const newest = new Map(found.map((m) => [m.id, m]));
+  for (const m of more) if (!newest.has(m.id) || (m.lastUpdated ?? '') >= (newest.get(m.id).lastUpdated ?? '')) newest.set(m.id, m);
+  return [...newest.values()];
+}
+
 // The matches around today, with their scores.
 export async function syncMatches(db, key, now = Date.now(), get = fetch) {
   const ask = (query) => askFootballData('/matches?' + query, key, get);
-  const found = await ask(`dateFrom=${isoDay(now - 2 * DAY)}&dateTo=${isoDay(now + 7 * DAY)}`);
+  const found = await askAgain(db, await ask(`dateFrom=${isoDay(now - 2 * DAY)}&dateTo=${isoDay(now + 7 * DAY)}`), now, ask);
 
   // Catch up on league matches that finished while the site was switched off.
   const old = await db.all(`SELECT m.id FROM matches m WHERE (EXISTS (SELECT 1 FROM league_matches WHERE match_id = m.id) OR EXISTS (SELECT 1 FROM national_matches WHERE match_id = m.id))

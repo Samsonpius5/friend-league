@@ -8,6 +8,9 @@ import { giveTrophies } from './trophies.js';
 import { payWinners, returnStakes } from './wallet.js';
 import { MONEY } from '../public/words.js';
 
+// When scores last arrived, and what went wrong if they didn't. It helps to find out why a result is late.
+const heard = (db, now, problem = '') => db.run("INSERT INTO settings VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value", problem ? 'scores-problem' : 'scores-heard', `${new Date(now).toISOString()} ${problem}`.trim());
+
 // Scores are fetched every minute while matches are being played, and every 5 minutes otherwise.
 // The quiet minutes in between are used to load the rest of the season, bit by bit.
 export async function tick(db, key, minute, now = Date.now(), get = fetch, { mail = null, address = '' } = {}) {
@@ -15,10 +18,10 @@ export async function tick(db, key, minute, now = Date.now(), get = fetch, { mai
   if (key) {
     try {
       if (minute % 5 === 3) updated = await syncOpenScores(db, Math.floor(minute / 5), now, get);
-      else if (minute % 5 === 0 || await matchesOn(db, now)) updated = await syncMatches(db, key, now, get);
+      else if (minute % 5 === 0 || await matchesOn(db, now)) { updated = await syncMatches(db, key, now, get); await heard(db, now); }
       else if (minute % 2) updated = await syncRound(db, (minute - 1) / 2, now, get);
       else updated = await syncLater(db, key, minute / 2, now, get);
-    } catch (error) { console.error('Could not update matches:', error.message); }
+    } catch (error) { console.error('Could not update matches:', error.message); await heard(db, now, error.message).catch(() => {}); }
   }
   const buzzed = await sendReminders(db, now, get);
   // Emails wait for a minute without phone reminders, to stay inside Cloudflare's free limits.
